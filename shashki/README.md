@@ -24,7 +24,8 @@ made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 - **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one.
 - **Endgames**: exact tables up to six pieces.
 
-That the bit formulas are exact is proved in [proofs](../proofs), which also compares the generator with the rules.
+That the generator lists exactly the legal moves of every position is proved in [proofs](../proofs), from the text of the
+Rust functions.
 
 ## Measured
 

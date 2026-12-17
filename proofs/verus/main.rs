@@ -1,0 +1,14 @@
+mod rules;
+mod lemmas;
+mod bitboard;
+mod tables;
+mod moves;
+mod board;
+mod captures;
+mod first_jumps;
+mod legal;
+mod starts;
+mod quiet;
+mod play;
+mod movegen;
+fn main() {}
