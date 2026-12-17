@@ -3,46 +3,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Russian draughts</title>
-<style>
-:root { --page:#f4f2ec; --ink:#22251f; --soft:#6c7066; --line:#d5d2c6; --panel:#fffefa; --light:#e9dfc6; --dark:#58745c;
-  --mark:#f0c24b; color-scheme:light dark; }
-@media (prefers-color-scheme:dark) { :root { --page:#191c19; --ink:#e9e8e0; --soft:#9da196; --line:#3a3f39;
-  --panel:#222622; --light:#cfc5aa; --dark:#47604b; } }
-* { box-sizing:border-box; }
-body { margin:0; background:var(--page); color:var(--ink); font:16px/1.45 system-ui,sans-serif; }
-main { display:flex; flex-wrap:wrap; gap:28px; justify-content:center; padding:24px 16px; }
-#board { width:min(92vw,calc(100vh - 48px),680px); aspect-ratio:1; display:grid; grid-template:repeat(8,1fr)/repeat(8,1fr);
-  border-radius:6px; overflow:hidden; }
-.sq { position:relative; border:0; padding:0; background:var(--light); font:inherit; }
-.sq.d { background:var(--dark); }
-.sq.last { box-shadow:inset 0 0 0 100px rgb(240 194 75 / .28); }
-.sq.can { cursor:pointer; }
-.sq.can .p { outline:3px solid var(--mark); outline-offset:1px; }
-.sq.sel .p { outline:5px solid var(--mark); outline-offset:1px; }
-.sq.to { cursor:pointer; }
-.sq.to::after { content:""; position:absolute; inset:36%; border-radius:50%; background:var(--mark); }
-.sq:focus-visible { outline:3px solid var(--mark); outline-offset:-3px; }
-.sq i { position:absolute; left:4px; bottom:2px; font-style:normal; font-size:11px; color:rgb(255 255 255 / .7); }
-.p { position:absolute; inset:11%; border-radius:50%; display:grid; place-items:center; font-size:min(5vw,34px); }
-.p.w { background:#f8f4e8; color:#8a6a14; box-shadow:inset 0 0 0 4px #ddd3b8,0 2px 3px rgb(0 0 0 / .35); }
-.p.b { background:#2a2725; color:#e8bf4d; box-shadow:inset 0 0 0 4px #4a4542,0 2px 3px rgb(0 0 0 / .35); }
-aside { width:300px; display:flex; flex-direction:column; gap:14px; }
-h1 { font-size:21px; margin:0; }
-p { margin:0; color:var(--soft); font-size:14px; }
-#status { font-size:18px; font-weight:600; color:var(--ink); min-height:54px; }
-.row { display:flex; gap:8px; }
-.row > * { flex:1; }
-aside button, select { font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel);
-  color:var(--ink); cursor:pointer; width:100%; }
-aside button:disabled { opacity:.5; cursor:default; }
-label { font-size:14px; color:var(--soft); }
-#list { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; height:210px; overflow:auto;
-  font-variant-numeric:tabular-nums; font-size:15px; display:grid; grid-template-columns:2.2em 1fr 1fr; align-content:start; gap:2px 6px; }
-#list span { color:var(--soft); }
-</style>
+<link rel="stylesheet" href="/style.css">
 <main>
   <div id="board" aria-label="Board"></div>
   <aside>
+    <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
     <div><h1>Russian draughts</h1><p>You play against: {{OPPONENT}}</p></div>
     <p id="status" role="status"></p>
     <p id="score"></p>
@@ -56,30 +21,13 @@ label { font-size:14px; color:var(--soft); }
     <button id="copy">Copy moves</button>
   </aside>
 </main>
+<script src="/board.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let moves = [], seen = [], fen = "", legal = [], human = "W", busy = false, over = "", game = 0;
-let picks = null; // moves that fit the clicks so far: {text, path, at}
+const board = new Board($("board"), text => play(text));
 
-async function ask(path, body) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-  const answer = await r.json();
-  if (!r.ok) throw new Error(answer.error);
-  return answer;
-}
 const turn = () => fen[0];
-const squares = text => text.split(/[-:]/);
-
-function pieces() {
-  const found = {};
-  for (const field of fen.split(":").slice(1)) {
-    if (!"WB".includes(field[0])) continue;
-    for (const item of field.slice(1).split(",").filter(Boolean))
-      found[item.slice(-2)] = {color: field[0], king: item.length === 3};
-  }
-  return found;
-}
-
 function result() {
   if (!legal.length) return turn() === human ? "You have no moves left. The engine wins." : "You win!";
   if (+(fen.split(":")[3] || 0) >= 30) return "Draw: 15 moves each by kings only, nothing captured.";
@@ -89,56 +37,12 @@ function result() {
 }
 
 function draw() {
-  const at = pieces(), mine = !busy && !over && turn() === human;
-  const last = moves.length ? squares(moves.at(-1)) : [];
-  const can = new Set(mine ? legal.map(m => m.slice(0, 2)) : []);
-  const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], p.path.at(-1)]).filter(Boolean));
-  const here = picks && picks[0].path[picks[0].at];
-  const keep = document.activeElement?.dataset?.sq;
-  $("board").replaceChildren(...Array.from({length: 64}, (_, i) => {
-    let row = i >> 3, col = i & 7;
-    if (human === "W") row = 7 - row; else col = 7 - col;
-    const name = "abcdefgh"[col] + (row + 1), dark = (row + col) % 2 === 0;
-    const sq = document.createElement(dark ? "button" : "div");
-    sq.className = "sq" + (dark ? " d" : "");
-    if (!dark) return sq;
-    sq.dataset.sq = name;
-    const p = at[name];
-    sq.ariaLabel = name + (p ? `, ${p.color === "W" ? "white" : "black"} ${p.king ? "king" : "man"}` : "");
-    sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}">${p.king ? "♛" : ""}</span>` : "");
-    if (last.includes(name)) sq.classList.add("last");
-    if (can.has(name)) sq.classList.add("can");
-    if (here === name || (picks && picks[0].path[0] === name)) sq.classList.add("sel");
-    if (to.has(name)) sq.classList.add("to");
-    sq.onclick = () => click(name);
-    return sq;
-  }));
-  if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+  const mine = !busy && !over && turn() === human;
+  board.show({fen, legal: mine ? legal : [], last: moves.at(-1), below: human});
   const must = mine && legal[0]?.includes(":");
   $("status").textContent = over || (busy ? "The engine is thinking…" : must ? "Your move. You must capture." : "Your move.");
   $("undo").disabled = busy || moves.length < (human === "W" ? 2 : 3);
-  $("list").replaceChildren(...moves.flatMap((m, i) => {
-    const cell = document.createElement("div"); cell.textContent = m;
-    if (i % 2) return [cell];
-    const n = document.createElement("span"); n.textContent = i / 2 + 1 + ".";
-    return [n, cell];
-  }));
-  $("list").scrollTop = 1e6;
-}
-
-function click(name) {
-  if (busy || over || turn() !== human) return;
-  if (picks) {
-    const done = picks.find(p => p.path[p.at] === name && p.at === p.path.length - 1);
-    if (done) return play(done.text);
-    const next = picks.flatMap(p => p.path[p.at + 1] === name ? [{...p, at: p.at + 1}]
-      : p.path.at(-1) === name ? [{...p, at: p.path.length - 1}] : []);
-    if (next.length === 1) return play(next[0].text);
-    if (next.length) { picks = next; return draw(); }
-  }
-  const own = legal.filter(m => m.startsWith(name));
-  picks = own.length ? own.map(text => ({text, path: squares(text), at: 0})) : null;
-  draw();
+  listMoves($("list"), moves);
 }
 
 async function refresh() {
@@ -149,7 +53,7 @@ async function refresh() {
 
 async function play(text) {
   const mine = game;
-  busy = true; picks = null;
+  busy = true;
   try {
     if (text) { moves.push(text); await refresh(); }
     draw();
@@ -176,7 +80,7 @@ async function start() {
 }
 $("new").onclick = $("side").onchange = start;
 $("undo").onclick = async () => { moves.length -= turn() === human ? 2 : 1;
-  picks = null; await refresh(); $("score").textContent = ""; draw(); };
+  await refresh(); $("score").textContent = ""; draw(); };
 $("copy").onclick = async () => { await navigator.clipboard.writeText(moves.join(" ")); $("copy").textContent = "Copied";
   setTimeout(() => $("copy").textContent = "Copy moves", 1500); };
 start();

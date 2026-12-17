@@ -7,6 +7,7 @@ play itself on free Kaggle machines.
 |---|---|
 | [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, a small neural network or a hand-written evaluation, exact endgame tables up to six pieces |
 | [play](play) | A board in the browser, to play against the engine on your own computer |
+| [puzzles](puzzles) | Composes combinations with one proved solution, to solve on the board |
 | [lab](lab) | Self-improvement: self-play, training on GPUs, matches that decide which network is champion, automatic experiments |
 | [proofs](proofs) | The rules, and proofs in Lean 4 and Verus that the engine's move generator follows them |
 

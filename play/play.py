@@ -2,7 +2,7 @@
 
     python3 play/play.py [--port 8640] [--network FILE | --handcrafted] [--threads 4] [--no-browser]
 
-The engine knows the rules: the page only shows the moves it lists.
+The engine knows the rules: the page only shows the moves it lists. /puzzles has combinations to solve, see ../puzzles.
 """
 
 import argparse
@@ -17,6 +17,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SHASHKI = HERE.parent / "shashki"
+PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
+RATINGS = PUZZLES.with_name("ratings.json")
+FILES = {
+    "/": ("index.html", "text/html"),
+    "/puzzles": ("puzzles.html", "text/html"),
+    "/board.js": ("board.js", "text/javascript"),
+    "/style.css": ("style.css", "text/css"),
+}
+FEN = re.compile(r"[WB]:W[Ka-h1-8,]*:B[Ka-h1-8,]*")
 MOVE = re.compile(r"[a-h][1-8]([-:][a-h][1-8])+")
 
 
@@ -45,21 +54,21 @@ class Engine:
                 return lines
         raise RuntimeError("the engine ended")
 
-    def position(self, moves):
-        self.send("position startpos" + (" moves " + " ".join(moves) if moves else ""))
+    def position(self, moves, fen):
+        self.send(("position fen " + fen if fen else "position startpos") + (" moves " + " ".join(moves) if moves else ""))
         self.send("isready")
         self.until("readyok")
 
-    def state(self, moves):
+    def state(self, moves, fen):
         with self.lock:
-            self.position(moves)
+            self.position(moves, fen)
             self.send("d")
             lines = self.until("moves:")
         return {"fen": lines[-2], "moves": lines[-1].split()[1:]}
 
-    def go(self, moves, ms):
+    def go(self, moves, fen, ms):
         with self.lock:
-            self.position(moves)
+            self.position(moves, fen)
             self.send(f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
@@ -84,28 +93,45 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") in self.server.hosts
 
     def do_GET(self):
-        if not self.local() or self.path != "/":
+        if not self.local() or self.path not in FILES:
             return self.answer(404, "text/plain", b"not found")
-        page = (HERE / "index.html").read_text().replace("{{OPPONENT}}", self.server.opponent)
-        self.answer(200, "text/html; charset=utf-8", page.encode())
+        name, kind = FILES[self.path]
+        page = (HERE / name).read_text().replace("{{OPPONENT}}", self.server.opponent)
+        self.answer(200, kind + "; charset=utf-8", page.encode())
 
     def do_POST(self):
         if not self.local() or self.headers.get("Content-Type") != "application/json":
             return self.answer(403, "text/plain", b"forbidden")
         try:
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            moves = request["moves"]
+            if self.path in ("/list", "/rate"):
+                return self.answer(200, "application/json", json.dumps(self.puzzles(request)).encode())
+            moves, fen = request["moves"], request.get("fen")
+            if fen is not None and not FEN.fullmatch(fen):
+                raise ValueError("not a position")
             if not all(isinstance(m, str) and MOVE.fullmatch(m) for m in moves):
                 raise ValueError("not a list of moves")
             if self.path == "/state":
-                result = self.server.engine.state(moves)
+                result = self.server.engine.state(moves, fen)
             elif self.path == "/go":
-                result = self.server.engine.go(moves, min(max(int(request["ms"]), 10), 60000))
+                result = self.server.engine.go(moves, fen, min(max(int(request["ms"]), 10), 60000))
             else:
                 return self.answer(404, "text/plain", b"not found")
             self.answer(200, "application/json", json.dumps(result).encode())
         except (ValueError, KeyError, TypeError) as error:
             self.answer(400, "application/json", json.dumps({"error": str(error)}).encode())
+
+    def puzzles(self, request):
+        puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []
+        with self.server.engine.lock:
+            ratings = json.loads(RATINGS.read_text()) if RATINGS.exists() else {}
+            if self.path == "/list":
+                return {"puzzles": puzzles, "ratings": ratings}
+            if request["fen"] not in {p["fen"] for p in puzzles}:
+                raise ValueError("no such puzzle")
+            ratings[request["fen"]] = min(max(int(request["stars"]), 1), 5)
+            RATINGS.write_text(json.dumps(ratings, indent=1))
+            return ratings
 
     def log_message(self, *_):
         pass

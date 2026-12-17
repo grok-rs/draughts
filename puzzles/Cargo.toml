@@ -1,0 +1,19 @@
+[package]
+name = "puzzles"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Composes combinations for Russian draughts: one solution, proved, nothing on the board without a purpose"
+license = "MIT"
+
+[dependencies]
+shashki = { path = "../shashki" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

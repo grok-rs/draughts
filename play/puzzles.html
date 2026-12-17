@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puzzles: Russian draughts</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+  <div id="board" aria-label="Board"></div>
+  <aside>
+    <nav><a href="/">Play</a><a href="/puzzles" aria-current="page">Puzzles</a></nav>
+    <div><h1 id="title"></h1><p>White moves and wins: take or lock every black piece. There is only one way.</p></div>
+    <p id="status" role="status"></p>
+    <label>Puzzle<select id="which"></select></label>
+    <div class="row"><button id="before">Previous</button><button id="after">Next</button></div>
+    <div class="row"><button id="hint">Hint</button><button id="again">Start again</button><button id="solve">Solution</button></div>
+    <div id="list"></div>
+    <div id="ideas"></div>
+    <div id="stars"><span>How beautiful?</span></div>
+  </aside>
+</main>
+<script src="/board.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const wait = ms => new Promise(done => setTimeout(done, ms));
+let puzzles = [], ratings = {}, at = 0, moves = [], run = 0, hinted = 0;
+const solved = new Set(JSON.parse(localStorage.getItem("solved") || "[]"));
+const board = new Board($("board"), text => play(text));
+const puzzle = () => puzzles[at];
+
+const state = played => ask("/state", {fen: puzzle().fen, moves: played});
+
+function say(text, kind = "") { $("status").textContent = text; $("status").className = kind; }
+
+function story() {
+  $("ideas").replaceChildren(...puzzle().ideas.map(i => Object.assign(document.createElement("span"), {textContent: i})));
+}
+
+function names() {
+  $("which").replaceChildren(...puzzles.map((p, i) => new Option(
+    `${p.id}. ${p.length} moves${solved.has(p.fen) ? " ✓" : ""}${ratings[p.fen] ? " " + "★".repeat(ratings[p.fen]) : ""}`, i, false, i === at)));
+  [...$("stars").querySelectorAll("button")].forEach((b, i) => b.classList.toggle("on", i < (ratings[puzzle().fen] || 0)));
+}
+
+async function open(i) {
+  at = (i + puzzles.length) % puzzles.length; run++; moves = []; hinted = 0;
+  history.replaceState(null, "", "#" + puzzle().id);
+  $("title").textContent = `Puzzle ${puzzle().id}`;
+  $("ideas").replaceChildren();
+  names();
+  const s = await state([]);
+  board.show({fen: s.fen, legal: s.moves});
+  listMoves($("list"), []);
+  say(`White wins in ${puzzle().length} moves. Find the first one.`);
+}
+
+// Shows the position after `moves`, and lets White move if `open`.
+async function show(open, mine) {
+  const s = await state(moves);
+  if (mine !== run) return;
+  board.show({fen: s.fen, legal: open ? s.moves : [], last: moves.at(-1)});
+  listMoves($("list"), moves);
+}
+
+async function play(text) {
+  const mine = ++run, line = puzzle().moves, k = moves.length;
+  hinted = 0;
+  moves.push(text);
+  try {
+    await show(false, mine);
+    if (mine !== run) return;
+    if (text !== line[k]) {
+      say("Looking for Black's answer…");
+      const a = await ask("/go", {fen: puzzle().fen, moves, ms: 400});
+      if (mine !== run) return;
+      await wait(500);
+      moves.push(a.move); await show(false, mine);
+      if (mine !== run) return;
+      say(`${text} does not win: Black answers ${a.move}.`, "bad");
+      await wait(1800);
+      if (mine !== run) return;
+      moves.length = k; return show(true, mine);
+    }
+    if (moves.length === line.length) {
+      solved.add(puzzle().fen); localStorage.setItem("solved", JSON.stringify([...solved]));
+      say(puzzle().locked ? "Solved! Black has pieces left but no move." : "Solved! Every black piece is taken.", "good");
+      story(); return names();
+    }
+    await wait(550);
+    if (mine !== run) return;
+    moves.push(line[k + 1]); await show(true, mine);
+    if (mine === run) say("Right. What next?", "good");
+  } catch (error) { say(`Problem: ${error.message}. Is play.py still running?`, "bad"); }
+}
+
+async function solution() {
+  const mine = ++run, line = puzzle().moves;
+  moves = moves.every((m, i) => m === line[i]) ? moves : [];
+  story();
+  while (moves.length < line.length) {
+    say(`Solution: ${line[moves.length]}`);
+    moves.push(line[moves.length]); await show(false, mine);
+    await wait(1300);
+    if (mine !== run) return;
+  }
+  say(puzzle().locked ? "Black has pieces left but no move." : "Every black piece is taken.");
+}
+
+$("hint").onclick = () => {
+  const next = puzzle().moves[moves.length];
+  if (!next || moves.length % 2 || !board.now.legal.length) return;
+  if (hinted++) { board.now.hint = next.slice(0, 2); board.draw(); say(`Move the piece on ${next.slice(0, 2)}.`); }
+  else { story(); say("These are the ideas. Ask again for the piece to move."); }
+};
+$("again").onclick = () => open(at);
+$("solve").onclick = solution;
+$("before").onclick = () => open(at - 1);
+$("after").onclick = () => open(at + 1);
+$("which").onchange = e => open(+e.target.value);
+for (let n = 1; n <= 5; n++) {
+  const b = Object.assign(document.createElement("button"), {textContent: "★", ariaLabel: `${n} of 5`});
+  b.onclick = async () => { ratings = await ask("/rate", {fen: puzzle().fen, stars: n}); names(); };
+  $("stars").append(b);
+}
+ask("/list", {}).then(a => {
+  ({puzzles, ratings} = a);
+  if (!puzzles.length) return say("There are no puzzles yet, see puzzles/README.md.");
+  open(Math.max(0, puzzles.findIndex(p => "#" + p.id === location.hash)));
+}).catch(e => say(`Problem: ${e.message}`, "bad"));
+</script>
+</html>
