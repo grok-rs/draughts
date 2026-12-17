@@ -1,0 +1,4 @@
+.venv/
+.lab.json
+__pycache__/
+selfplay/target/

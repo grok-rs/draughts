@@ -1,0 +1,6 @@
+# Somebody else's program, and experiments that are not part of this.
+/damka/
+/local-training/
+# Trained networks.
+/shashki/nets/
+__pycache__/

@@ -1,0 +1,20 @@
+[package]
+name = "selfplay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Training data for the shashki engine: self-play games, and evaluations of stored positions"
+license = "MIT"
+
+[dependencies]
+shashki = { path = "../../shashki" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"

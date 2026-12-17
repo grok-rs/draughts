@@ -1,0 +1,9 @@
+name = "shashki-proofs"
+defaultTargets = ["Shashki"]
+
+[[lean_lib]]
+name = "Shashki"
+
+[[lean_exe]]
+name = "compare"
+root = "Compare"

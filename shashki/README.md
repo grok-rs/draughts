@@ -1,0 +1,51 @@
+# shashki
+
+An engine for Russian draughts, written for speed. No dependencies; needs Rust 1.100 or newer.
+
+```
+cargo build --release
+target/release/shashki                                   # play, with commands like those of UCI
+target/release/shashki tables build --pieces 6 --out db  # exact endgames; 2.6 GB, takes minutes
+target/release/shashki help
+```
+
+As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
+It also runs as WebAssembly, where networks come from memory and time limits do nothing.
+
+Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tables` (directory), `EvalFile` (a network
+made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
+
+## Design
+
+- **Board**: three 32-bit sets, numbered so that a diagonal step is the same rotation on every square.
+- **Moves**: first jumps of all men at once; kings from a 20 KB table in the fastest cache.
+- **Search**: principal variation search with a shared table of 8-byte entries, one cache line per lookup, requested one
+  move ahead. Several threads share the table and nothing else.
+- **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one.
+- **Endgames**: exact tables up to six pieces.
+
+That the bit formulas are exact is proved in [proofs](../proofs), which also compares the generator with the rules.
+
+## Measured
+
+On Kaggle's processor (Xeon, 2.2 GHz, 2 cores with 4 threads) with a width-128 network, before and after the pass of
+December 2026. The same positions were searched in both, so only the cost differs.
+
+| | before | after |
+|---|---|---|
+| positions per second, one thread, 16 MB table | 6.06 million | 7.3 million |
+| self-play at 5,000 positions a move, 4 threads | 2,553 samples/s | 3,225 samples/s |
+| building the six-piece tables | 275 s | 181 s |
+
+Searching fewer plies without a table move and extending singular moves then gained 18.6 ± 2.5 Elo at 5,000 positions a
+move (20,000 games) and 18.2 ± 3.1 at 50,000 (6,000 games).
+
+Heap: a search makes a few dozen small allocations in total, none per position; in self-play the allocator takes 0.1%
+of the time. Resident memory without endgame tables is 4 MB plus the hash table.
+
+To measure: `shashki bench`, whose position count changes only if the search does.
+
+## Play against it
+
+`python3 ../play/play.py` opens a board in the browser, with the lab's champion as the opponent. It needs the engine
+built and `python lab.py pull` once, and again whenever there is a new champion.
