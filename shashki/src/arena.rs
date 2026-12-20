@@ -4,10 +4,9 @@
 //! Every opening is played twice with colours swapped, and the pair of games
 //! is the unit of the statistics: the two results are not independent, pairs
 //! are. The arena owns the rules; an illegal move, a crash or an exhausted
-//! clock loses the game and is reported. A game is over early only when both
-//! programs have proved the same winner.
+//! clock loses the game and is reported. Engine scores never adjudicate a game.
 
-use shashki::board::{Color, DRAW_PLIES, Position};
+use shashki::board::{Color, Position};
 use shashki::engine::{Engine, Limits, Options};
 use shashki::moves::Move;
 use std::error::Error;
@@ -263,7 +262,6 @@ fn play(players: [&mut Player; 2], opening: &[Move], pace: &Pace, usage: &mut [U
         Pace::Clock(base, _) => [*base; 2],
         Pace::Fixed(_) => [Duration::ZERO; 2],
     };
-    let mut proofs = [0; 2];
     for player in [&mut *white, &mut *black] {
         player.send("ucinewgame")?;
         player.sync()?;
@@ -279,11 +277,8 @@ fn play(players: [&mut Player; 2], opening: &[Move], pace: &Pace, usage: &mut [U
         if p.legal_moves().is_empty() {
             return end(lost, "no moves", false);
         }
-        if p.quiet_plies >= DRAW_PLIES {
-            return end(0.5, "30 quiet plies", false);
-        }
-        if history.iter().filter(|h| h.board == p.board && h.side == p.side).count() >= 3 {
-            return end(0.5, "repetition", false);
+        if let Some(reason) = shashki::game::draw(&history) {
+            return end(0.5, reason, false);
         }
         let go = match pace {
             Pace::Fixed(limit) => format!("go {limit}"),
@@ -317,13 +312,6 @@ fn play(players: [&mut Player; 2], opening: &[Move], pace: &Pace, usage: &mut [U
                 history.push(p.make(m));
             }
             Err(message) => return end(lost, &format!("{message} at {p}"), true),
-        }
-        // Playing such games to the end took a tenth of the time of a match.
-        proofs[turn] = answer.proof;
-        match proofs {
-            [1, -1] => return end(1.0, "both engines have proved it", false),
-            [-1, 1] => return end(0.0, "both engines have proved it", false),
-            _ => {}
         }
     }
 }

@@ -47,3 +47,4 @@ pub use notation::ParseError;
 fn about(path: &std::path::Path, error: std::io::Error) -> std::io::Error {
     std::io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
+pub mod game;

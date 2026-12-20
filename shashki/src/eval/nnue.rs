@@ -6,12 +6,15 @@
 //! ```
 //!
 //! The width is a property of the file: any multiple of 64 up to `MAX_WIDTH`.
+//! So is whether there are more layers, see [`super::deep`], that add to the
+//! output.
 //!
 //! An input is a (piece kind, square) pair seen by one player: own men, own
 //! kings, enemy men, enemy kings. The other player's view is the same network
 //! on the board turned by 180 degrees, so one weight matrix serves both. The
 //! view of the side to move always comes first in the output layer. The output
-//! weights are chosen by the number of pieces.
+//! weights are chosen by the number of pieces, and in some networks also by
+//! which central squares the opponent holds.
 //!
 //! The accumulators are sums of weight columns, so they can be updated by
 //! adding and subtracting the few columns that differ between two boards. The
@@ -19,8 +22,10 @@
 //! computes the difference from the boards. Nothing has to be undone and
 //! nothing can become stale.
 
+use crate::bitboard::square;
 use crate::board::{Board, Side};
 use crate::eval::Evaluator;
+use crate::eval::deep::{self, Deep, Q_OUT};
 use crate::score::{EVAL_LIMIT, MAX_PLY};
 use std::io;
 use std::path::Path;
@@ -42,7 +47,7 @@ pub const SCALE: i32 = 200;
 const MAX_FEATURES: i32 = 24;
 /// Bound on hidden weights: no accumulator can leave 16 bits (see `validate`).
 pub const HIDDEN_WEIGHT_LIMIT: i32 = 1260;
-/// Bound on output weights: `QA * weight` must fit 16 bits.
+/// Bound on output weights: `QA * weight` fits 16 bits.
 pub const OUTPUT_WEIGHT_LIMIT: i32 = 181;
 
 /// Which output weights a position uses.
@@ -52,12 +57,35 @@ pub const fn bucket(pieces: u32) -> usize {
     if b < BUCKETS { b } else { BUCKETS - 1 }
 }
 
+/// Number of sets of central squares the opponent may hold.
+const CASES: usize = 128;
+
+/// Which of d4, f4, c5, e5, d6, f6 and e7, as the side to move sees the board,
+/// are in `enemy`, its opponent's pieces in its own view. The bits go by the
+/// number of the square.
+#[inline(always)]
+const fn case(enemy: u32) -> usize {
+    const { assert!(CENTRE == 1 | 1 << 1 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 25 | 1 << 31) };
+    (enemy & 3 | (enemy >> 6 & 7) << 2 | (enemy >> 25 & 1) << 5 | (enemy >> 31) << 6) as usize
+}
+
+const CENTRE: u32 = {
+    let names = [(3, 3), (5, 3), (2, 4), (4, 4), (3, 5), (5, 5), (4, 6)];
+    let (mut set, mut i) = (0, 0);
+    while i < names.len() {
+        let (file, rank) = names[i];
+        set |= 1 << square(file, rank);
+        i += 1;
+    }
+    set
+};
+
 /// Accumulators or weights are stored in blocks of this many values.
-const BLOCK: usize = 64;
+pub(super) const BLOCK: usize = 64;
 
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
-struct Block([i16; BLOCK]);
+pub(super) struct Block(pub(super) [i16; BLOCK]);
 
 /// Quantised weights. A "column" is one value per accumulator, `blocks` long.
 pub struct Network {
@@ -66,9 +94,12 @@ pub struct Network {
     columns: Box<[Block]>,
     /// One column.
     bias: Box<[Block]>,
-    /// Two columns, own view first, for each of the `BUCKETS`.
+    /// 1, or `CASES` if the weights depend on the central squares.
+    cases: usize,
+    /// Two columns, own view first, for each of the `BUCKETS` in each case.
     output: Box<[Block]>,
-    output_bias: [i32; BUCKETS],
+    output_bias: Box<[i32]>,
+    deep: Option<Deep>,
 }
 
 impl core::fmt::Debug for Network {
@@ -85,10 +116,21 @@ impl core::fmt::Debug for Network {
 /// square` has the kinds own men, own kings, enemy men, enemy kings and the
 /// square numbers of [`crate::bitboard`].
 const MAGIC: [u8; 8] = *b"SHNN0001";
+/// A file with more layers also has the number of cases, 1 or `CASES`, in the
+/// header. Where the other has its output biases, it has, if there are `CASES`,
+/// `i16` weights to add to the output weights, by case and view; then `i32`
+/// output biases, one for each bucket and, again, each case; then what
+/// [`Deep::read`] reads.
+const MAGIC_DEEP: [u8; 8] = *b"SHNN0002";
 const HEADER: usize = 64;
 
 const fn file_size(width: usize) -> usize {
     HEADER + (INPUTS + 1 + 2 * BUCKETS) * width * size_of::<i16>() + 16 * size_of::<i32>()
+}
+
+const fn deep_file_size(width: usize, cases: usize) -> usize {
+    let more = if cases > 1 { cases } else { 0 };
+    file_size(width) - 64 + more * 2 * width * size_of::<i16>() + (BUCKETS + more) * 4 + Deep::size(width, cases)
 }
 
 /// Why bytes are not a usable network.
@@ -97,7 +139,10 @@ const fn file_size(width: usize) -> usize {
 pub enum NetworkError {
     /// The header or the size is wrong.
     Format,
-    /// A weight is beyond `HIDDEN_WEIGHT_LIMIT` or `OUTPUT_WEIGHT_LIMIT`.
+    /// A weight is beyond `HIDDEN_WEIGHT_LIMIT` or `OUTPUT_WEIGHT_LIMIT`, or a
+    /// bias of the layers behind is too large: one of the first layer beyond
+    /// ±2^29, one of a later layer, as the file has it, beyond ±32640
+    /// (`i16::MAX - 127`).
     Weights,
     /// The weights allow outputs that do not fit 32 bits.
     Overflow,
@@ -130,16 +175,25 @@ impl Network {
         self.blocks * BLOCK
     }
 
+    /// Whether there are the layers of [`super::deep`]. They take most of the
+    /// time of an evaluation.
+    pub(crate) fn is_deep(&self) -> bool {
+        self.deep.is_some()
+    }
+
     /// Reads the contents of a network file.
     pub fn from_bytes(bytes: &[u8]) -> Result<Network, NetworkError> {
         let word = |at: usize| bytes.get(at..at + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         let width = word(12).unwrap_or(0) as usize;
-        if !bytes.starts_with(&MAGIC)
+        let deep = bytes.starts_with(&MAGIC_DEEP);
+        let cases = if deep { word(20).unwrap_or(0) as usize } else { 1 };
+        if !(deep || bytes.starts_with(&MAGIC))
+            || !(cases == 1 || cases == CASES)
             || word(8) != Some(INPUTS as i32)
             || word(16) != Some(BUCKETS as i32)
             || !(BLOCK..=MAX_WIDTH).contains(&width)
             || !width.is_multiple_of(BLOCK)
-            || bytes.len() != file_size(width)
+            || bytes.len() != if deep { deep_file_size(width, cases) } else { file_size(width) }
         {
             return Err(NetworkError::Format);
         }
@@ -152,12 +206,36 @@ impl Network {
         };
         let mut inputs = columns(INPUTS).into_vec();
         inputs.extend(vec![Block([0; BLOCK]); blocks]);
+        let bias = columns(1);
+        let by_bucket = columns(2 * BUCKETS);
+        let by_case = columns(if cases > 1 { 2 * cases } else { 0 });
+        let mut at = HEADER + (INPUTS + 1 + 2 * BUCKETS) * width * 2 + by_case.len() * size_of::<Block>();
+        let mut biases = |count: usize| -> Vec<i32> {
+            at += 4 * count;
+            (0..count).map(|i| word(at - 4 * (count - i)).expect("the size was checked")).collect()
+        };
+        let (bias_by_bucket, bias_by_case) = (biases(BUCKETS), biases(if cases > 1 { cases } else { 0 }));
+        let (mut output, mut output_bias) = (by_bucket.to_vec(), bias_by_bucket.clone());
+        if cases > 1 {
+            output.clear();
+            output_bias.clear();
+            for (more, more_bias) in by_case.chunks_exact(2 * blocks).zip(bias_by_case) {
+                for (one, one_bias) in by_bucket.chunks_exact(2 * blocks).zip(&bias_by_bucket) {
+                    let sum = |(a, b): (&Block, &Block)| Block(core::array::from_fn(|i| a.0[i].saturating_add(b.0[i])));
+                    output.extend(one.iter().zip(more).map(sum));
+                    output_bias.push(one_bias.saturating_add(more_bias));
+                }
+            }
+        }
+        let deep = if deep { Some(Deep::read(&bytes[at..], width, cases).ok_or(NetworkError::Weights)?) } else { None };
         let network = Network {
             blocks,
             columns: inputs.into(),
-            bias: columns(1),
-            output: columns(2 * BUCKETS),
-            output_bias: core::array::from_fn(|i| word(bytes.len() - 64 + 4 * i).expect("the size was checked")),
+            bias,
+            cases,
+            output: output.into(),
+            output_bias: output_bias.into(),
+            deep,
         };
         network.validate()?;
         Ok(network)
@@ -178,10 +256,10 @@ impl Network {
         {
             return Err(NetworkError::Weights);
         }
-        for (pair, bias) in self.output.chunks_exact(2 * self.blocks).zip(self.output_bias) {
+        for (pair, bias) in self.output.chunks_exact(2 * self.blocks).zip(&self.output_bias) {
             let largest: i64 = pair.iter().flat_map(|b| &b.0).map(|w| (*w as i64).abs() * (QA * QA) as i64).sum();
             // The bias is added after a division by QA.
-            if largest > i32::MAX as i64 || largest / QA as i64 + (bias as i64).abs() > i32::MAX as i64 {
+            if largest > i32::MAX as i64 || largest / QA as i64 + (*bias as i64).abs() > i32::MAX as i64 {
                 return Err(NetworkError::Overflow);
             }
         }
@@ -216,6 +294,8 @@ pub struct Nnue {
     sums: Box<[Block]>,
     /// What `sums` are the sums of.
     inputs: [Inputs; FIRST + MAX_PLY + 1],
+    /// What `Deep::value` gets.
+    active: Box<deep::Inputs>,
 }
 
 impl core::fmt::Debug for Nnue {
@@ -229,179 +309,345 @@ impl Nnue {
         let inputs = [0; FIRST + MAX_PLY + 1];
         // Without inputs the sums are the bias.
         let sums = network.bias.repeat(2 * inputs.len()).into_boxed_slice();
-        Nnue { network, sums, inputs }
+        Nnue { network, sums, inputs, active: deep::Inputs::new() }
     }
 
-    /// The slot whose sums are the cheapest to turn into those for `new`: the
-    /// parent nearly always, else the sibling evaluated last, the grandparent
-    /// or the empty board.
+    /// The slot whose sums are the cheapest to turn into those for `new`, and
+    /// how many inputs differ: that of the parent, the sibling evaluated last, the
+    /// grandparent or the empty board. The best of all slots would spare 6 to 10%
+    /// of the columns. With two slots more it was half of that, and no less time.
     #[inline(always)]
-    fn nearest(&self, new: Inputs, slot: usize) -> usize {
+    fn nearest(&self, new: Inputs, slot: usize) -> (usize, usize) {
         const { assert!(FIRST + MAX_PLY < 256) };
-        let distance = |at: usize| (self.inputs[at] ^ new).count_ones() as usize * 256 + at;
-        let mut best = distance(slot - 1);
-        if best >= 4 * 256 {
-            best = best.min(distance(slot)).min(distance(slot - 2)).min(distance(0));
-        }
-        best % 256
+        let key = |at: usize| (self.inputs[at] ^ new).count_ones() as usize * 256 + at;
+        let best = key(slot - 1).min(key(slot)).min(key(slot - 2)).min(key(0));
+        (best % 256, best / 256)
     }
 }
 
 impl Evaluator for Nnue {
     #[inline(always)]
     fn evaluate<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
-        self.value(b, ply, !S::WHITE as usize)
+        let first = !S::WHITE as usize;
+        if self.network.is_deep() { self.value::<true>(b, ply, first) } else { self.value::<false>(b, ply, first) }
     }
 }
 
 /// An input that is new and one that is gone. Either may be `NOTHING`.
 type Change = (u8, u8);
 
+/// Takes the first input out of a set; `NOTHING` if it is empty.
+#[inline(always)]
+fn next(set: &mut Inputs) -> usize {
+    let input = set.trailing_zeros() as usize;
+    *set &= set.wrapping_sub(1);
+    input
+}
+
 impl Nnue {
     /// `first` is the view of the side to move: 0 for White, 1 for Black.
+    /// `DEEP` is whether the network has more layers.
     #[inline(never)]
-    fn value(&mut self, b: &Board, ply: usize, first: usize) -> i32 {
+    fn value<const DEEP: bool>(&mut self, b: &Board, ply: usize, first: usize) -> i32 {
         let slot = FIRST + ply;
         let new = inputs(b);
-        let from = self.nearest(new, slot);
+        let (from, different) = self.nearest(new, slot);
         let old = self.inputs[from];
         self.inputs[slot] = new;
-        let output = bucket(b.piece_count());
+        let bucket = bucket(b.piece_count());
+        let case = if self.network.cases > 1 {
+            case(if first == 0 { b.black } else { b.white.reverse_bits() })
+        } else {
+            0
+        };
+        let output = case * BUCKETS + bucket;
 
-        let mut changes: [Change; 32] = [(0, 0); 32];
-        let mut count = 0;
-        let (mut added, mut removed) = (new & !old, old & !new);
-        while added | removed != 0 {
-            // A board has at most 24 pieces; the remainder spares a check.
-            changes[count % 32] = (added.trailing_zeros() as u8, removed.trailing_zeros() as u8);
-            added &= added.wrapping_sub(1);
-            removed &= removed.wrapping_sub(1);
-            count += 1;
-        }
-        let changes = &changes[..count % 32];
-        // Most often there is one change, a quiet move, and the network has
-        // one of two widths. For these the compiler writes straight code.
-        // SAFETY: both were just used as indices of slots, `bucket` and the
-        // caller, `evaluate`, vouch for the output, and the constants are the
-        // number of blocks.
+        let (added, removed) = (new & !old, old & !new);
+        // SAFETY: both were just used as indices of slots, and `bucket`, `case`
+        // and the caller, `evaluate`, vouch for the output. `nearest` counted
+        // `different` as the inputs in which `old` and `new` differ, which are
+        // those of `added` and `removed`, and no input is in both. The
+        // constants are the number of blocks, for straight code with the two
+        // usual widths, and what `evaluate` saw.
         let sum = unsafe {
-            match (self.network.blocks, changes) {
-                (2, &[one]) => self.change::<2>(from, slot, &[one], output, first),
-                (2, _) => self.change::<2>(from, slot, changes, output, first),
-                (4, &[one]) => self.change::<4>(from, slot, &[one], output, first),
-                (4, _) => self.change::<4>(from, slot, changes, output, first),
-                _ => self.change::<0>(from, slot, changes, output, first),
+            match self.network.blocks {
+                2 => self.change::<2, DEEP>(from, slot, different, added, removed, output, first),
+                4 => self.change::<4, DEEP>(from, slot, different, added, removed, output, first),
+                _ => self.change::<0, DEEP>(from, slot, different, added, removed, output, first),
             }
         };
         // The activations carry QA^2, the weights QB.
-        let value = (sum / QA + self.network.output_bias[output]) as i64 * SCALE as i64 / (QA * QB) as i64;
+        let sum = sum / QA + self.network.output_bias[output];
+        let value = match &self.network.deep {
+            None => sum as i64 * SCALE as i64 / (QA * QB) as i64,
+            Some(deep) => {
+                let more = deep.value(output, bucket, &self.active);
+                // Both over the scale QA * QB * Q_OUT.
+                const { assert!(Q_OUT % QB == 0) };
+                let both = sum as i64 * (Q_OUT / QB) as i64 + more as i64 * QA as i64;
+                both * SCALE as i64 / (QA * Q_OUT) as i64
+            }
+        };
         (value as i32).clamp(-EVAL_LIMIT, EVAL_LIMIT)
     }
 
-    /// Applies `changes` to the sums of slot `from`, stores them in slot `to`
-    /// and returns the output for them, all in one pass: the new sums are
-    /// still in registers when the output needs them.
+    /// Adds the columns of the inputs `added` to the sums of slot `from`, takes
+    /// off those of `removed`, `different` in all, stores the new sums in slot
+    /// `to` and returns the output for them, all in one pass: the sums are still
+    /// in registers when the output needs them. If there are more layers, so are
+    /// they when `active` is filled.
     ///
     /// # Safety
     /// `from` and `to` must be slots; they may be equal. `output` must be below
-    /// `BUCKETS` and `first` 0 or 1. `BLOCKS` is the number of blocks, or 0 if
-    /// it is only known at run time.
+    /// the number of cases times `BUCKETS` and `first` 0 or 1. `BLOCKS` is the
+    /// number of blocks, or 0 if it is only known at run time, and `DEEP` is
+    /// whether there are more layers. `added` and `removed` must not share an
+    /// input, and `different` must be the number of inputs in both together:
+    /// it chooses the code for the usual changes, which reads only as many.
     #[inline(always)]
-    unsafe fn change<const BLOCKS: usize>(
+    #[allow(clippy::too_many_arguments, reason = "inlined, and all of them are numbers")]
+    unsafe fn change<const BLOCKS: usize, const DEEP: bool>(
         &mut self,
         from: usize,
         to: usize,
-        changes: &[Change],
+        different: usize,
+        mut added: Inputs,
+        mut removed: Inputs,
         output: usize,
         first: usize,
     ) -> i32 {
         let network = &*self.network;
         let blocks = if BLOCKS > 0 { BLOCKS } else { network.blocks };
         let sums = self.sums.as_mut_ptr();
+        // SAFETY: there are two columns of sums for every slot, two of weights
+        // for every output, and room for the bytes of two. What is taken out of
+        // a set that is not empty is below `INPUTS`.
+        unsafe {
+            let pass = Pass::<DEEP> {
+                active: self.active.0.as_mut_ptr().cast(),
+                source: sums.add(2 * from * blocks),
+                target: sums.add(2 * to * blocks),
+                columns: network.columns.as_ptr(),
+                weights: network.output.as_ptr().add(2 * output * blocks),
+                blocks,
+                first,
+            };
+            match (different, added.count_ones()) {
+                // About half of all are one quiet move with a plain network,
+                // fewer with a deep one, whose cache answers many of those;
+                // next come captures of one piece.
+                (2, 1) if STRAIGHT => pass.few(next(&mut added), next(&mut removed), []),
+                (3, 1) if STRAIGHT => pass.few(next(&mut added), next(&mut removed), [next(&mut removed)]),
+                _ => {
+                    let mut changes: [Change; 32] = [(0, 0); 32];
+                    let mut count = 0;
+                    while added | removed != 0 {
+                        // A board has at most 24 pieces; the remainder spares a check.
+                        changes[count % 32] = (next(&mut added) as u8, next(&mut removed) as u8);
+                        count += 1;
+                    }
+                    pass.many(&changes[..count % 32])
+                }
+            }
+        }
+    }
+}
+
+/// Whether the usual changes have their own code, `Pass::few`. A search in
+/// WebAssembly with vector instructions takes 10% longer with it.
+const STRAIGHT: bool = !cfg!(target_family = "wasm");
+
+/// Where the columns for a change are. Those of `source`, `target`, `weights`
+/// and `active` are pairs: of the sums the one of White's view comes first, of
+/// the others the one for the side to move, which has the view `first`. Black's
+/// view numbers its inputs `input ^ TURN`.
+struct Pass<const DEEP: bool> {
+    source: *const Block,
+    target: *mut Block,
+    columns: *const Block,
+    weights: *const Block,
+    active: *mut [u8; BLOCK],
+    blocks: usize,
+    first: usize,
+}
+
+impl<const DEEP: bool> Pass<DEEP> {
+    /// Makes one change and takes off `more` columns. It goes block by block:
+    /// with two at a time there are too few registers, and a search takes 10%
+    /// longer.
+    ///
+    /// # Safety
+    /// The pointers must be valid for `blocks` blocks, or twice as many for a
+    /// pair, or all columns. The inputs must be below `INPUTS`.
+    #[inline(always)]
+    unsafe fn few<const MORE: usize>(&self, added: usize, removed: usize, more: [usize; MORE]) -> i32 {
+        let mut total = Total::new();
+        // Not a loop, for the compiler to write straight code.
+        // SAFETY: the caller vouches for it.
+        unsafe {
+            self.few_of::<MORE>(0, added, removed, more, &mut total);
+            self.few_of::<MORE>(1, added ^ TURN, removed ^ TURN, more.map(|input| input ^ TURN), &mut total);
+        }
+        total.sum()
+    }
+
+    /// The part of `few` for one view, with the inputs as that numbers them.
+    ///
+    /// # Safety
+    /// As for `few`.
+    #[inline(always)]
+    unsafe fn few_of<const MORE: usize>(
+        &self,
+        view: usize,
+        added: usize,
+        removed: usize,
+        more: [usize; MORE],
+        total: &mut Total,
+    ) {
+        // SAFETY: the caller vouches for the pointers, and `at` is below
+        // `blocks`.
+        unsafe {
+            let (added, removed) = (self.columns.add(added * self.blocks), self.columns.add(removed * self.blocks));
+            for at in 0..self.blocks {
+                let mut sums = Sums::load(&*self.source.add(view * self.blocks + at));
+                sums.change(&*added.add(at), &*removed.add(at));
+                for removed in more {
+                    sums.subtract(&*self.columns.add(removed * self.blocks + at));
+                }
+                self.finish(view, at, &sums, total);
+            }
+        }
+    }
+
+    /// Makes any number of changes.
+    ///
+    /// # Safety
+    /// As for `few`, but an input may be `NOTHING` or more.
+    #[inline(always)]
+    unsafe fn many(&self, changes: &[Change]) -> i32 {
         let mut total = Total::new();
         for (view, turn) in [(0, 0), (1, TURN)] {
-            // SAFETY: there are two columns of sums for every slot and two of
-            // weights for every output.
-            let mut pass = unsafe {
-                Pass {
-                    source: sums.add((2 * from + view) * blocks),
-                    target: sums.add((2 * to + view) * blocks),
-                    columns: network.columns.as_ptr(),
-                    weights: network.output.as_ptr().add((2 * output + (view ^ first)) * blocks),
-                    blocks,
-                    turn,
-                    total: &mut total,
-                }
-            };
             // SAFETY: `at..at + N` stays below `blocks` in both calls.
             unsafe {
                 let mut at = 0;
                 // Two blocks fill eight AVX2 registers.
-                while at + 2 <= blocks {
-                    pass.run::<2>(at, changes);
+                while at + 2 <= self.blocks {
+                    self.part::<2>(view, turn, at, changes, &mut total);
                     at += 2;
                 }
-                if at < blocks {
-                    pass.run::<1>(at, changes);
+                if at < self.blocks {
+                    self.part::<1>(view, turn, at, changes, &mut total);
                 }
             }
         }
         total.sum()
     }
-}
 
-/// The work on one view. The pointers are to the first blocks of columns.
-struct Pass<'a> {
-    source: *const Block,
-    target: *mut Block,
-    columns: *const Block,
-    weights: *const Block,
-    blocks: usize,
-    /// The view numbers its inputs `input ^ turn`.
-    turn: usize,
-    total: &'a mut Total,
-}
-
-impl Pass<'_> {
-    /// Handles the blocks `at..at + N`. They stay in registers until all
-    /// changes are made.
+    /// Handles the blocks `at..at + N` of a view. They stay in registers until
+    /// all changes are made.
     ///
     /// # Safety
-    /// The pointers must be valid for `blocks` blocks and `at + N <= blocks`.
+    /// As for `many`, and `at + N <= blocks`.
     #[inline(always)]
-    unsafe fn run<const N: usize>(&mut self, at: usize, changes: &[Change]) {
+    unsafe fn part<const N: usize>(&self, view: usize, turn: usize, at: usize, changes: &[Change], total: &mut Total) {
         // SAFETY: `column` stays within `INPUTS + 1` columns; the caller
-        // vouches for the rest. Blocks are read before written.
+        // vouches for the rest.
         unsafe {
             let column = |input: u8| {
-                let input = (input as usize ^ self.turn).min(NOTHING);
+                let input = (input as usize ^ turn).min(NOTHING);
                 &*self.columns.add(input * self.blocks + at).cast::<[Block; N]>()
             };
-            let mut values = *self.source.add(at).cast::<[Block; N]>();
+            let source = &*self.source.add(view * self.blocks + at).cast::<[Block; N]>();
+            let mut sums: [Sums; N] = core::array::from_fn(|i| Sums::load(&source[i]));
             for &(added, removed) in changes {
-                for ((v, a), r) in values.iter_mut().zip(column(added)).zip(column(removed)) {
-                    for ((v, a), r) in v.0.iter_mut().zip(&a.0).zip(&r.0) {
-                        *v = v.wrapping_add(*a).wrapping_sub(*r);
-                    }
+                for ((s, a), r) in sums.iter_mut().zip(column(added)).zip(column(removed)) {
+                    s.change(a, r);
                 }
             }
-            *self.target.add(at).cast() = values;
-            for (i, values) in values.iter().enumerate() {
-                self.total.add(values, &*self.weights.add(at + i));
+            for (i, sums) in sums.iter().enumerate() {
+                self.finish(view, at + i, sums, total);
+            }
+        }
+    }
+
+    /// Stores block `at` of a view, adds its share of the output to `total` and
+    /// makes the bytes for the layers behind.
+    ///
+    /// # Safety
+    /// As for `few`, and `at < blocks`.
+    #[inline(always)]
+    unsafe fn finish(&self, view: usize, at: usize, sums: &Sums, total: &mut Total) {
+        // SAFETY: the caller vouches for it.
+        unsafe {
+            sums.store(&mut *self.target.add(view * self.blocks + at));
+            let at = (view ^ self.first) * self.blocks + at;
+            let squares = sums.squares();
+            total.add(&squares, &*self.weights.add(at));
+            if DEEP {
+                squares.store_bytes(&mut *self.active.add(at));
             }
         }
     }
 }
 
 cfg_select! {
-    all(target_arch = "x86_64", target_feature = "avx2") => { use avx2::Total; }
-    _ => { use portable::Total; }
+    all(target_arch = "x86_64", target_feature = "avx2") => { use avx2::{Sums, Total}; }
+    _ => { use portable::{Sums, Total}; }
 }
 
-/// Sum over accumulators of `clamp(a, 0, QA)^2 * weight`.
+/// `Sums` are a block of accumulators that is being worked on, `Squares` are
+/// `clamp(a, 0, QA)^2` for each of them, which fits 16 bits, and `Total` is the
+/// sum of these times their weights.
 #[cfg_attr(all(target_arch = "x86_64", target_feature = "avx2"), allow(dead_code))]
 mod portable {
-    use super::{Block, QA};
+    use super::{BLOCK, Block, QA, deep};
+
+    pub struct Sums(Block);
+
+    impl Sums {
+        #[inline(always)]
+        pub fn load(from: &Block) -> Sums {
+            Sums(*from)
+        }
+
+        #[inline(always)]
+        pub fn change(&mut self, added: &Block, removed: &Block) {
+            for ((s, a), r) in self.0.0.iter_mut().zip(&added.0).zip(&removed.0) {
+                *s = s.wrapping_add(*a).wrapping_sub(*r);
+            }
+        }
+
+        #[inline(always)]
+        pub fn subtract(&mut self, removed: &Block) {
+            for (s, r) in self.0.0.iter_mut().zip(&removed.0) {
+                *s = s.wrapping_sub(*r);
+            }
+        }
+
+        #[inline(always)]
+        pub fn store(&self, to: &mut Block) {
+            *to = self.0;
+        }
+
+        #[inline(always)]
+        pub fn squares(&self) -> Squares {
+            Squares(self.0.0.map(|a| {
+                let a = a.clamp(0, QA as i16);
+                a * a
+            }))
+        }
+    }
+
+    pub struct Squares([i16; BLOCK]);
+
+    impl Squares {
+        #[inline(always)]
+        pub fn store_bytes(&self, to: &mut [u8; BLOCK]) {
+            for (x, byte) in self.0.iter().zip(to) {
+                *byte = deep::byte(*x);
+            }
+        }
+    }
 
     pub struct Total(i32);
 
@@ -412,10 +658,9 @@ mod portable {
         }
 
         #[inline(always)]
-        pub fn add(&mut self, sums: &Block, weights: &Block) {
-            for (&a, &w) in sums.0.iter().zip(&weights.0) {
-                let a = (a as i32).clamp(0, QA);
-                self.0 += a * a * w as i32;
+        pub fn add(&mut self, squares: &Squares, weights: &Block) {
+            for (&x, &w) in squares.0.iter().zip(&weights.0) {
+                self.0 += x as i32 * w as i32;
             }
         }
 
@@ -431,37 +676,106 @@ mod avx2 {
     use super::{BLOCK, Block, QA};
     use core::arch::x86_64::*;
 
-    pub struct Total(__m256i);
+    /// Number of vectors in a block.
+    const VECTORS: usize = BLOCK / 16;
+
+    #[inline(always)]
+    fn vectors(block: &Block) -> [__m256i; VECTORS] {
+        // SAFETY: AVX2 is statically enabled, the vectors are all inside the
+        // block, and blocks are aligned to 64 bytes.
+        core::array::from_fn(|i| unsafe { _mm256_load_si256(block.0.as_ptr().cast::<__m256i>().add(i)) })
+    }
+
+    pub struct Sums([__m256i; VECTORS]);
+
+    impl Sums {
+        #[inline(always)]
+        pub fn load(from: &Block) -> Sums {
+            Sums(vectors(from))
+        }
+
+        #[inline(always)]
+        pub fn change(&mut self, added: &Block, removed: &Block) {
+            for (s, a) in self.0.iter_mut().zip(vectors(added)) {
+                // SAFETY: AVX2 is statically enabled.
+                *s = unsafe { _mm256_add_epi16(*s, a) };
+            }
+            self.subtract(removed);
+        }
+
+        #[inline(always)]
+        pub fn subtract(&mut self, removed: &Block) {
+            for (s, r) in self.0.iter_mut().zip(vectors(removed)) {
+                // SAFETY: AVX2 is statically enabled.
+                *s = unsafe { _mm256_sub_epi16(*s, r) };
+            }
+        }
+
+        #[inline(always)]
+        pub fn store(&self, to: &mut Block) {
+            for (i, s) in self.0.iter().enumerate() {
+                // SAFETY: as for `vectors`.
+                unsafe { _mm256_store_si256(to.0.as_mut_ptr().cast::<__m256i>().add(i), *s) };
+            }
+        }
+
+        #[inline(always)]
+        pub fn squares(&self) -> Squares {
+            // SAFETY: AVX2 is statically enabled.
+            Squares(self.0.map(|a| unsafe {
+                let a = _mm256_min_epi16(_mm256_max_epi16(a, _mm256_setzero_si256()), _mm256_set1_epi16(QA as i16));
+                _mm256_mullo_epi16(a, a)
+            }))
+        }
+    }
+
+    pub struct Squares([__m256i; VECTORS]);
+
+    impl Squares {
+        /// As the portable one, with `deep::byte` written out.
+        #[inline(always)]
+        pub fn store_bytes(&self, to: &mut [u8; BLOCK]) {
+            const { assert!(VECTORS == 4) };
+            // SAFETY: AVX2 is statically enabled, and two vectors are as long as
+            // `to`.
+            unsafe {
+                let x = self.0.map(|x| _mm256_mulhi_epu16(_mm256_add_epi16(x, _mm256_set1_epi16(7)), _mm256_set1_epi16(254)));
+                for (i, pair) in x.as_chunks::<2>().0.iter().enumerate() {
+                    // Packing goes by halves of vectors.
+                    let bytes = _mm256_permute4x64_epi64::<0b11_01_10_00>(_mm256_packus_epi16(pair[0], pair[1]));
+                    _mm256_storeu_si256(to.as_mut_ptr().cast::<__m256i>().add(i), bytes);
+                }
+            }
+        }
+    }
+
+    /// One sum for each vector of a block. The compiler makes `vpdpwssd` of the
+    /// product and the addition, which takes five cycles: all additions to a
+    /// single sum, one after the other, would take longer than everything else.
+    pub struct Total([__m256i; VECTORS]);
 
     impl Total {
         #[inline(always)]
         pub fn new() -> Total {
             // SAFETY: AVX2 is statically enabled.
-            Total(unsafe { _mm256_setzero_si256() })
+            Total([unsafe { _mm256_setzero_si256() }; VECTORS])
         }
 
-        /// `a * w` fits 16 bits (181 * 181), so one `madd` with `a` finishes
-        /// the product and widens it.
         #[inline(always)]
-        pub fn add(&mut self, sums: &Block, weights: &Block) {
-            // SAFETY: AVX2 is statically enabled, the loop stays inside a
-            // block, and blocks are aligned to 64 bytes.
-            unsafe {
-                let (zero, one) = (_mm256_setzero_si256(), _mm256_set1_epi16(QA as i16));
-                for i in (0..BLOCK).step_by(16) {
-                    let a = _mm256_load_si256(sums.0.as_ptr().add(i).cast());
-                    let w = _mm256_load_si256(weights.0.as_ptr().add(i).cast());
-                    let a = _mm256_min_epi16(_mm256_max_epi16(a, zero), one);
-                    self.0 = _mm256_add_epi32(self.0, _mm256_madd_epi16(_mm256_mullo_epi16(a, w), a));
-                }
+        pub fn add(&mut self, squares: &Squares, weights: &Block) {
+            for ((total, x), w) in self.0.iter_mut().zip(squares.0).zip(vectors(weights)) {
+                // SAFETY: AVX2 is statically enabled.
+                *total = unsafe { _mm256_add_epi32(*total, _mm256_madd_epi16(x, w)) };
             }
         }
 
         #[inline(always)]
         pub fn sum(self) -> i32 {
-            // SAFETY: as above.
+            let [a, b, c, d] = self.0;
+            // SAFETY: AVX2 is statically enabled.
             unsafe {
-                let x = _mm_add_epi32(_mm256_castsi256_si128(self.0), _mm256_extracti128_si256::<1>(self.0));
+                let x = _mm256_add_epi32(_mm256_add_epi32(a, b), _mm256_add_epi32(c, d));
+                let x = _mm_add_epi32(_mm256_castsi256_si128(x), _mm256_extracti128_si256::<1>(x));
                 let x = _mm_add_epi32(x, _mm_shuffle_epi32::<0b01_00_11_10>(x));
                 let x = _mm_add_epi32(x, _mm_shuffle_epi32::<0b10_11_00_01>(x));
                 _mm_cvtsi128_si32(x)
@@ -471,7 +785,7 @@ mod avx2 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::board::{Color, Position, White};
 
@@ -481,12 +795,12 @@ mod tests {
     }
 
     /// A network file with random weights.
-    fn random_file(state: &mut u64, width: usize) -> Vec<u8> {
+    pub(crate) fn random_file(state: &mut u64, width: usize) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
         bytes.extend([INPUTS, width, BUCKETS].iter().flat_map(|&n| (n as u32).to_le_bytes()));
         bytes.resize(HEADER, 0);
         // Output weights shrink with the width so that the sum cannot overflow.
-        let output = (OUTPUT_WEIGHT_LIMIT * 128 / width as i32).min(OUTPUT_WEIGHT_LIMIT);
+        let output = (170 * 128 / width as i32).min(170);
         for (count, limit) in [(INPUTS * width, 150), (width, 300), (2 * BUCKETS * width, output)] {
             for _ in 0..count {
                 let w = random(state) as i32 % (2 * limit + 1) - limit;
@@ -497,18 +811,55 @@ mod tests {
         bytes
     }
 
+    /// The same with more layers.
+    pub(crate) fn random_deep_file(state: &mut u64, width: usize, cases: usize) -> Vec<u8> {
+        let mut bytes = random_file(state, width);
+        bytes[..8].copy_from_slice(&MAGIC_DEEP);
+        bytes[20..24].copy_from_slice(&(cases as u32).to_le_bytes());
+        bytes.truncate(bytes.len() - 64);
+        let more = if cases > 1 { cases } else { 0 };
+        for _ in 0..more * 2 * width {
+            bytes.extend((random(state) as i16 % 10).to_le_bytes());
+        }
+        for _ in 0..BUCKETS + more {
+            bytes.extend((random(state) as i32 % 3000).to_le_bytes());
+        }
+        // Small enough for sums of two, and for biases of any size.
+        bytes.resize_with(deep_file_size(width, cases), || (random(state) % 25) as u8);
+        bytes
+    }
+
+    #[test]
+    fn central_squares() {
+        use crate::bitboard::parse_square;
+        let names = ["d4", "f4", "c5", "e5", "d6", "f6", "e7"].map(|n| parse_square(n).unwrap());
+        assert_eq!(names.iter().fold(0, |set, s| set | 1u32 << s), CENTRE);
+        for set in 0..CASES {
+            let mut pieces = !CENTRE;
+            let squares = (0..32).filter(|s| CENTRE >> s & 1 == 1);
+            for (i, s) in squares.enumerate() {
+                pieces |= ((set >> i & 1) as u32) << s;
+            }
+            assert_eq!(case(pieces), set);
+        }
+    }
+
     /// Cached accumulators equal fresh ones, whatever the order of plies, and
     /// the vector code equals the portable one.
     #[test]
     fn incremental_equals_fresh() {
         for width in [64, 128, 192, 256] {
-            check_width(width);
+            let mut state = 8;
+            check(width, &random_file(&mut state, width));
+            for cases in [1, CASES] {
+                check(width, &random_deep_file(&mut state, width, cases));
+            }
         }
     }
 
-    fn check_width(width: usize) {
+    fn check(width: usize, file: &[u8]) {
         let mut state = 8;
-        let network = Arc::new(Network::from_bytes(&random_file(&mut state, width)).unwrap());
+        let network = Arc::new(Network::from_bytes(file).unwrap());
         assert_eq!(network.width(), width);
         let mut nnue = Nnue::new(network.clone());
         let mut different = std::collections::HashSet::new();
@@ -536,8 +887,13 @@ mod tests {
                 let weights = &network.output[bucket(b.piece_count()) * pair..][..pair];
                 let (mut total, mut portable) = (Total::new(), portable::Total::new());
                 for (sums, weights) in sums.iter().zip(weights) {
-                    total.add(sums, weights);
-                    portable.add(sums, weights);
+                    let (squares, plain) = (Sums::load(sums).squares(), portable::Sums::load(sums).squares());
+                    total.add(&squares, weights);
+                    portable.add(&plain, weights);
+                    let mut bytes = [[0; BLOCK]; 2];
+                    squares.store_bytes(&mut bytes[0]);
+                    plain.store_bytes(&mut bytes[1]);
+                    assert_eq!(bytes[0], bytes[1]);
                 }
                 assert_eq!(total.sum(), portable.sum());
                 different.insert(cached);
@@ -553,6 +909,12 @@ mod tests {
         assert!(Network::from_bytes(&good[..good.len() - 1]).is_err());
         let mut bad = good.clone();
         bad[0] ^= 1;
+        assert!(Network::from_bytes(&bad).is_err());
+        let deep = random_deep_file(&mut 5, 128, CASES);
+        assert!(Network::from_bytes(&deep).is_ok());
+        assert!(Network::from_bytes(&deep[..deep.len() - 1]).is_err());
+        let mut bad = deep;
+        bad[20] = 2;
         assert!(Network::from_bytes(&bad).is_err());
         let mut large = good;
         large[HEADER..HEADER + 2].copy_from_slice(&i16::MAX.to_le_bytes());

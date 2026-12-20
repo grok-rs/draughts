@@ -21,8 +21,8 @@ use std::collections::TryReserveError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 cfg_select! {
-    all(target_os = "linux", target_pointer_width = "64") => { use huge_pages::HugePages; }
-    _ => { use std::alloc::Global as HugePages; }
+    all(target_os = "linux", target_pointer_width = "64") => { pub use huge_pages::HugePages; }
+    _ => { pub use std::alloc::Global as HugePages; }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,6 +62,8 @@ pub struct Table {
     age: AtomicU64,
     /// Whether anything may have been stored since the table was empty.
     used: AtomicBool,
+    /// See `is_far`.
+    far: bool,
 }
 
 /// Random access to a table on 4 KiB pages misses the address translation
@@ -127,6 +129,19 @@ mod huge_pages {
     }
 }
 
+/// Asks for the cache line in which `place` begins.
+#[inline(always)]
+pub fn prefetch<T>(place: &T) {
+    cfg_select! {
+        target_arch = "x86_64" => {
+            use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+            // SAFETY: SSE is part of the x86-64 baseline.
+            unsafe { _mm_prefetch::<_MM_HINT_T0>(core::ptr::from_ref(place).cast()) };
+        }
+        _ => { let _ = place; }
+    }
+}
+
 impl Table {
     /// Allocates a table of `kb` KiB, at least one.
     pub fn new(kb: usize) -> Result<Table, TryReserveError> {
@@ -137,7 +152,8 @@ impl Table {
         // tidy up for a huge page first. Filling the table here keeps that off
         // the clock of the first search.
         buckets.resize_with(len, Bucket::default);
-        Ok(Table { buckets, age: AtomicU64::new(0), used: AtomicBool::new(false) })
+        let far = cfg!(target_arch = "x86_64") && size_of_val(&buckets[..]) > 2 << 20;
+        Ok(Table { buckets, age: AtomicU64::new(0), used: AtomicBool::new(false), far })
     }
 
     /// Empties the table, on several threads when it is large.
@@ -166,6 +182,18 @@ impl Table {
         self.age.store((self.age.load(Relaxed) + 1) % AGES, Relaxed);
     }
 
+    /// Whether the table is larger than the caches of a core, so that most
+    /// entries come from memory, and `prefetch` can do something about it.
+    pub fn is_far(&self) -> bool {
+        self.far
+    }
+
+    /// For tests of the search, which must be the same either way.
+    #[cfg(test)]
+    pub(crate) fn pretend_far(&mut self, far: bool) {
+        self.far = far;
+    }
+
     #[inline(always)]
     fn bucket(&self, hash: u64) -> &[AtomicU64; WAYS] {
         let index = ((hash as u128 * self.buckets.len() as u128) >> 64) as usize;
@@ -175,15 +203,7 @@ impl Table {
 
     #[inline(always)]
     pub fn prefetch(&self, hash: u64) {
-        let bucket = self.bucket(hash);
-        cfg_select! {
-            target_arch = "x86_64" => {
-                use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
-                // SAFETY: SSE is part of the x86-64 baseline.
-                unsafe { _mm_prefetch::<_MM_HINT_T0>(bucket.as_ptr().cast()) };
-            }
-            _ => { let _ = bucket; }
-        }
+        prefetch(self.bucket(hash));
     }
 
     #[inline(always)]

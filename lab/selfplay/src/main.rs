@@ -2,7 +2,9 @@
 
 mod evaluate;
 mod generate;
+mod rescore;
 mod sample;
+mod teacher;
 
 use std::error::Error;
 
@@ -12,7 +14,9 @@ fn main() {
     let result: Result<(), Box<dyn Error>> = match args.first().map(String::as_str) {
         Some("generate") => generate::run(rest),
         Some("evaluate") => evaluate::run(rest),
-        _ => Err("usage: selfplay generate|evaluate [options]".into()),
+        Some("rescore") => rescore::run(rest),
+        Some("teacher") => teacher::run(rest),
+        _ => Err("usage: selfplay generate|evaluate|rescore|teacher [options]".into()),
     };
     if let Err(message) = result {
         eprintln!("{message}");

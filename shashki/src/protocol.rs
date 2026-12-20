@@ -148,6 +148,13 @@ impl Session {
             "position" => self.set_position(args)?,
             "go" => self.go(args)?,
             "stop" => self.stop(),
+            "result" => {
+                let mut history = vec![self.start];
+                for &m in &self.moves {
+                    history.push(history.last().unwrap().make(m));
+                }
+                say(&format!("result {}", shashki::game::result(&history).unwrap_or("*")));
+            }
             "d" => {
                 let p = self.position();
                 let moves: Vec<String> = p.legal_moves().into_iter().map(|m| p.move_text(m)).collect();

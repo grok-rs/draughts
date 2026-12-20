@@ -19,9 +19,10 @@ made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
 - **Board**: three 32-bit sets, numbered so that a diagonal step is the same rotation on every square.
 - **Moves**: first jumps of all men at once; kings from a 20 KB table in the fastest cache.
-- **Search**: principal variation search with a shared table of 8-byte entries, one cache line per lookup, requested one
-  move ahead. Several threads share the table and nothing else.
-- **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one.
+- **Search**: principal variation search with a shared table of 8-byte entries, one cache line per lookup, requested
+  while there is other work. Several threads share the table and nothing else.
+- **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one. What a network with
+  more layers said is remembered, 2 MB for each thread.
 - **Endgames**: exact tables up to six pieces.
 
 That the generator lists exactly the legal moves of every position is proved in [proofs](../proofs), from the text of the
@@ -41,8 +42,13 @@ December 2026. The same positions were searched in both, so only the cost differ
 Searching fewer plies without a table move and extending singular moves then gained 18.6 ± 2.5 Elo at 5,000 positions a
 move (20,000 games) and 18.2 ± 3.1 at 50,000 (6,000 games).
 
+A second pass, measured on an Intel Core Ultra 7 155H in games with a 16 MB table, the endgame tables and 30,000
+positions a move, takes about 8% less time per position with a width-256 network and, at 50,000 a move, about 30% less
+with a network with more layers. The same positions are searched.
+
 Heap: a search makes a few dozen small allocations in total, none per position; in self-play the allocator takes 0.1%
-of the time. Resident memory without endgame tables is 4 MB plus the hash table.
+of the time. Resident memory without endgame tables is 4 MB plus the hash table; a network with more layers adds about
+2 MB for every search thread, for what it said.
 
 To measure: `shashki bench`, whose position count changes only if the search does.
 

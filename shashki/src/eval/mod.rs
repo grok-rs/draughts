@@ -6,8 +6,12 @@
 //! search never has to announce moves, and skipped or abandoned nodes cannot
 //! corrupt anything.
 
+pub(crate) mod cached;
+mod deep;
 pub mod hce;
 pub mod nnue;
+#[cfg(feature = "visited")]
+pub mod visited;
 
 use crate::board::{Board, Side};
 
@@ -15,4 +19,16 @@ pub trait Evaluator {
     /// Score from the point of view of `S`, the side to move, strictly inside
     /// `±EVAL_LIMIT`. Only called when `S` has no capture.
     fn evaluate<S: Side>(&mut self, b: &Board, ply: usize) -> i32;
+
+    /// Says that the search uses what `evaluate` says about `b`. Sometimes it
+    /// asks before it knows whether it will. It must be called exactly once
+    /// for every evaluation whose value is used, and for no other: `Visited`
+    /// counts on it, and its samples must not depend on when evaluations are
+    /// made.
+    #[inline(always)]
+    fn note<S: Side>(&mut self, _b: &Board) {}
+
+    /// Says that `evaluate` may soon be asked about `b`. Only a hint.
+    #[inline(always)]
+    fn prepare<S: Side>(&self, _b: &Board) {}
 }

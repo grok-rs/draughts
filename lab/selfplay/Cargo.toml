@@ -7,7 +7,7 @@ description = "Training data for the shashki engine: self-play games, and evalua
 license = "MIT"
 
 [dependencies]
-shashki = { path = "../../shashki" }
+shashki = { path = "../../shashki", features = ["visited"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -3,12 +3,13 @@
 use crate::board::{Board, Position};
 use crate::egdb::Tables;
 use crate::eval::Evaluator;
+use crate::eval::cached::Cached;
 use crate::eval::hce::Handcrafted;
 use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
 use crate::params::Params;
 use crate::score::{MAX_PLY, WIN};
-use crate::search::{Budget, Memory, Searcher, Shared, root_moves};
+use crate::search::{Budget, Memory, OwnLine, Shared, Task, root_moves, search};
 use crate::tt::Table;
 use std::collections::TryReserveError;
 use std::mem::DropGuard;
@@ -114,10 +115,25 @@ impl Info {
     }
 }
 
-/// Per-thread state, for either kind of evaluation.
+#[cfg(feature = "visited")]
+use crate::eval::visited::Visited;
+#[cfg(not(feature = "visited"))]
+type Visited<E> = E;
+
+#[cfg(feature = "visited")]
+fn evaluator<E>(eval: E) -> Visited<E> {
+    Visited::new(eval)
+}
+#[cfg(not(feature = "visited"))]
+fn evaluator<E>(eval: E) -> E {
+    eval
+}
+
+/// Per-thread state, for every kind of evaluation.
 enum Threads {
-    Network(Vec<Memory<Nnue>>),
-    Handcrafted(Vec<Memory<Handcrafted>>),
+    Network(Vec<Memory<Visited<Nnue>>>),
+    Deep(Vec<Memory<Visited<Cached<Nnue>>>>),
+    Handcrafted(Vec<Memory<Visited<Handcrafted>>>),
 }
 
 /// A search with its memory: the transposition table and what its threads have
@@ -140,16 +156,22 @@ impl core::fmt::Debug for Engine {
 impl Engine {
     /// Fails when there is no memory for the transposition table.
     pub fn new(options: &Options) -> Result<Engine, TryReserveError> {
-        let count = options.threads.max(1);
+        Engine::with_cache(options, true)
+    }
+
+    /// `new`, where `cache` says whether a deep network has `Cached` before
+    /// it. Without, for tests, the engine must search the same.
+    fn with_cache(options: &Options, cache: bool) -> Result<Engine, TryReserveError> {
+        fn memories<E>(options: &Options, eval: impl Fn() -> E) -> Vec<Memory<Visited<E>>> {
+            let memory = |_| Memory::new(evaluator(eval()), options.params.clone());
+            (0..options.threads.max(1)).map(memory).collect()
+        }
         let threads = match &options.network {
-            Some(network) => {
-                let memory = |_| Memory::new(Nnue::new(network.clone()), options.params.clone());
-                Threads::Network((0..count).map(memory).collect())
+            Some(network) if cache && network.is_deep() => {
+                Threads::Deep(memories(options, || Cached::new(Nnue::new(network.clone()))))
             }
-            None => {
-                let memory = |_| Memory::new(Handcrafted, options.params.clone());
-                Threads::Handcrafted((0..count).map(memory).collect())
-            }
+            Some(network) => Threads::Network(memories(options, || Nnue::new(network.clone()))),
+            None => Threads::Handcrafted(memories(options, || Handcrafted)),
         };
         Ok(Engine {
             table: Table::new(options.hash_kb)?,
@@ -165,6 +187,7 @@ impl Engine {
         self.table.clear();
         match &mut self.threads {
             Threads::Network(t) => t.iter_mut().for_each(Memory::forget),
+            Threads::Deep(t) => t.iter_mut().for_each(Memory::forget),
             Threads::Handcrafted(t) => t.iter_mut().for_each(Memory::forget),
         }
     }
@@ -181,6 +204,18 @@ impl Engine {
 
     pub fn position(&self) -> &Position {
         &self.position
+    }
+
+    /// Boards evaluated since the last call, with the side to move as White:
+    /// every `interval`th, where `interval` is what the last call said. The
+    /// first call only begins.
+    #[cfg(feature = "visited")]
+    pub fn visited(&mut self, interval: u32) -> Vec<Board> {
+        match &mut self.threads {
+            Threads::Network(t) => t.iter_mut().flat_map(|m| m.evaluator().take(interval)).collect(),
+            Threads::Deep(t) => t.iter_mut().flat_map(|m| m.evaluator().take(interval)).collect(),
+            Threads::Handcrafted(t) => t.iter_mut().flat_map(|m| m.evaluator().take(interval)).collect(),
+        }
     }
 
     /// Permille of the transposition table used by the current search.
@@ -200,6 +235,7 @@ impl Engine {
         };
         match &mut self.threads {
             Threads::Network(t) => job.run(t, limits, report),
+            Threads::Deep(t) => job.run(t, limits, report),
             Threads::Handcrafted(t) => job.run(t, limits, report),
         }
     }
@@ -228,7 +264,7 @@ impl Job<'_> {
             tables: self.tables,
             cancel: limits.stop.as_deref(),
             stop: AtomicBool::new(false),
-            nodes: AtomicU64::new(0),
+            nodes: OwnLine(AtomicU64::new(0)),
         };
         let budget = limits.budget(start);
         let (first, helpers) = threads.split_first_mut().expect("at least one thread");
@@ -243,10 +279,12 @@ impl Job<'_> {
                 // spread over two depths and feed each other.
                 let first_depth = 1 + (i as u32 + 1) % 2;
                 scope.spawn(move || {
-                    Searcher::new(shared, memory, budget, false).run(self.position, self.game, moves, first_depth, |_| {});
+                    let task = Task { root: self.position, game: self.game, moves, first_depth, budget, main: false };
+                    search(shared, memory, task, |_| {});
                 });
             }
-            let list = Searcher::new(&shared, first, budget, true).run(self.position, self.game, moves, 1, |it| {
+            let task = Task { root: self.position, game: self.game, moves, first_depth: 1, budget, main: true };
+            let list = search(&shared, first, task, |it| {
                 last = Info {
                     depth: it.depth,
                     score: it.best.score,
@@ -258,7 +296,7 @@ impl Job<'_> {
             });
             list.into_iter().next().expect("the root has moves")
         });
-        last.nodes = shared.nodes.load(Relaxed);
+        last.nodes = shared.nodes.0.load(Relaxed);
         last.time = elapsed();
         // An unfinished iteration may already have found something better.
         if last.pv.first() != Some(&best.mv) {
@@ -266,5 +304,70 @@ impl Job<'_> {
             last.score = best.score;
         }
         last
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::nnue::tests::{random_deep_file, random_file};
+
+    /// Games of a few moves from some positions: the nodes, score and line of
+    /// every search, and with the feature `visited` the boards it evaluated.
+    fn games(engine: &mut Engine, limits: &Limits) -> Vec<(u64, i32, Vec<Move>, Vec<Board>)> {
+        let mut results = vec![];
+        for fen in [
+            "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8",
+            "B:Wa3,c3,d2,e3,f2,g3,h4,e1,g1:Ba5,b6,c5,d6,f6,h6,e7,g7,f8",
+            "W:WKa1,c3,e1,h2:BKb8,d6,h6,g7",
+        ] {
+            engine.new_game();
+            let start: Position = fen.parse().unwrap();
+            let mut moves = vec![];
+            for _ in 0..4 {
+                engine.set_position(start, &moves);
+                #[cfg(feature = "visited")]
+                engine.visited(7);
+                let info = engine.go(limits, |_| {});
+                #[cfg(feature = "visited")]
+                let boards = engine.visited(7);
+                #[cfg(not(feature = "visited"))]
+                let boards = vec![];
+                let Some(best) = info.best() else { break };
+                results.push((info.nodes, info.score, info.pv, boards));
+                moves.push(best);
+            }
+        }
+        results
+    }
+
+    /// The cache of a deep network changes nothing but the time.
+    #[test]
+    fn the_cache_makes_no_difference() {
+        for (seed, cases) in [(3, 1), (4, 128)] {
+            let network = Arc::new(Network::from_bytes(&random_deep_file(&mut { seed }, 128, cases)).unwrap());
+            let options = Options { network: Some(network), hash_kb: 16 << 10, ..Default::default() };
+            let run = |cache| games(&mut Engine::with_cache(&options, cache).unwrap(), &Limits::nodes(20_000));
+            assert_eq!(run(true), run(false), "{cases} cases");
+        }
+    }
+
+    /// A table beyond the caches is searched in another order, see `Searcher`,
+    /// with the same results. Also the same boards are evaluated, so `note` is
+    /// called once for each.
+    #[test]
+    fn a_far_table_makes_no_difference() {
+        let plain = Arc::new(Network::from_bytes(&random_file(&mut 5, 128)).unwrap());
+        let deep = Arc::new(Network::from_bytes(&random_deep_file(&mut 6, 128, 1)).unwrap());
+        for network in [None, Some(plain), Some(deep)] {
+            let deep = network.as_ref().is_some_and(|n| n.is_deep());
+            let run = |far| {
+                let options = Options { network: network.clone(), hash_kb: 4 << 10, ..Default::default() };
+                let mut engine = Engine::new(&options).unwrap();
+                engine.table.pretend_far(far);
+                games(&mut engine, &Limits::nodes(20_000))
+            };
+            assert!(run(true) == run(false), "network {}, deep {deep}", network.is_some());
+        }
     }
 }

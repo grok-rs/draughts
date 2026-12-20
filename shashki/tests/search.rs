@@ -75,6 +75,39 @@ fn fixed_limits_are_deterministic_and_exact() {
     assert_eq!(run(&Limits::nodes(54_321)).0, 54_321);
 }
 
+/// What `shashki bench 12` says, with the hand-written evaluation: the nodes,
+/// score and move of every position. The numbers are a signature of the
+/// search. They change when it is meant to, and then must be written down
+/// anew; work on its speed must leave them as they are.
+#[test]
+fn the_benchmark_is_the_same() {
+    let expected = [
+        ("W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8", 154221, 1, "c3-b4"),
+        ("B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,d4,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8", 96195, 2, "d6-c5"),
+        ("W:Wa1,c1,e1,b2,f2,a3,c3,e3,g3,d4,h4:Bb6,d6,f6,h6,a7,c7,e7,b8,f8,h8,e5", 63469, -2, "a3-b4"),
+        ("B:Wc3,e3,g3,d4,f4,b2,h2,c1,e1:Bd6,f6,c5,g5,b6,b8,h8,e7,c7", 37085, -222, "g5-h4"),
+        ("W:Wc3,e3,g3,b4,f4,d2,h2,e1:Ba5,d6,f6,h6,c7,e7,b8,g7", 27966, -7, "e3-d4"),
+        ("B:Wa3,c3,d2,e3,f2,g3,h4,e1,g1:Ba5,b6,c5,d6,f6,h6,e7,g7,f8", 69618, -171, "f6-e5"),
+        ("W:Wb2,d2,f2,a3,c3,g3,h4:Bc5,e5,b6,d6,h6,e7,g7", 19812, -109, "f2-e3"),
+        ("B:Wc1,e1,c3,e3,h2,b4,f4:Bd6,f6,h6,a7,e7,d8,h8", 52496, -2, "f6-g5"),
+        ("W:Wa3,c3,e3,g3,f2:Bc5,e7,f6,h6,b8", 20923, 0, "g3-h4"),
+        ("B:Wb2,d2,g3,h4:Ba5,d6,f6,h8", 23518, 12, "d6-c5"),
+        ("W:WKd4,g1,a3:BKh8,b6,a7", 12211, -305, "d4-a1"),
+        ("W:WKa1,c3,e1,h2:BKb8,d6,h6,g7", 48674, 108, "c3-b4"),
+        ("B:WKc1,d2,f2,h4:BKe7,a5,g7,h6", 79797, 7, "g7-f6"),
+        ("W:WKa1,Kc1,Kh2,b4:BKb8,Kd8,h6", 64714, 440, "b4-c5"),
+        ("B:WKa1,Kh2,c3,g3:BKg7,Kf8,a7", 117173, -329, "g7:b2"),
+        ("W:WKe1,Kc3,Kg3:BKh8,a7,c7,d6", 237437, 369, "c3-d2"),
+    ];
+    let mut engine = Engine::new(&Options { hash_kb: 16 << 10, ..Default::default() }).unwrap();
+    for (fen, nodes, score, best) in expected {
+        engine.new_game();
+        engine.set_position(fen.parse().unwrap(), &[]);
+        let info = engine.go(&Limits::depth(12), |_| {});
+        assert_eq!((info.nodes, info.score, info.best().unwrap().to_string()), (nodes, score, best.to_string()), "{fen}");
+    }
+}
+
 #[test]
 fn time_limits_are_kept() {
     let mut engine = Engine::new(&Options::default()).unwrap();

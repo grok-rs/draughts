@@ -1,0 +1,247 @@
+"""Network designs. Needs torch, and RECIPE4, the file of the frozen recipe 4. The comparison with the engine also needs
+`selfplay`, built in `lab/selfplay` or named by SELFPLAY."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import designs
+import harness
+from designs import BASE, CEILING, DESIGNS, FREE, WIDE
+from test_rescore import SELFPLAY, records
+
+torch = pytest.importorskip("torch")
+pytestmark = pytest.mark.skipif("RECIPE4" not in os.environ, reason="requires the frozen recipe")
+ADDED = [n for n in DESIGNS if n not in (BASE, WIDE)]
+
+
+@pytest.fixture(autouse=True)
+def small(monkeypatch):
+    monkeypatch.setattr(harness, "Clock", harness.Clock)  # put back afterwards
+    for name, design in DESIGNS.items():
+        board = 8 if design["board"] else 0
+        monkeypatch.setitem(DESIGNS, name, {**design, "width": design["width"] // 4, "board": board})
+    monkeypatch.setattr(designs, "PLAIN", DESIGNS[BASE])
+
+
+def group_of(*names, seed=3):
+    recipe = designs.load_recipe(os.environ["RECIPE4"], {n: DESIGNS[n] for n in names})
+    common = {**recipe.SETTINGS, **designs.SETTINGS, "HIDDEN": DESIGNS[names[0]]["width"]}
+    return recipe, recipe.Group([(seed, {**common, "DESIGN": n}) for n in names], "cpu")
+
+
+def mixed(n, seed):
+    """Like `records`, with some kings."""
+    r = records(n, seed)
+    r["kings"] = (r["white"] | r["black"]) & np.random.default_rng(seed).integers(0, 2**32, n, np.uint32)
+    r["kings"][::3] = 0
+    return r
+
+
+def batch(recipe, n=512, seed=0):
+    r = mixed(n, seed)
+    fields = [torch.from_numpy(r[f].astype(np.int32)) for f in ("white", "black", "kings")]
+    chance = torch.from_numpy(harness.sigmoid(r["score"] / 100).astype(np.float32))
+    return recipe.inputs((*fields, chance, chance, torch.from_numpy(r["visited"] != 0)))
+
+
+def steps(recipe, group, count):
+    for i in range(count):
+        recipe.losses(group.weights, *group.about, *batch(recipe, seed=i)).sum().backward()
+        group.step(i / count, 512)
+        group.average_over(1 / count)
+
+
+def test_geometry():
+    where = {designs.square(f, r): (f, r) for r in range(8) for f in range(r % 2, 8, 2)}
+    assert sorted(where) == list(range(32))
+    assert designs.square(0, 0) == 28 and designs.square(7, 7) == 3 and designs.square(4, 4) == 0  # bitboard.rs
+    for patch in designs.PATCHES:
+        files, ranks = zip(*(where[s] for s in patch))
+        assert len(set(patch)) == 8 and max(files) - min(files) == 3 and max(ranks) - min(ranks) == 3
+    assert {s for p in designs.PATCHES for s in p} == set(range(32))
+    for s, (me, *others) in enumerate(designs.NEIGHBOURS):
+        assert me == s and len({o for o in others if o < 32}) == sum(o < 32 for o in others)
+        for o in others:
+            assert o == 32 or {abs(a - b) for a, b in zip(where[s], where[o])} == {1}
+    assert sum(o < 32 for row in designs.NEIGHBOURS for o in row[1:]) == 2 * 49  # 7 x 7 pairs on diagonals
+
+
+def test_plain_is_recipe_4():
+    spec = importlib.util.spec_from_file_location("original4", os.environ["RECIPE4"])
+    old = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(old)
+    plain = old.Group([(3, {**old.SETTINGS, **designs.SETTINGS, "HIDDEN": DESIGNS[BASE]["width"]})], "cpu")
+    recipe, group = group_of(BASE, "units 8")
+    steps(old, plain, 12), steps(recipe, group, 12)
+    for a, b in zip(plain.weights, group.weights):
+        assert torch.allclose(a[0], b[0], atol=2e-6)
+    assert not group.weights[6][0].any()  # no second layer
+
+
+@pytest.mark.parametrize("name", ADDED)
+def test_starts_as_the_plain_network_and_then_uses_what_it_has(name):
+    plain_recipe, plain = group_of(BASE)
+    recipe, group = group_of(name)
+    views, k = batch(recipe)[:2]
+    same = plain_recipe.value(plain.weights, 0, views, k), recipe.value(group.weights, 0, views, k)
+    assert torch.allclose(*same, atol=1e-6)
+    before = [w.detach().clone() for w in group.weights]
+    steps(recipe, group, 4)
+    for n, a, b in zip(["", "", "", "", *group.names], before, group.weights):
+        assert not torch.equal(a, b), n  # every weight learns
+        assert torch.isfinite(b).all()
+
+
+def test_smaller_member_is_as_if_alone():
+    (one, together), (two, alone) = group_of("units 8", "units 16"), group_of("units 8")
+    steps(one, together, 8), steps(two, alone, 8)
+    views, k = batch(one, seed=99)[:2]
+    a, b = one.value(together.weights, 0, views, k)[0], two.value(alone.weights, 0, views, k)[0]
+    assert torch.allclose(a, b, atol=2e-5)
+
+
+def test_tables_read_the_right_entry():
+    _, group = group_of("patches")
+    r = mixed(64, 4)
+    tables = torch.arange(len(designs.PATCHES) * designs.CASES * harness.BUCKETS).float()
+    weights = [torch.zeros_like(w) for w in group.weights[:4]]
+    views = torch.from_numpy(np.concatenate(list(harness.features(r))))
+    k = torch.from_numpy(np.minimum((harness.piece_counts(r) - 1) // 4, 5))
+    random = torch.rand(len(tables), generator=torch.Generator().manual_seed(1))
+    found = designs.forward(DESIGNS["patches"], [*weights, random[None, :, None]], views, k)[0]
+    for x, bucket, value in zip(r, k.tolist(), found.tolist()):
+        men = [int(x[side]) & ~int(x["kings"]) for side in ("white", "black")]
+        expected = 0
+        for p, patch in enumerate(designs.PATCHES):
+            case = sum(3**i * (1 if men[0] >> s & 1 else 2 if men[1] >> s & 1 else 0) for i, s in enumerate(patch))
+            expected += random[(p * designs.CASES + case) * harness.BUCKETS + bucket].item()
+        assert value == pytest.approx(expected, abs=1e-4)
+
+
+def test_king_outputs():
+    _, group = group_of("kings")
+    weights = [torch.zeros_like(w) for w in group.weights]
+    weights[3] += torch.arange(24.0)
+    r = np.zeros(4, harness.RECORD)
+    r["white"], r["black"], r["kings"] = 1, 2, [0, 1, 2, 3]
+    views = torch.from_numpy(np.concatenate(list(harness.features(r))))
+    found = designs.forward(DESIGNS["kings"], weights, views, torch.tensor([0, 1, 2, 5]))[0]
+    assert found.tolist() == [0, 7, 14, 23]
+
+
+def test_centre_outputs():
+    _, group = group_of("centre")
+    weights = [torch.zeros_like(w) for w in group.weights]
+    weights[5] += torch.arange(128.0)
+    assert designs.CENTRE == [31, 25, 6, 0, 7, 1, 8]  # the picture in bitboard.rs
+    r = np.zeros(4, harness.RECORD)
+    r["white"], r["black"] = 1 << 31, [1, 1 << 31, 1 << 8 | 1 << 12, 0]  # ours do not count, nor a5
+    r["kings"][1] = 1 << 31
+    r["white"][1] = 2
+    views = torch.from_numpy(np.concatenate(list(harness.features(r))))
+    assert designs.forward(DESIGNS["centre"], weights, views, torch.zeros(4).long())[0].tolist() == [8, 1, 64, 0]
+
+
+def test_export_and_values(tmp_path):
+    for names in ((BASE, "units 8", "units 32"), *((n,) for n in ADDED[2:])):
+        recipe, group = group_of(*names)
+        steps(recipe, group, 10)
+        paths = [tmp_path / f"{n}.bin" for n in names]
+        group.export(paths)
+        assert [p.is_file() for p in paths] == [n == BASE for n in names]
+        r = mixed(512, 5)
+        views, k = batch(recipe, seed=5)[:2]
+        with torch.no_grad():
+            expected = 200 * recipe.value(group.average, 0, views, k).numpy()
+        for i, path in enumerate(paths):
+            exact, rounded = (designs.values(path.with_suffix(".design.npz"), r, rounded=x) for x in (False, True))
+            assert np.abs(exact - expected[i]).max() <= 1.01, names
+            assert np.abs(rounded - expected[i]).mean() < 7, names
+    if SELFPLAY.is_file():
+        r.tofile(tmp_path / "positions")
+        engine = harness.evaluations(SELFPLAY, tmp_path / f"{BASE}.bin", tmp_path / "positions")
+        assert np.abs(designs.values(tmp_path / f"{BASE}.design.npz", r) - engine).max() <= 1
+
+
+def test_engine_file_refuses_large_stack_biases(tmp_path):
+    recipe, group = group_of("deeper")
+    steps(recipe, group, 2)
+    group.export([tmp_path / "deeper.bin"])
+    with np.load(tmp_path / "deeper.design.npz") as f:
+        plan, arrays = str(f["plan"]), [f[f"arr_{i}"] for i in range(len(f.files) - 1)]
+    names = ["columns", "bias", "output", "output bias", *designs.extras_names(json.loads(plan))]
+    for bias, fits in ((32640, True), (-32640, True), (32641, False), (-32641, False)):
+        arrays[names.index("stack bias")].flat[5] = bias / designs.Q_IN  # still within 16 bits
+        np.savez(tmp_path / "edited.npz", *arrays, plan=plan)
+        if fits:
+            designs.engine_file(tmp_path / "edited.npz", tmp_path / "edited.bin")
+        else:
+            with pytest.raises(ValueError, match="limit"):
+                designs.engine_file(tmp_path / "edited.npz", tmp_path / "edited.bin")
+
+
+def test_whole_run(tmp_path, monkeypatch, capsys):
+    """In miniature, on two processors instead of GPUs. With POSITIONS on real ones."""
+    hub, real = tmp_path / "hub", os.environ.get("POSITIONS")
+    r = np.fromfile(real, harness.RECORD) if real else mixed(20_000, 1)
+    r = np.random.default_rng(1).permutation(r)[:20_000]
+    for path in ("bench", "recipes", "data"):
+        (hub / path).mkdir(parents=True)
+    r[:4000].tofile(hub / "bench/holdout.bin")
+    r[4000:12000].tofile(hub / "data/a.bin"), r[12000:].tofile(hub / "data/b.bin")
+    (hub / "recipes/0004.py").write_bytes(Path(os.environ["RECIPE4"]).read_bytes())
+    bench = {"train": {"3": ["data/a.bin", "data/b.bin"]}, "holdout": "bench/holdout.bin"}
+    (hub / "bench/0002.json").write_text(json.dumps(bench))
+    monkeypatch.setattr(designs, "STEPS", 40), monkeypatch.setattr(designs, "TRIAL", 20)
+    monkeypatch.setitem(designs.SETTINGS, "BATCH", 512)
+    # One kind that cannot work: it must not cost the others.
+    monkeypatch.setitem(DESIGNS, "deeper", {**DESIGNS["deeper"], "units": 0})
+    a = type("A", (), {"hub": f"dir:{hub}", "out": str(tmp_path / "out"), "devices": ["cpu"] * 4, "hours": 3})
+    designs.run(a)
+    found = json.loads((tmp_path / "out/results.json").read_text())["results"]
+    text = capsys.readouterr().out
+    assert {x["design"] for x in found} == set(DESIGNS) - {"deeper"}
+    assert len(found) == 10 * 4 + 2  # four seeds of each, two of the ceiling
+    assert "FAILED" in text and "LEFT OUT, failed or no time: deeper" in text
+    assert "GO" in text or "STOP" in text
+    assert "The ceiling is" in text and harness.evaluations.__name__ == "evaluations"
+
+
+def test_choose():
+    hours = {designs.kind(m): 1.0 for m in designs.jobs()}
+    everything, total = designs.choose(designs.jobs(), hours, 2, 99)
+    assert everything == designs.jobs() and total == len(everything) / 2
+    few, total = designs.choose(designs.jobs(), hours, 2, 3.5)
+    assert few == designs.jobs()[:6] and total == 3
+    assert designs.choose(designs.jobs(), hours, 2, 0.5) == ([], 0.0)
+
+
+def test_verdict():
+    def results(**gain):
+        found = {}
+        for name, seed in (m for group in designs.jobs() for m in group):
+            random = np.random.default_rng([list(DESIGNS).index(name), seed])
+            below = {BASE: 0, WIDE: 0.085, CEILING: 0.3, **gain}.get(name, 0 if name in FREE else 0.01)
+            x = 0.019 * (1 - below) * (1 + 0.002 * random.normal())
+            found[name, seed] = dict.fromkeys(("loss", "game_loss", "visited_loss", "unrounded_loss"), x)
+        return found
+
+    assert designs.verdict(results())[1] == []
+    assert designs.verdict(results(patches=0.15))[1] == ["patches"]
+    assert designs.verdict(results(patches=0.087))[1] == []  # not clearly
+    lines, good = designs.verdict(results(kings=0.03))
+    assert good == ["kings"] and "ceiling is +30" in lines[-1]
+
+
+def test_notebook(tmp_path):
+    if not (designs.LAB / ".lab.json").is_file():
+        pytest.skip("no hub")
+    designs.notebook(type("A", (), {"out": str(tmp_path / "n.ipynb")}))
+    code = "".join(json.loads((tmp_path / "n.ipynb").read_text())["cells"][1]["source"])
+    compile(code, "notebook", "exec")
+    assert "hf_" not in code.split("SOURCES")[0]
