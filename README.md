@@ -54,6 +54,16 @@ Optional, for exact endgames (2.6 GB, takes minutes), in `shashki`: `target/rele
 
 ## How strong did it get?
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/ladder-dark.svg">
+  <img src="assets/ladder-light.svg" alt="Elo over the hand-written evaluation: champion 1 +119, champion 2 +126, champion 3 +118, champion 4 +131, champion 5 +171" width="820">
+</picture>
+
+The first network brought most of it, and the deeper one of champion 5 the next clear step. Between them the steps are
+too small for 1,000 games: the margins of champions 1 to 4 overlap. The
+[quickstart notebook](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) played these games, and you
+can run it again. Longer matches do tell them apart.
+
 A title match flatters its winner, because the winner was picked for winning. So the lab also plays re-matches that
 nobody is picked by, against the champion two generations back:
 
