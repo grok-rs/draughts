@@ -34,6 +34,15 @@ without the squares between. If a capture can be read in two ways, the one is ta
 possible. Every move is checked by the engine; a game with an impossible move is read up to that move.
 `node play/test_notation.mjs` tests the reading and writing.
 
+*Copy image* copies the position as a picture. *Share moves* takes the current line from one move to another, seen from the
+side that is at the bottom of the board; *From move* begins with the move after the position on the board. *Copy GIF link*
+copies a link to the website, which makes the GIF from the link alone (up to 60 moves); Telegram plays it in the chat. *Copy
+pictures* copies one image with a board for each move, up to 15, which can be pasted into a chat. *Make GIF* makes an animation.
+Browsers let no page put a GIF on the clipboard, so `play.py` does it, with `wl-copy` or `xclip`: it copies the file
+`play/draughts.gif`. The hosted game copies the GIF inside a piece of a page, which e-mail and documents usually take but
+chats do not; there use *Save GIF*, or *Share* on a phone. `gif.js` draws and writes all this, and
+`node play/test_gif.mjs` tests it.
+
 *Open a file* reads `.pdn` files and `.rvb` databases. With several games in it a list appears to choose from. The file
 stays in the browser; only the moves of the game that is opened go to the server that checks them.
 

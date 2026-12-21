@@ -4,9 +4,11 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from odds import WHITE, BLACK, start
-from play import Engine, HERE, replay, winning_move
+import play
+from play import Engine, HERE, clip, replay, winning_move
 from survival import CERT, key, solve
 
 
@@ -62,6 +64,20 @@ class PlayTests(unittest.TestCase):
         self.assertTrue(text.endswith('c5-a7 g3-f2 g1:e3 h2-g1 e3-d4 h8:a1'))
         for bad in (['a1b9'], ['#0'], ['a1:c3'], [1], ['a1b2']*513):
             self.assertRaises(ValueError, replay, self.engine, 'W:Wa1:Bc3', bad)
+
+    def test_copying_a_gif(self):
+        """Without touching the clipboard of whoever runs the tests."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(play, 'COPIED', Path(folder)/'a b.gif'), \
+                mock.patch.object(play.subprocess, 'run') as run, mock.patch.object(play.shutil, 'which', lambda name: name == 'xclip'):
+            with mock.patch.dict(play.os.environ, WAYLAND_DISPLAY='x', DISPLAY=':9'):
+                clip(b'GIF89a...')
+            self.assertEqual(run.call_args.args[0], ['xclip','-selection','clipboard','-t','text/uri-list'])
+            self.assertEqual(run.call_args.kwargs['input'], f'file://{folder}/a%20b.gif\r\n'.encode())
+            self.assertEqual(play.COPIED.read_bytes(), b'GIF89a...')
+            self.assertRaises(ValueError, clip, b'<svg>')
+            with mock.patch.dict(play.os.environ, clear=True):
+                self.assertRaises(ValueError, clip, b'GIF89a...')
+            self.assertEqual(run.call_count, 1)
 
     def test_one_king_against_two(self):
         fen = 'W:WKa1:BKb6,Kd8'

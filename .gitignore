@@ -3,4 +3,6 @@
 /local-training/
 # Trained networks.
 /shashki/nets/
+# The last GIF that was copied from the page.
+/play/draughts.gif
 __pycache__/

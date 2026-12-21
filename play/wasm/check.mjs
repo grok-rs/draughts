@@ -4,7 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','index.html','openings.json','puzzles.html','puzzles.json',
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','index.html','openings.json','puzzles.html','puzzles.json',
   'rvb.js','style.css','women.json']);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
@@ -67,6 +67,21 @@ for (const nodes of [25000,100000,500000]) {
   assert.deepEqual(game('go',request),search);
 }
 console.log('Passed 24 handicap setups and deterministic search at all three node limits.');
+
+// Links to GIFs: a code gives back the position and the moves, and only possible moves make a GIF.
+const {make} = await import('./target/site/api/gif.mjs'), {writeCode,readCode} = await import('./target/site/private/draw.mjs');
+for (const [below,fen,moves] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8','f6-e7 f8:d6 e5:c7 g3:e5 g5-f6 e5:g7 h6:f8:a3:c1:e3:g1'],
+  ['B','B:WKa1,h2:BKh8,b6,Kd8','b6-a5'], ['W',initial,'c3-b4']]) {
+  const list = moves.split(' '), code = writeCode([{fen},...list.map(move => ({move}))],below), read = readCode(code);
+  const sort = f => f.split(':').map(s => s.slice(1).split(',').sort().join());
+  assert.deepEqual([read.below,sort(read.fen),read.moves],[below,sort(fen),list.map(m => m.replace(/[-:]/g,''))]);
+  const gif = Buffer.from(await make(code));
+  assert.equal(gif.toString('latin1',0,6),'GIF89a'); assert.equal(gif.at(-1),0x3b);
+  assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[480,524]);
+  await assert.rejects(make(code.replace(/-.*/,'-aa')));
+}
+for (const bad of ['','ww1','ww1-ab','ww'+'z'.repeat(15)+'-ab','../x','ww1'+'-ab'.repeat(61)]) await assert.rejects(make(bad),undefined,bad);
+console.log('Passed GIFs from links.');
 
 // Every puzzle of the collection, and one composed here, is won by its solution. Nothing in the public files names a
 // folder of the machine that built them.

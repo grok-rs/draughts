@@ -6,10 +6,13 @@ The engine knows the rules: the page only shows the moves it lists. /puzzles has
 """
 
 import argparse
+import base64
+import os
 import random
 import survival
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 SHASHKI = HERE.parent / "shashki"
 PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
 RATINGS = PUZZLES.with_name("ratings.json")
+COPIED = HERE / "draughts.gif"
 FILES = {
     "/openings.json": ("openings.json", "application/json"),
     "/women.json": ("women.json", "application/json"),
@@ -30,6 +34,7 @@ FILES = {
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
     "/board.js": ("board.js", "text/javascript"),
     "/rvb.js": ("rvb.js", "text/javascript"),
+    "/gif.js": ("gif.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
 FEN = re.compile(r"[WB]:W[Ka-h1-8,]*:B[Ka-h1-8,]*")
@@ -171,6 +176,21 @@ def winning_move(engine, fen, moves, side, depth):
     return all(winning_move(engine,fen,moves+[m],side,depth-1) for m in state["moves"])
 
 
+def clip(gif):
+    """Puts a GIF on the clipboard as a file, like a file manager, because browsers let no page copy a GIF."""
+    if not gif.startswith(b"GIF89a"):
+        raise ValueError("not a GIF")
+    # Not in /tmp: programs from snap and flatpak have a /tmp of their own.
+    COPIED.write_bytes(gif)
+    for screen, command in (("WAYLAND_DISPLAY", ["wl-copy"]), ("DISPLAY", ["xclip", "-selection", "clipboard"])):
+        if os.environ.get(screen) and shutil.which(command[0]):
+            # It stays in the background until something else is copied, also after Ctrl+C here.
+            subprocess.run(command + ["-t", "text/uri-list"], input=f"{COPIED.as_uri()}\r\n".encode(), check=True, timeout=5,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return
+    raise ValueError("needs wl-copy or xclip")
+
+
 class Handler(BaseHTTPRequestHandler):
     def answer(self, code, kind, body):
         self.send_response(code)
@@ -200,6 +220,9 @@ class Handler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path in ("/list", "/rate"):
                 return self.answer(200, "application/json", json.dumps(self.puzzles(request)).encode())
+            if self.path == "/clip":
+                clip(base64.b64decode(request["gif"], validate=True))
+                return self.answer(200, "application/json", b"{}")
             moves, fen = request["moves"], request.get("fen")
             if fen is not None and not FEN.fullmatch(fen):
                 raise ValueError("not a position")

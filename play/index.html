@@ -59,8 +59,19 @@
       <button id="rotate">Rotate board</button>
     </div>
     <label><input id="capture" type="checkbox" checked> Capture automatically when it is the only move</label>
-    <div class="row" id="keep"><button id="copy">Copy game</button><button id="copyboard">Copy board</button><button id="new">Reset setup</button></div>
+    <div id="keep"><button id="copy" title="The moves as text">Copy game</button><button id="copyboard" title="The position as text">Copy board</button>
+      <button id="copyimage" title="A picture of the position">Copy image</button><button id="new">Reset setup</button></div>
     <label id="choice" hidden>Game<select id="games"></select></label>
+    <details id="film" hidden><summary>Share moves</summary>
+      <div class="row"><label>From move<select id="from"></select></label><label>To move<select id="to"></select></label></div>
+      <button id="link">Copy GIF link</button>
+      <div class="row"><button id="pictures">Copy pictures</button><button id="shoot">Make GIF</button></div>
+      <p id="shown" role="status"></p>
+      <div id="reel" hidden>
+        <div class="row"><button id="copygif">Copy GIF</button><button id="savegif">Save GIF</button><button id="sharegif" hidden>Share</button></div>
+        <img id="gif" alt="">
+      </div>
+    </details>
     <details id="import"><summary>Import game or board</summary>
       <button id="open">Open a file (.pdn, .rvb)</button><input id="file" type="file" accept=".pdn,.rvb,.txt" hidden>
       <label>Or paste games, moves or a position<textarea id="paste" rows="5" spellcheck="false"
@@ -73,6 +84,7 @@
 </main>
 <script src="/board.js"></script>
 <script src="/rvb.js"></script>
+<script src="/gif.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const initial=START;
@@ -141,7 +153,7 @@ function edit(s){
 function reset(){
   if(busy)return;
   run++; node=null; shelve([]); editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
-  $("setup").hidden=false; $("game").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
+  $("setup").hidden=false; $("game").hidden=$("film").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
   const fen=(mode()===3?$("opening").value:mode()===2?$("variant").value:"")||initial;
   layout=pieces(fen); $("first").value=fen[0]; $("score").textContent="";
@@ -246,9 +258,9 @@ function render(){
   $("pause").disabled=exploring||over()||!computer(turn);
   $("explore").setAttribute("aria-pressed",exploring);
   $("explore").textContent=exploring?"Stop exploring":"Explore moves";
-  buttons(); replies(); tree();
+  buttons(); replies(); tree(); range();
   const must=moves[0]?.includes(":")?" A capture is required.":"";
-  say(over()?(result.endsWith("wins")?result:"Draw · "+result):
+  say(over()?caption(fen,result):
     exploring?name(turn)+" to move."+must:
     auto&&forced(node)&&!computer(turn)?"One capture is possible. Playing it…":
     !computer(turn)?(players()==="pc"?"Your move.":name(turn)+" to move.")+must:
@@ -334,7 +346,7 @@ function first(){let n=node;while(n.parent)n=n.parent;return n;}
 
 function begin(){
   editing=false; exploring=false; board.setup=null; $("told").textContent="";
-  $("setup").hidden=true; $("game").hidden=false; $("new").textContent="New game";
+  $("setup").hidden=true; $("game").hidden=$("film").hidden=false; discard(); $("new").textContent="New game";
 }
 $("start").onclick=()=>task(async()=>{
   const state=await ask("/state",{fen:root,moves:[]});
@@ -371,10 +383,118 @@ $("copy").onclick=()=>{
   copy(writeGame(root,first(),how==="*"?end.said||"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1",first().tags),"Game");
 };
 $("copyboard").onclick=()=>copy(editing?root:node.state.fen,"Board");
+const save=(href,download)=>Object.assign(document.createElement("a"),{href,download}).click();
+async function copyPicture(png,file,told){
+  try{await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);told.textContent="Copied. Paste it into a chat.";}
+  catch{
+    try{save(URL.createObjectURL(await png),file);told.textContent="The browser did not allow copying, so the image was saved as a file.";}
+    catch(err){told.textContent="The image could not be made: "+err.message;}
+  }
+}
+$("copyimage").onclick=()=>{
+  const {fen,result}=editing?{fen:root}:node.state, png=still(fen,caption(fen,result),below);
+  return copyPicture(png,"draughts.png",$("told"));
+};
 $("note").oninput=()=>{node.comment=$("note").value;tree();};
-// The game must not go on by itself while somebody writes about a position.
-$("note").onfocus=()=>{if(auto&&!over()&&(computer(side())||forced(node)))look(node);};
+// The game must not go on by itself while somebody writes about a position, or chooses moves for a GIF.
+$("note").onfocus=$("from").onfocus=$("to").onfocus=()=>{if(auto&&!over()&&(computer(side())||forced(node)))look(node);};
 $("capture").onchange=()=>{if(!editing&&auto&&!over()&&!computer(side()))show(node);};
+
+// A GIF of some moves of the line that goes through the position on the board.
+let reel=[];   // the moves to choose from
+let gif=null;  // the last one made: {url, file}
+function range(){
+  if(!$("film").open)return;
+  const all=[], ends=[$("from"),$("to")], late=root[0]==="B"?1:0;
+  for(let n=last(node);n.parent;n=n.parent)all.unshift(n);
+  if(all.length&&reel.length===all.length&&all.every((n,i)=>n===reel[i]))return;
+  // What was chosen stays chosen. At first it is everything after the position on the board, or the whole line at its end.
+  const [from,to]=ends.map(s=>all.indexOf(reel[s.selectedIndex])), whole=$("to").selectedIndex===reel.length-1;
+  reel=all;
+  const names=all.map((n,i)=>((i+late>>1)+1)+((i+late)%2?"… ":". ")+n.move);
+  for(const s of ends){
+    s.replaceChildren(...(all.length?names:["No moves yet"]).map(t=>new Option(t)));
+    s.disabled=!all.length;
+  }
+  $("from").selectedIndex=from<0?(all.indexOf(node)+1)%(all.length||1):from;
+  $("to").selectedIndex=to<$("from").selectedIndex||whole?Math.max(0,all.length-1):to;
+  shootable();
+}
+let shot=0;       // goes up with every GIF that is begun or no longer wanted
+let making=null;  // how much of a GIF is done, from 0 to 1
+function shootable(done=making){
+  making=done;
+  $("link").disabled=$("pictures").disabled=!reel.length;
+  $("shoot").disabled=done!==null||!reel.length;
+  $("shoot").textContent=done===null?"Make GIF":"Making… "+Math.round(100*done)+" %";
+}
+function discard(){shot++;gif=null;reel=[];$("reel").hidden=true;$("shown").textContent="";shootable(null);}
+$("film").ontoggle=()=>{if(!editing&&node){reel=[];range();}};
+$("from").onchange=()=>{if($("to").selectedIndex<$("from").selectedIndex)$("to").selectedIndex=$("from").selectedIndex;};
+$("to").onchange=()=>{if($("to").selectedIndex<$("from").selectedIndex)$("from").selectedIndex=$("to").selectedIndex;};
+// A chat like Telegram shows the GIF behind a link. The website makes it, also for a page on one's own computer.
+const SITE="https://shashki-champion-4.vercel.app";
+$("link").onclick=async()=>{
+  const from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1), shown=$("shown");
+  if(part.length>LONGEST){shown.textContent="Choose up to "+LONGEST+" moves for a link.";return;}
+  const line=[part[0].parent,...part].map(({move,state})=>({move,fen:state?.fen}));
+  const home=["127.0.0.1","localhost"].includes(location.hostname)?SITE:location.origin, url=home+"/gif/"+writeCode(line,below)+".gif";
+  try{await navigator.clipboard.writeText(url);}catch{shown.textContent="The browser did not allow copying. The link is "+url;return;}
+  shown.textContent="Link copied. Making the GIF…";
+  // Asks for it once, so that it is ready when the chat does.
+  const {ok}=await fetch(url).catch(()=>({}));
+  if(shown.textContent.startsWith("Link copied."))shown.textContent=ok?"Link copied. Paste it into Telegram, and the GIF plays there.":"The website could not make this GIF.";
+};
+// More boards in one picture could not be read in a chat.
+const MOST=15;
+$("pictures").onclick=()=>{
+  const from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1), shown=$("shown");
+  if(part.length>MOST){shown.textContent="Choose up to "+MOST+" moves for pictures, or make a GIF.";return;}
+  const names=[...$("from").options].slice(from,to+1).map(o=>o.text);
+  const make=async()=>{
+    const line=[part[0].parent,...part];
+    for(const n of line)await load(n);
+    return sheet(line.map(({move,state:{fen,result}})=>({move,fen,result})),names,below);
+  };
+  return copyPicture(make(),"draughts.png",shown);
+};
+$("shoot").onclick=async()=>{
+  const id=++shot, from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1);
+  const names=[$("from").value,$("to").value], late=root[0]==="B"?1:0;
+  shootable(0); $("shown").textContent="";
+  try{
+    const line=[part[0].parent,...part];
+    for(const n of line)await load(n);
+    const bytes=await film(line.map(({move,state:{fen,result}})=>({move,fen,result})),below,done=>{if(id===shot)shootable(done);});
+    if(id!==shot)return;
+    const file=new File([bytes],"draughts-"+[from,to].map(i=>(i+late>>1)+1).join("-")+".gif",{type:"image/gif"});
+    const url=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(r.result);r.onerror=()=>fail(r.error);r.readAsDataURL(file);});
+    if(id!==shot)return;
+    gif={file,url};
+    $("gif").src=url; $("gif").alt=$("shown").textContent=(part.length>1?names.join(" to "):names[0])+", "+Math.ceil(file.size/1000)+" kB";
+    $("sharegif").hidden=!navigator.canShare?.({files:[file]});
+    $("reel").hidden=false;
+    await $("gif").decode();
+    $("reel").scrollIntoView({block:"nearest",behavior:"smooth"});
+  }catch(err){if(id===shot)$("shown").textContent="The GIF could not be made: "+err.message;}
+  if(id===shot)shootable(null);
+};
+// A browser lets no page put a GIF on the clipboard. On one's own computer play.py does it, as a file. A website can
+// only copy a piece of a page with the GIF in it.
+$("copygif").onclick=async()=>{
+  const told=$("shown"), {url}=gif;
+  if(["127.0.0.1","localhost"].includes(location.hostname))try{
+    await ask("/clip",{gif:url.split(",")[1]});
+    told.textContent="GIF copied. Paste it into a chat or an e-mail.";
+    return;
+  }catch{}
+  try{
+    await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([`<img src="${url}">`],{type:"text/html"})})]);
+    told.textContent="GIF copied for e-mails and documents. For a chat save it and attach the file: a browser lets no website copy that.";
+  }catch{told.textContent="The browser did not allow copying. Save the GIF instead.";}
+};
+$("savegif").onclick=()=>save(gif.url,gif.file.name);
+$("sharegif").onclick=()=>navigator.share({files:[gif.file]}).catch(()=>{});  // also when somebody changes their mind
 
 // Has the server read every line of a game, and gives its tree with the moves as the engine writes them. What does not
 // fit is left out, and `problem` says what.

@@ -41,7 +41,7 @@ def build():
         assert page.count(a) == 1
         page = page.replace(a, b)
     (OUT/'public/puzzles.html').write_text(page)
-    for asset in ('style.css','board.js','rvb.js','composer.js'):
+    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · No endgame tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
@@ -50,9 +50,14 @@ def build():
       <option value="100000" selected>100,000</option><option value="500000">500,000</option>'''+page[b:]
     page = page.replace('ms:+$("ms").value', 'nodes:+$("ms").value')
     (OUT/'public/index.html').write_text(page)
-    config = dict(outputDirectory='public', functions={'api/game.mjs':dict(includeFiles='private/**',maxDuration=10)},
+    shutil.copyfile(HERE/'gif.mjs', OUT/'api/gif.mjs')
+    for asset in ('pen.mjs','letters.json'):
+        shutil.copyfile(HERE/asset, OUT/'private'/asset)
+    (OUT/'private/draw.mjs').write_text((PLAY/'board.js').read_text() + (PLAY/'gif.js').read_text()
+                                        + '\nexport {film, readCode, writeCode, WIDTH, HEIGHT};\n')
+    config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
-                  + [dict(source='/puzzles',destination='/puzzles.html')])
+                  + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code')])
     (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
     print(OUT)
 
