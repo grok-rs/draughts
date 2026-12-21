@@ -52,7 +52,7 @@ Each entry retains its table number, original move or relocation codes and verif
 A single relocation with no reply leaves Black to move. A dash placeholder consumes the named side's turn.
 A library position is a new start. Opening history does not count toward later repetitions.
 
-Install the private hub's `nets/g0003-a12-v1.bin` as `shashki/nets/champion4.bin`.
+Install [champion4.bin](https://huggingface.co/dromix/shashki/blob/main/champion4.bin) as `shashki/nets/champion4.bin`.
 The reference SHA-256 is `31b806e9719542e0e9fa83cf5fb1a174b720d15ffc802c70b6521d2965521d36`.
 Build the six-piece tables as in the root README. Rebuild the book with `python3 play/book.py`.
 It uses 40,000 nodes per reply. At a known position in the first eight plies the browser samples moves
@@ -110,7 +110,8 @@ It searches 25,000, 100,000 or 500,000 nodes per turn. The local proof
 checker and puzzles are excluded. Late-game moves can differ from the
 table-assisted engine. The book and numbered opening library are included.
 
-Install the artifact named in [release.json](wasm/release.json), from the private lab hub, as `shashki/nets/web-champion.bin`.
+Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. Champion 5 is
+[champion5.bin](https://huggingface.co/dromix/shashki/blob/main/champion5.bin) on Hugging Face.
 The build checks the network and opening book against the release hashes.
 The production lab and the local comparison opponent keep their own weights.
 From the repository root, run
@@ -123,7 +124,7 @@ node play/wasm/check.mjs
 
 Only the generated directory `play/wasm/target/site` is the Vercel project.
 Use the Other preset with output directory `public`. The function reads
-`private/champion.wasm`, which contains the private network. Keep the build
+`private/champion.wasm`, which contains the network. Keep the build
 directory private. Do not serve it as a static directory or commit the module.
 A deployment should return 404 for /private/champion.wasm and /private/book.json.
 
