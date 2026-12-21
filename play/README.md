@@ -23,6 +23,10 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move. *Delete from here* removes a move and all that follows it.
 
+If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
+looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a
+search, when it has only one move.
+
 *Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5` and captures without the
 squares between. Every move is checked by the engine. `node play/test_notation.mjs` tests the reading and writing.

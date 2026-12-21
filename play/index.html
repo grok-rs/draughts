@@ -37,6 +37,7 @@
     <p id="score"></p>
     <label>Engine thinks<select id="ms"><option value="100">0.1 s</option><option value="1000" selected>1 s</option>
       <option value="3000">3 s</option><option value="10000">10 s</option></select></label>
+    <label><input id="capture" type="checkbox" checked> Capture automatically when it is the only move</label>
     <button id="rotate">Rotate board</button>
     <div id="game" hidden>
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
@@ -144,10 +145,13 @@ async function task(fn){
 function path(n){const moves=[];for(;n.parent;n=n.parent)moves.unshift(n.move);return moves;}
 const turnAt=n=>"WB"[(path(n).length+(root[0]==="B"?1:0))%2];
 const side=()=>node.state.fen[0], over=()=>node.state.result!=="*";
+// Whether the player to move there has one capture and nothing else, and wants it made without a click.
+const forced=n=>$("capture").checked&&n.state?.result==="*"&&n.state.moves.length===1&&n.state.moves[0].includes(":");
 const child=(n,move,state)=>n.children.find(c=>c.move===move)||{move,parent:n,children:[],state};
 
+const load=async n=>{n.state??=await ask("/state",{fen:root,moves:path(n)});};
 async function enter(n,id){
-  n.state??=await ask("/state",{fen:root,moves:path(n)});
+  await load(n);
   if(id!==run)return;
   if(n.parent){
     if(!n.parent.children.includes(n))n.parent.children.push(n);
@@ -155,16 +159,19 @@ async function enter(n,id){
   }
   node=n; render();
 }
-// Shows a position, then lets the computer move for as long as it is its turn.
+// Shows a position, then plays on by itself until a player has something to decide.
 async function show(n){
   const id=++run;
   try{
     await enter(n,id);
-    while(id===run&&auto&&!over()&&computer(side())){
-      const began=performance.now(), a=await think();
-      if(players()==="cc")await wait(700-(performance.now()-began));
+    while(id===run&&auto&&!over()&&(computer(side())||forced(node))){
+      // There is nothing to think about with a single move, but it must not come too fast to be seen.
+      const {moves}=node.state, single=moves.length===1, began=performance.now();
+      const a=single?{move:moves[0],source:"Only move"}:await think();
       if(id!==run)return;
-      const next=child(node,a.move);
+      const next=child(node,a.move), least=players()==="cc"?700:single?450:0;
+      await Promise.all([load(next),wait(least-(performance.now()-began))]);
+      if(id!==run)return;
       next.note=a.source||"Depth "+a.depth+" · "+(a.kind==="win"?"Decisive search estimate":(a.score/100).toFixed(2)+" men");
       await enter(next,id);
     }
@@ -225,6 +232,7 @@ function render(){
   const must=moves[0]?.includes(":")?" A capture is required.":"";
   say(over()?(result.endsWith("wins")?result:"Draw · "+result):
     exploring?name(turn)+" to move."+must:
+    auto&&forced(node)&&!computer(turn)?"One capture is possible. Playing it…":
     !computer(turn)?(players()==="pc"?"Your move.":name(turn)+" to move.")+must:
     !auto?"Computer to move. Press Continue, or make its move yourself.":
     players()==="cc"?name(turn)+" is thinking…":"The computer is thinking…");
@@ -283,15 +291,15 @@ function tree(){
 
 function play(move){
   board.now.legal=[];  // one move at a time
-  if(players()==="pc")auto=!exploring;
+  if(players()!=="cc")auto=!exploring;
   return show(child(node,move));
 }
 // Looking at a position keeps the computer from moving there.
 function look(n){if(n){auto=false;return show(n);}}
-// Where "Take back" leads: to the last turn of a player, or a single move back.
+// Where "Take back" leads: to the last decision of a player, or a single move back.
 function before(){
   let n=node.parent;
-  if(players()==="pc"&&!exploring)while(n&&computer(turnAt(n)))n=n.parent;
+  if(!exploring)while(n&&(computer(turnAt(n))?players()==="pc":forced(n)))n=n.parent;
   return n;
 }
 function last(n){while(n.children.length)n=n.next&&n.children.includes(n.next)?n.next:n.children[0];return n;}
@@ -338,8 +346,9 @@ $("copy").onclick=()=>{
 };
 $("copyboard").onclick=()=>copy(editing?root:node.state.fen,"Board");
 $("note").oninput=()=>{node.comment=$("note").value;tree();};
-// The computer must not move on while somebody writes about a position.
-$("note").onfocus=()=>{if(auto&&!over()&&computer(side()))look(node);};
+// The game must not go on by itself while somebody writes about a position.
+$("note").onfocus=()=>{if(auto&&!over()&&(computer(side())||forced(node)))look(node);};
+$("capture").onchange=()=>{if(!editing&&auto&&!over()&&!computer(side()))show(node);};
 
 // Checks the moves of a game that was read, and gives its tree with the moves as the engine writes them.
 async function check({root,first}){

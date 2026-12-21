@@ -72,7 +72,7 @@ aside #stars button.on { color:var(--mark); }
 .match #setup,.match #library,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
 .match #setup label {min-width:0}
 .match #opening{max-width:100%}
-.match #vary{accent-color:var(--dark)}
+.match #vary,.match #capture{accent-color:var(--dark)}
 .match .sq.d:focus-visible{outline:3px solid #ffc668;outline-offset:-3px}
 .match .sq i{z-index:1}
 .match #board:has(.sq.sel) .sq.sel .p {transform:translateY(-3%);transition:transform 300ms ease}
