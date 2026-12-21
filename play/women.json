@@ -1,0 +1,747 @@
+[
+ [
+  "I-1",
+  "cd4 ba5 dc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,c5:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-2",
+  "gh4 ba5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,h4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-3",
+  "cd4 fg5 dc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,c5:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-4",
+  "cb4 fe5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,b4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-5",
+  "gf4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-6",
+  "cb4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-7",
+  "cd4 fg5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-8",
+  "ab4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-9",
+  "ab4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-10",
+  "cd4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-11",
+  "ef4 ba5 fe3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-12",
+  "gh4 fe5 ed4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,d4,h4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-13",
+  "ed4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-14",
+  "gf4 dc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "I-15",
+  "ab4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-1",
+  "ef4 dc5 fe3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-2",
+  "cd4 hg5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-3",
+  "gh4 dc5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,h4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-4",
+  "gh4 bc5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,h4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-5",
+  "gh4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-6",
+  "gf4 ba5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-7",
+  "cd4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-8",
+  "cd4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-9",
+  "ef4 fe5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-10",
+  "gf4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-11",
+  "ef4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-12",
+  "gf4 ba5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-13",
+  "ef4 bc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-14",
+  "ab4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "II-15",
+  "gh4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-1",
+  "gh4 hg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-2",
+  "ef4 fg5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,f4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-3",
+  "gf4 fe5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-4",
+  "ab4 fg5 bc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,c5:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-5",
+  "ab4 ba5 ba3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-6",
+  "cb4 ba5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,b4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-7",
+  "cd4 hg5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,d4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-8",
+  "cb4 fg5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,b4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-9",
+  "ab4 fg5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,a5:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-10",
+  "cb4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-11",
+  "ed4 ba5 ab4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,g3,b4,d4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-12",
+  "ab4 hg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-13",
+  "gf4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-14",
+  "cd4 de5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,d4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "III-15",
+  "cb4 de5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,a5:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-1",
+  "gf4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-2",
+  "ef4 fe5 ab4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,g3,b4,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-3",
+  "cb4 hg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-4",
+  "cd4 dc5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,h4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-5",
+  "ab4 de5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,a5:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-6",
+  "ed4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-7",
+  "ef4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-8",
+  "ef4 fe5 fe3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-9",
+  "cb4 bc5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,b4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-10",
+  "cd4 de5 gf4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-11",
+  "cb4 hg5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,a5:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-12",
+  "ab4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-13",
+  "gf4 fg5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-14",
+  "ed4 fg5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IV-15",
+  "ed4 fg5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,d4,h4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-1",
+  "ed4 fg5 fe3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-2",
+  "ab4 fe5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,a5:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-3",
+  "ab4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-4",
+  "ab4 fe5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,b4,h4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-5",
+  "cd4 hg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-6",
+  "ef4 dc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-7",
+  "gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-8",
+  "ed4 dc5 de3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,d4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-9",
+  "ed4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-10",
+  "ed4 hg5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,d4,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-11",
+  "ab4 hg5 ba3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-12",
+  "cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-13",
+  "ef4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-14",
+  "cb4 de5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "V-15",
+  "gh4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-1",
+  "cb4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-2",
+  "gf4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-3",
+  "gh4 de5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-4",
+  "gh4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-5",
+  "cd4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-6",
+  "cd4 de5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,d4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-7",
+  "cb4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-8",
+  "ef4 bc5 de3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-9",
+  "ab4 bc5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,a5:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-10",
+  "gf4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-11",
+  "ab4 hg5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,b4,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-12",
+  "cb4 fg5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-13",
+  "cb4 fe5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,a5:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-14",
+  "gf4 dc5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VI-15",
+  "ed4 de5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,d4,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-1",
+  "gh4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-2",
+  "ab4 hg5 gf4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,b4,f4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-3",
+  "ef4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-4",
+  "ab4 fe5 bc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,c5:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-6",
+  "ef4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-7",
+  "cb4 fe5 bc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,c5:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-8",
+  "ed4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-9",
+  "gf4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-10",
+  "cd4 hg5 gf4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-11",
+  "ed4 ba5 dc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,c5:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-12",
+  "gh4 dc5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,h4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-13",
+  "ed4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-14",
+  "ed4 de5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VII-15",
+  "cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-1",
+  "gf4 bc5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-2",
+  "ed4 fe5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-3",
+  "cb4 fg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-4",
+  "ef4 fe5 de3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,f4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-5",
+  "gh4 hg5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-6",
+  "ab4 de5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,b4,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-7",
+  "ed4 fg5 de3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,d4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-8",
+  "cd4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-9",
+  "gf4 bc5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-10",
+  "cb4 de5 ef4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,b4,f4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-11",
+  "ab4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,b4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-12",
+  "cd4 ba5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,d4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-13",
+  "cb4 ba5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,b4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-14",
+  "gh4 bc5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,h4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "VIII-15",
+  "cb4 bc5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-1",
+  "ab4 hg5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,a5:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-2",
+  "gh4 dc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-3",
+  "gh4 bc5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,h4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-4",
+  "ab4 ba5 gh4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,b4,h4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-5",
+  "ab4 fg5 ba3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-6",
+  "ed4 de5 ab4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,g3,b4,d4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-7",
+  "ed4 hg5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,d4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-8",
+  "cb4 bc5 ba5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,a5:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-9",
+  "gh4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,h4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-10",
+  "gh4 bc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-11",
+  "ef4 ba5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,g3,d4,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-12",
+  "cb4 de5 dc3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,b4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-13",
+  "gh4 hg5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-14",
+  "ef4 dc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "IX-15",
+  "cb4 hg5 gf4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,f4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-1",
+  "gh4 hg5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-2",
+  "gf4 ba5 cd4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,d4,f4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-3",
+  "ef4 dc5 de3",
+  "B:Wa1,c1,e1,g1,b2,f2,h2,a3,c3,e3,g3,f4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-4",
+  "gh4 de5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-5",
+  "gh4 ba5 fg3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,h4:Ba5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-6",
+  "cb4 fe5 bc3",
+  "B:Wa1,c1,e1,g1,d2,f2,h2,a3,c3,e3,g3,b4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-7",
+  "ed4 dc5 fe3",
+  "B:Wa1,c1,e1,g1,b2,d2,h2,a3,c3,e3,g3,d4:Bc5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-8",
+  "gf4 fg5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,f4:Bg5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-9",
+  "gf4 bc5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-10",
+  "cd4 bc5",
+  "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,g3,d4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-11",
+  "ef4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,g3,f4:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-12",
+  "ab4 hg5 bc5",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,c3,e3,g3,c5:Bg5,b6,d6,f6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-13",
+  "gh4 de5 hg3",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,a3,c3,e3,g3,h4:Be5,b6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-14",
+  "gf4 bc5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,f4:Bc5,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ],
+ [
+  "X-15",
+  "gh4 fe5 cb4",
+  "B:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,e3,b4,h4:Be5,b6,d6,h6,a7,c7,e7,g7,b8,d8,f8,h8"
+ ]
+]

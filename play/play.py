@@ -23,13 +23,18 @@ PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
 RATINGS = PUZZLES.with_name("ratings.json")
 FILES = {
     "/openings.json": ("openings.json", "application/json"),
+    "/women.json": ("women.json", "application/json"),
     "/": ("index.html", "text/html"),
     "/puzzles": ("puzzles.html", "text/html"),
+    "/composer.js": ("composer.js", "text/javascript"),
+    "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
     "/board.js": ("board.js", "text/javascript"),
+    "/rvb.js": ("rvb.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
 FEN = re.compile(r"[WB]:W[Ka-h1-8,]*:B[Ka-h1-8,]*")
 MOVE = re.compile(r"[a-h][1-8]([-:][a-h][1-8])+")
+WRITTEN = re.compile(r"#[1-9]\d{0,2}|[a-h][1-8]?([a-h][1-8]){1,12}")
 
 
 class Engine:
@@ -88,6 +93,72 @@ class Engine:
         return answer
 
 
+def listed(fen, legal):
+    """Legal moves in the order of the program that writes .rvb files, see `listed` in wasm/game.mjs."""
+    kings, white = {k[1:] for k in re.findall("K[a-h][1-8]", fen)}, fen[0] == "W"
+    at = lambda sq: (ord(sq[0]) - 97, int(sq[1]) - 1)
+
+    def bit(sq):
+        x, y = at(sq)
+        return (7 * (x + y) // 2 + (y - x) // 2) % 32
+
+    def way(a, b):  # 0 up left, 1 up right, 2 down left, 3 down right
+        return (0 if at(b)[1] > at(a)[1] else 2) + (at(b)[0] > at(a)[0])
+
+    far = lambda a, b: abs(at(a)[0] - at(b)[0])
+
+    def key(m):
+        path = re.split("[-:]", m)
+        start, to, d, king = path[0], path[1], way(*path[:2]), path[0] in kings
+        if ":" in m:
+            turns = [v for a, b in zip(path, path[1:]) for v in ((0, 2, 3, 1)[way(a, b)], far(a, b) if king else 0)]
+            return (1, bit(start), *turns) if king else (0, turns[0], bit(to), *turns)
+        if king:
+            return (1, bit(start), (3, 0, 1, 2)[d], -far(start, to) if d == 3 else far(start, to))
+        return (0, d % 2, bit(to)) if white else (0, 1 - d % 2, bit(start))
+
+    return sorted(legal, key=key)
+
+
+def replay(engine, fen, written):
+    """The states of a game as people and programs write it, see `line` in wasm/game.mjs."""
+    if len(written) > 512 or not all(isinstance(m, str) and WRITTEN.fullmatch(m) for m in written):
+        raise ValueError("not a list of moves")
+    found = {"best": [], "whole": None, "doubt": None, "left": 4 * len(written) + 100}
+
+    def walk(states):
+        here = states[-1]
+        at = len(states) - 1
+        if len(states) > len(found["best"]):
+            found["best"] = states
+        if at == len(written):
+            if found["whole"] is None:
+                found["whole"] = states
+            elif found["doubt"] is None:
+                found["doubt"] = next((i for i, (a, b) in enumerate(zip(states, found["whole"])) if a.get("move") != b.get("move")), -1)
+            return
+        if here["result"] != "*":
+            return
+        text, seen = written[at], set()
+        if text[0] == "#":
+            fits = listed(here["fen"], here["moves"])[int(text[1:]) - 1:][:1]
+        else:
+            form = re.compile("(..)*".join(s if s[1:] else s + "[1-8]" for s in re.findall("[a-h][1-8]|[a-h]", text)))
+            plain = {m: re.sub("[-:]", "", m) for m in here["moves"]}
+            fits = [m for m, p in plain.items() if p == text] or [m for m, p in plain.items() if form.fullmatch(p)]
+        for move in fits:
+            if found["doubt"] is not None or found["left"] <= 0:
+                return
+            found["left"] -= 1
+            after = {"move": move} | engine.state([s["move"] for s in states[1:]] + [move], fen)
+            if after["fen"] not in seen:
+                seen.add(after["fen"])
+                walk(states + [after])
+
+    walk([engine.state([], fen)])
+    return {"states": found["whole"] or found["best"], "doubt": found["doubt"]}
+
+
 def winning_move(engine, fen, moves, side, depth):
     """Reconstruct the short forcing tree checked by Lean."""
     state = engine.state(moves, fen)
@@ -117,8 +188,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local() or self.path not in FILES:
             return self.answer(404, "text/plain", b"not found")
         name, kind = FILES[self.path]
-        page = (HERE / name).read_text().replace("{{OPPONENT}}", self.server.opponent)
-        self.answer(200, kind + "; charset=utf-8", page.encode())
+        if not (HERE / name).exists():
+            return self.answer(404, "text/plain", b"not built")
+        page = (HERE / name).read_bytes().replace(b"{{OPPONENT}}", self.server.opponent.encode())
+        self.answer(200, kind if kind == "application/wasm" else kind + "; charset=utf-8", page)
 
     def do_POST(self):
         if not self.local() or self.headers.get("Content-Type") != "application/json":
@@ -130,6 +203,8 @@ class Handler(BaseHTTPRequestHandler):
             moves, fen = request["moves"], request.get("fen")
             if fen is not None and not FEN.fullmatch(fen):
                 raise ValueError("not a position")
+            if self.path == "/line":
+                return self.answer(200, "application/json", json.dumps(replay(self.server.engine, fen, moves)).encode())
             if not all(isinstance(m, str) and MOVE.fullmatch(m) for m in moves):
                 raise ValueError("not a list of moves")
             if self.path == "/prove":

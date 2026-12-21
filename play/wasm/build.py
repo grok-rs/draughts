@@ -1,6 +1,7 @@
 """Produce a self-contained Vercel project with server-only engine assets."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,25 +20,39 @@ def build():
             raise ValueError(f'Unexpected {asset.name} for {release["name"]}')
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
                     '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True)
+    # The composer of puzzles goes to the browser, so its messages must not name folders of this machine.
+    subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown'],
+                   cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=.'))
     for folder in ('api','public','private'):
         (OUT/folder).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(HERE/'target/wasm32-unknown-unknown/release/champion.wasm', OUT/'private/champion.wasm')
     shutil.copyfile(HERE/'game.mjs', OUT/'api/game.mjs')
-    for folder, asset in [('public','openings'), ('private','book')]:
-        source = book if asset == 'book' else PLAY/'openings.json'
+    for folder, asset in [('public','openings'), ('public','women'), ('private','book')]:
+        source = book if asset == 'book' else PLAY/f'{asset}.json'
         data = json.loads(source.read_text())
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
-    for asset in ('style.css','board.js'):
+    shutil.copyfile(HERE/'composer/target/wasm32-unknown-unknown/release/composer.wasm', OUT/'public/composer.wasm')
+    puzzles = json.loads((PLAY.parent/'puzzles/puzzles.json').read_text())
+    (OUT/'public/puzzles.json').write_text(json.dumps(
+        [{k: p[k] for k in ('id','fen','moves','ideas','length','locked')} for p in puzzles], separators=(',',':')))
+    page = (PLAY/'puzzles.html').read_text()
+    for a, b in [('ask("/list", {})', 'fetch("/puzzles.json").then(r => r.json()).then(puzzles => ({puzzles, ratings: null}))'),
+                 ('ms: 400', 'nodes: 25000')]:
+        assert page.count(a) == 1
+        page = page.replace(a, b)
+    (OUT/'public/puzzles.html').write_text(page)
+    for asset in ('style.css','board.js','rvb.js','composer.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · No endgame tables')
-    page = page.replace('<a href="/puzzles">Puzzles</a>', '').replace('id="prove"', 'id="prove" hidden')
+    page = page.replace('id="prove"', 'id="prove" hidden')
     a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
     page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>
       <option value="100000" selected>100,000</option><option value="500000">500,000</option>'''+page[b:]
     page = page.replace('ms:+$("ms").value', 'nodes:+$("ms").value')
     (OUT/'public/index.html').write_text(page)
     config = dict(outputDirectory='public', functions={'api/game.mjs':dict(includeFiles='private/**',maxDuration=10)},
-                  rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go']])
+                  rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
+                  + [dict(source='/puzzles',destination='/puzzles.html')])
     (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
     print(OUT)
 

@@ -29,7 +29,7 @@ pub struct Attempt {
     network: bool,
 }
 
-const fn attempt(cap: usize, nodes: u64, tightness: i32, network: bool) -> Attempt {
+pub const fn attempt(cap: usize, nodes: u64, tightness: i32, network: bool) -> Attempt {
     Attempt { cap, nodes, tightness, network }
 }
 
@@ -57,6 +57,8 @@ pub struct Effort {
 }
 
 pub struct Judge {
+    /// How `holds` looks for proofs.
+    pub ways: &'static [Attempt],
     engine: Engine,
     /// The same with a network, if there is one. Each finds proofs that the other does not.
     second: Option<Engine>,
@@ -76,6 +78,7 @@ impl Judge {
     pub fn new(tables: Option<Arc<Tables>>) -> Judge {
         let options = Options { hash_kb: 8 << 10, tables: tables.clone(), ..Default::default() };
         Judge {
+            ways: &ATTEMPTS,
             engine: Engine::new(&options).expect("memory for the search"),
             second: None,
             solvers: Vec::new(),
@@ -161,7 +164,7 @@ impl Judge {
         if self.safe.len() > 4 << 20 || self.failed.len() > 1 << 20 {
             self.forget();
         }
-        for how in ATTEMPTS.into_iter().take(attempts) {
+        for &how in self.ways.iter().take(attempts) {
             if how.network {
                 let Some(second) = &mut self.second else { continue };
                 std::mem::swap(&mut self.engine, second);

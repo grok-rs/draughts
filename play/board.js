@@ -106,8 +106,13 @@ function listMoves(element, moves, startsBlack=false) {
 // the first child continues the line and the others are variations.
 
 const START = "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8";
+const TOKEN = /\{[^}]*\}|;[^\n]*|\[\s*\w+\s+"(?:[^"\\]|\\.)*"\s*\]|[()]|[^\s(){};]+/g;
+const RESULT = /^(\*|[012]-[012]|1\/2-1\/2|½-½)$/;
+const isTag = token => /^\[\s*\w+\s+"/.test(token);
+// The name of a square in numbers, where b8 is 1 and g1 is 32.
+const field = n => { const rank = 8 - (n - 1 >> 2); return (rank % 2 ? "aceg" : "bdfh")[(n - 1) % 4] + rank; };
 
-function writeGame(root, first, result = "*") {
+function writeGame(root, first, result = "*", tags = {}) {
   const late = root[0] === "B" ? 1 : 0;
   const note = n => n.comment?.trim() ? [`{${n.comment.trim().replaceAll("{", "(").replaceAll("}", ")")}}`] : [];
   const line = (start, ply) => {
@@ -122,7 +127,8 @@ function writeGame(root, first, result = "*") {
     }
     return out.join(" ");
   };
-  const head = ['[GameType "25"]', ...(root === START ? [] : [`[FEN "${root}"]`]), `[Result "${result}"]`];
+  const all = {...tags, GameType: "25", ...(root === START ? {} : {FEN: root}), Result: result};
+  const head = Object.entries(all).map(([name, value]) => `[${name} "${value.replace(/[\\"]/g, "\\$&")}"]`);
   return head.join("\n") + "\n\n" + [...note(first), ...(first.children.length ? [line(first.children[0], 0)] : []), result].join(" ");
 }
 
@@ -131,28 +137,56 @@ function readPosition(text) {
   const fen = text.trim().replace(/\.$/, "").replace(/\s/g, "");
   if (!/^[WB]:[WB][^:]*:[WB][^:]*(:[HF]\d+)*$/i.test(fen)) return null;
   const sides = {W: [], B: []};
-  for (const field of fen.split(":").slice(1, 3)) {
-    for (const item of field.slice(1).split(",").filter(Boolean)) {
-      if (!/^K?[a-h][1-8]$/i.test(item)) throw new Error(`“${item}” is not a square. Squares are written like c3, and kings like Kc3.`);
-      sides[field[0].toUpperCase()].push((item.length === 3 ? "K" : "") + item.slice(-2).toLowerCase());
+  for (const part of fen.split(":").slice(1, 3)) {
+    for (const item of part.slice(1).split(",").filter(Boolean)) {
+      const [, king, square] = /^(K?)([a-h][1-8]|[1-9]|[12]\d|3[0-2])$/i.exec(item) || [];
+      if (!square) throw new Error(`“${item}” is not a square. Squares are written like c3, and kings like Kc3.`);
+      sides[part[0].toUpperCase()].push((king ? "K" : "") + (/^\d/.test(square) ? field(+square) : square.toLowerCase()));
     }
   }
   return `${fen[0].toUpperCase()}:W${sides.W}:B${sides.B}`;
 }
 
+// The texts of the games in a file. A game begins with headers, or after the result of the one before.
+function splitGames(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const starts = [];
+  let state = "", depth = 0;
+  for (const {0: token, index} of text.matchAll(TOKEN)) {
+    const tag = isTag(token), said = token[0] === "{" || token[0] === ";";
+    if (!state || (tag ? state !== "head" : state === "done" && !said)) { starts.push(index); state = "head"; depth = 0; }
+    if (tag || said) continue;
+    state = "moves";
+    if (token === "(") depth++;
+    else if (token === ")") depth--;
+    else if (depth <= 0 && RESULT.test(token)) state = "done";
+  }
+  return starts.map((from, i) => text.slice(from, starts[i + 1]));
+}
+
+function readTags(text) {
+  const tags = {};
+  for (const [token] of text.matchAll(TOKEN))
+    if (isTag(token)) { const [, name, value] = /^\[\s*(\w+)\s+"(.*)"\s*\]$/s.exec(token); tags[name] = value.replace(/\\(.)/gs, "$1"); }
+  return tags;
+}
+
 // The tree in a text: PDN, moves alone, or a position with or without moves. Moves are as written, not yet checked.
+// Of several games the first is read.
 function readGame(text) {
-  let rest = text.replace(/^\uFEFF/, "").trim(), root = START;
-  for (let m; (m = /^\[\s*(\w+)\s+"([^"]*)"\s*\]\s*/.exec(rest)); rest = rest.slice(m[0].length))
-    if (m[1].toUpperCase() === "FEN") {
-      root = readPosition(m[2]);
-      if (!root) throw new Error("The position in the FEN header cannot be read.");
-    }
+  [text = ""] = splitGames(text);
+  const {FEN, Result, GameType, SetUp, ...tags} = readTags(text);
+  if (GameType && !/^25\b/.test(GameType)) throw new Error("This is not a game of Russian draughts.");
+  let rest = text.replace(TOKEN, t => isTag(t) ? " " : t).trim(), root = START, result = RESULT.test(Result) ? Result : "*";
+  if (FEN) {
+    root = readPosition(FEN);
+    if (!root) throw new Error("The position in the FEN header cannot be read.");
+  }
   const lead = /^[WB]:\s*[WB][^:]*:\s*[WB](\s*K?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*(:[HF]\d+)*\.?(?=\s|$)/i.exec(rest);
   if (lead) { root = readPosition(lead[0]); rest = rest.slice(lead[0].length); }
   const first = {parent: null, children: []}, open = [];
   let at = first;
-  for (const token of rest.match(/\{[^}]*\}|;[^\n]*|[()]|[^\s(){};]+/g) || []) {
+  for (const token of rest.match(TOKEN) || []) {
     if (token[0] === "{" || token[0] === ";") {
       const said = token.replace(/^[{;]|\}$/g, "").trim();
       if (said) at.comment = at.comment ? at.comment + "\n" + said : said;
@@ -162,30 +196,32 @@ function readGame(text) {
     } else if (token === ")") {
       if (!open.length) throw new Error("A bracket closes that was never opened.");
       at = open.pop();
-    } else if (/^(\*|[012]-[012]|1\/2-1\/2)$/.test(token)) {
-      if (!open.length) break;  // a file can hold more games; the first is read
-    } else if (token[0] !== "$") {
-      const move = token.replace(/^\d*[.…]*/, "").replace(/[!?+#]+$/, "").toLowerCase();
+    } else if (RESULT.test(token)) {
+      if (!open.length && token !== "*") result = token;
+    } else if (token[0] !== "$" && !/^\d+$/.test(token)) {
+      let move = token.replace(/^\d+[.…]+|^[.…]+/, "").replace(/[!?+#]+$/, "").toLowerCase();
       if (!move) continue;
+      if (/^([1-9]|[12]\d|3[0-2])([-:x×*]([1-9]|[12]\d|3[0-2]))+$/.test(move)) move = move.replace(/\d+/g, n => field(+n));
       if (!/^[a-h][1-8]?([-:x×*]?[a-h][1-8])+$/.test(move)) throw new Error(`“${token}” is not a move.`);
       const next = {move, parent: at, children: []};
       at.children.push(next); at = next;
     }
   }
   if (open.length) throw new Error("A variation is not closed.");
-  return {root, first};
+  return {root, first, tags, result};
 }
 
-// The legal move that is meant: also c3xe5, c3e5, ce5 and captures without the squares between.
-function findMove(written, legal) {
-  const named = written.match(/[a-h][1-8]/g), short = !/^[a-h][1-8]/.test(written);
-  const fits = legal.filter(m => {
-    const path = squares(m);
-    if (short ? path[0][0] !== written[0] : path[0] !== named[0]) return false;
-    if (path.at(-1) !== named.at(-1)) return false;
-    let i = 0;
-    for (const sq of path) if (sq === named[i]) i++;
-    return short || i === named.length;
+// The games in a file or a text that was pasted: {tags, result, read}, where `read` gives the tree.
+function readFile(bytes) {
+  if (new TextDecoder("latin1").decode(bytes.subarray(0, 15)) === "SQLite format 3") return readRvb(bytes);
+  let text;
+  try { text = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
+  catch { text = new TextDecoder("windows-1251").decode(bytes); }  // older Russian programs
+  return readText(text);
+}
+function readText(text) {
+  return splitGames(text).map(one => {
+    const tags = readTags(one), end = one.match(TOKEN).findLast(t => RESULT.test(t));
+    return {tags, result: end && end !== "*" ? end : tags.Result || "*", read: () => readGame(one)};
   });
-  return legal.find(m => m === written) || (fits.length === 1 ? fits[0] : null);
 }

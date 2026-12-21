@@ -4,7 +4,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','index.html','openings.json','style.css']);
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','index.html','openings.json','puzzles.html','puzzles.json',
+  'rvb.js','style.css','women.json']);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
 for (const [, , fen] of library) {
@@ -16,6 +17,9 @@ for (const [, , fen] of library) {
   assert.equal(reply.source,'Opening book');
   assert.ok(state.moves.includes(reply.move));
 }
+const women = JSON.parse(readFileSync('public/women.json','utf8'));
+assert.equal(women.length,149);
+for (const [, , fen] of women) assert.equal(game('state',{fen,moves:[]}).result,'*');
 const root = {fen:'W:Wa1:Bc3', moves:[],nodes:25000};
 assert.equal(game('go',root).move,'a1-b2');
 assert.equal(game('go',{...root,moves:['a1-b2']}).move,'c3:a1');
@@ -25,6 +29,24 @@ assert.throws(()=>game('state',{...root,moves:['a1-d4']}));
 const repeated = ['a1-b2','h6-g5','b2-a1','g5-h6'];
 assert.equal(game('state',{fen:'W:WKa1:BKh6',moves:[...repeated,...repeated]}).result,'threefold repetition');
 console.log('Passed 780 openings, book legality, forced win, checks on input and repetition.');
+
+// Whole games: captures by start and end alone, and moves by their number in a list.
+const read = (fen,moves) => { const {states,doubt} = game('line',{fen,moves}); return [states.slice(1).map(s=>s.move).join(' '),doubt]; };
+assert.deepEqual(read('W:Wa1:Bc3',['ab2','c3a1']),['a1-b2 c3:a1',null]);
+assert.deepEqual(read('W:Wa1:Bc3',['a1b2','c3e5']),['a1-b2',null]);
+assert.deepEqual(read('W:Wa1,g1:Bc3',['#1']),['g1-f2',null]);
+assert.deepEqual(read('W:Wa1,g1:Bc3',['#9']),['',null]);
+// From b6 to a5 there are two ways, and only the answer tells which.
+const both = 'W:Wb6:Bc7,e7,f4,g3,b4';
+assert.deepEqual(read(both,['b6a5','f4e3']),['b6:d8:h4:e1:a5 f4-e3',null]);
+assert.deepEqual(read(both,['b6a5','g3f2']),['b6:d8:g5:d2:a5 g3-f2',null]);
+assert.equal(read(both,['b6a5'])[1],1);
+// A game with many king moves, as an .rvb file has it.
+const numbers = '1,1,1,4,4,8,9,1,2,6,3,2,1,3,7,8,4,5,1,1,5,1,1,5,2,2,1,7,7,6,5,1,1,5,4,1,5,5,1,1,3,1,1,5,1,4,1,1,1,6,1,2,5,1,1,1,4,1,3,4,3,4,9,4,2,6,1,9,1,3,3,4,4,2,10,4,8,2,2,4,5,3,6,2,8,2,9,4,9,11,2,1,2,1,3';
+const long = game('line',{fen:'B:Wh4,a3,c3,e3,g3,b2,d2,h2,a1,c1,e1,g1:Bb8,d8,f8,h8,a7,c7,e7,g7,b6,f6,h6,c5',moves:numbers.split(',').map(n=>'#'+n)});
+assert.equal(long.states.slice(-6).map(s=>s.move).join(' '),'c5-a7 g3-f2 g1:e3 h2-g1 e3-d4 h8:a1');
+assert.equal(long.states.length,96);
+for (const moves of [['a1b9'],['#0'],['a1:c3'],'a1b2',[1],Array(513).fill('a1b2')]) assert.throws(()=>game('line',{fen:'W:Wa1:Bc3',moves}));
 
 const initial = 'W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8';
 const [,white,black] = initial.split(':').map(f => f.slice(1).split(','));
@@ -45,3 +67,18 @@ for (const nodes of [25000,100000,500000]) {
   assert.deepEqual(game('go',request),search);
 }
 console.log('Passed 24 handicap setups and deterministic search at all three node limits.');
+
+// Every puzzle of the collection, and one composed here, is won by its solution. Nothing in the public files names a
+// folder of the machine that built them.
+const wins = ({fen,moves}) => assert.equal(game('state',{fen,moves}).result,'White wins');
+const collection = JSON.parse(readFileSync('public/puzzles.json','utf8'));
+collection.forEach(wins);
+const {start,search,prove,best,output,memory} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync('public/composer.wasm'))).exports;
+start(4,4);
+let size = 0;
+for (let i=0; i<20 && !size; i++) { search(5000); for (let k=0; k<10 && prove(); k++); size = best(); }
+const made = JSON.parse(Buffer.from(memory.buffer,output(),size).toString());
+wins(made);
+assert.ok(made.length>=4);
+for (const name of readdirSync('public')) assert.ok(!/\/home\/|\/Users\//.test(readFileSync('public/'+name,'latin1')),name);
+console.log(`Passed ${collection.length} puzzles, and composed one: ${made.fen}`);

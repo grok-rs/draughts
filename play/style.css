@@ -49,7 +49,7 @@ aside #stars button.on { color:var(--mark); }
 .match h1 {font: bold 34px/1.2 Georgia,serif;letter-spacing:-1px}
 .match #board {border-radius:18px; box-shadow:0 5px 0 #604d35,0 14px 32px #45392033}
 .match aside {width:min(335px,92vw); gap:10px}
-.match #setup:not([hidden]), .match #editor:not([hidden]), .match #library:not([hidden]) {display:grid;gap:10px}
+.match #setup:not([hidden]), .match #editor:not([hidden]), .match #library:not([hidden]), .match #flying:not([hidden]) {display:grid;gap:10px}
 .match aside button,.match select,.match #input {border:1px solid var(--line); border-radius:16px; padding:10px; font:inherit; width:100%; background:var(--page);color:var(--ink)}
 .match #start {background:#364426;color:var(--page);border-color:#364426;font-weight:700}
 .match aside button:hover:enabled {box-shadow:inset 0 0 0 2px #606c38}
@@ -71,7 +71,7 @@ aside #stars button.on { color:var(--mark); }
   .match #board{flex:none;width:var(--size);position:sticky;top:max(24px,calc((100vh - var(--size))/2))}
   .match aside{flex:none;margin-top:max(0px,calc((100vh - 1110px)/2))}
 }
-.match #setup,.match #library,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
+.match #setup,.match #library,.match #flying,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
 .match #setup label {min-width:0}
 .match #opening{max-width:100%}
 .match #vary,.match #capture{accent-color:var(--dark)}
@@ -110,7 +110,7 @@ html {scrollbar-gutter:stable}
 .match aside button,.match .sq {transition:opacity .2s,background-color .2s}
 @media(prefers-reduced-motion:reduce){.match aside button,.match .sq{transition:none}}
 .match #engine > button {align-self:flex-end}
-.match #keep button {padding:9px 4px;font-size:15px}
+.match #keep button,.match #help button {padding:9px 4px;font-size:15px}
 .match #engine > *,.match #keep > * {min-width:0}
 .match #list,.match #replies {scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .match #tools {display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
@@ -118,3 +118,10 @@ html {scrollbar-gutter:stable}
 .match #tools button:last-child {background:var(--light);color:#7a3b22}
 .match #tools .p {font-size:26px}
 .match #tools button[aria-pressed=true] {box-shadow:0 0 0 3px var(--page),0 0 0 6px #364426}
+/* The page of puzzles. */
+#stars[hidden] {display:none}
+.match aside > #list {flex:none;height:210px}
+.match #make {display:grid;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+.match #making,.match #making:empty {display:block;min-height:2.9em}
+.match #status.good {color:#23683a} .match #status.bad {color:#97301b}
+.match #stars button {width:auto;border:0;padding:4px} .match #stars button.on {color:#a8740c}

@@ -10,8 +10,9 @@ python3 play/play.py
 ```
 
 The board supports classical play, removing any one engine man, relocating men before play,
-the [IDF 780-entry table](https://idf64.org/tables-of-draw/) and a full editor. White starts
-in classical and handicap games. In flying men select a piece and then an empty destination.
+the [IDF 780-entry table](https://idf64.org/tables-of-draw/), the women's table of 2016 and a full editor. White starts
+in classical and handicap games. *Flying men* offers the 413 variants of the IDF table in which men stand on other squares
+before the first move; to place them yourself select a piece and then an empty destination.
 In the editor choose a piece, then click squares; another click with the same piece removes it. For example, load `W:Wa1:Bc3` and choose to play White.
 Check survival for the engine. Black can force a win in one reply. For a defensive certificate
 try `W:WKa1:BKh6`. Press Play to follow a checked strategy. The browser check starts from scratch
@@ -28,8 +29,26 @@ looking around in the game; *Take back* then leads to the last real decision. Th
 search, when it has only one move.
 
 *Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
-copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5` and captures without the
-squares between. Every move is checked by the engine. `node play/test_notation.mjs` tests the reading and writing.
+copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
+without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is
+possible. Every move is checked by the engine; a game with an impossible move is read up to that move.
+`node play/test_notation.mjs` tests the reading and writing.
+
+*Open a file* reads `.pdn` files and `.rvb` databases. With several games in it a list appears to choose from. The file
+stays in the browser; only the moves of the game that is opened go to the server that checks them.
+
+`.rvb` is an SQLite database without a public description. `rvb.js` holds what was worked out from one with 84 games. A
+game is a start position of two bitboards and one byte per move: its number in the list of legal moves in the order of the
+program that wrote it, which is `listed` in `play.py` and `wasm/game.mjs`. All 84 games replay to the end with that order.
+Games that begin with kings are refused, because none was there to learn from.
+
+## Puzzles
+
+`/puzzles` has the [collection](../puzzles) and *Make a new puzzle*. That runs the composer in the browser, in up to four
+workers: `wasm/composer` as WebAssembly, without a network or endgame tables. It takes ten seconds, and about half a minute
+or more for puzzles of six moves. Each has a proof that there is no second solution, like those of the collection. To make
+that possible within seconds without tables, only puzzles count in which every other move leaves Black clearly ahead. New
+puzzles are kept in the browser. The local page needs `python3 play/wasm/build.py` once.
 
 ## Independent checks
 
@@ -48,6 +67,7 @@ Use B to protect Black. The checker reconstructs every successor. See [proof sco
 
 The IDF source is the [January 2024 table](https://idf64.org/wp-content/uploads/2024/01/IDF-Draw-780-positions-01.01.2024.pdf).
 Regenerate with `pdftotext -layout table.pdf table.txt` and `python3 play/openings.py table.txt`.
+The women's table is made from `pdftotext -bbox women.pdf women.html` and `python3 play/openings.py women.html`.
 Each entry retains its table number, original move or relocation codes and verified resulting FEN.
 A single relocation with no reply leaves Black to move. A dash placeholder consumes the named side's turn.
 A library position is a new start. Opening history does not count toward later repetitions.
@@ -107,7 +127,7 @@ as the analyst and only inspect losses. Keep these review games out of training.
 The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. The local proof
-checker and puzzles are excluded. Late-game moves can differ from the
+checker is excluded. Late-game moves can differ from the
 table-assisted engine. The book and numbered opening library are included.
 
 Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. Champion 5 is

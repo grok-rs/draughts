@@ -32,8 +32,11 @@
         <option>Classical</option><option>Handicap</option><option>Flying men</option>
         <option>Opening library</option><option>Position editor</option>
       </select></label>
-      <button id="shuffle" hidden>Random flying men</button>
-      <div id="library" hidden><label>IDF opening<select id="opening"></select></label><button id="random">Random opening</button></div>
+      <div id="flying" hidden><label>Variant<select id="variant"><option value="">Place the men yourself</option></select></label><button id="shuffle">Random flying men</button></div>
+      <div id="library" hidden>
+        <label>Table<select id="table"><option value="idf">IDF 2024, 780 positions</option><option value="women">Women 2016, 149 positions</option></select></label>
+        <label>Opening<select id="opening"></select></label><button id="random">Random opening</button>
+      </div>
       <div id="editor" hidden>
         <div id="tools" role="group" aria-label="Piece to place">
           <button data-tool="W" aria-label="White man" title="White man"><span class="p w"></span></button>
@@ -57,8 +60,10 @@
     </div>
     <label><input id="capture" type="checkbox" checked> Capture automatically when it is the only move</label>
     <div class="row" id="keep"><button id="copy">Copy game</button><button id="copyboard">Copy board</button><button id="new">Reset setup</button></div>
+    <label id="choice" hidden>Game<select id="games"></select></label>
     <details id="import"><summary>Import game or board</summary>
-      <label>Paste a copied game, moves or a position<textarea id="paste" rows="5" spellcheck="false"
+      <button id="open">Open a file (.pdn, .rvb)</button><input id="file" type="file" accept=".pdn,.rvb,.txt" hidden>
+      <label>Or paste games, moves or a position<textarea id="paste" rows="5" spellcheck="false"
         placeholder="1. c3-b4 f6-g5 {a note} (1... b6-a5)"></textarea></label>
       <p>This replaces the game on the board.</p>
       <button id="bring">Import</button>
@@ -67,6 +72,7 @@
   </aside>
 </main>
 <script src="/board.js"></script>
+<script src="/rvb.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const initial=START;
@@ -99,7 +105,8 @@ function preview(){
   buttons();
   const one=players()==="pc"?"engine man":"man";
   say(["Standard starting position.",removed?"Playing without "+removed+".":"Choose one "+one+" to remove.",
-    selected?"Choose an empty dark square.":"Select a man, then its new square.",
+    selected?"Choose an empty dark square.":$("variant").value?"Flying men "+$("variant").selectedOptions[0].text+". "+($("first").value==="W"?"White":"Black")+" moves."
+      :"Choose a variant from the list, or select a man and then its new square.",
     "Choose an IDF starting position.",
     !sides()?"Both sides need at least one piece.":tool?"Click squares to place it. Click again to remove it.":"Click pieces to remove them."][mode()]);
 }
@@ -118,7 +125,7 @@ function edit(s){
     if(layout[s])selected=s;
     else if(selected){
       if(s[1]===(layout[selected].color==="W"?"8":"1"))return say("A man cannot start on its promotion rank.");
-      layout[s]=layout[selected];delete layout[selected];selected=null;
+      layout[s]=layout[selected];delete layout[selected];selected=null;$("variant").value="";
     }
   }else if(mode()===4){
     const here=layout[s];
@@ -133,16 +140,16 @@ function edit(s){
 }
 function reset(){
   if(busy)return;
-  run++; node=null; editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
+  run++; node=null; shelve([]); editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
   $("setup").hidden=false; $("game").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
-  $("shuffle").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
-  const fen=mode()===3?$("opening").value||initial:initial;
+  $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
+  const fen=(mode()===3?$("opening").value:mode()===2?$("variant").value:"")||initial;
   layout=pieces(fen); $("first").value=fen[0]; $("score").textContent="";
   preview();
 }
 function buttons(){
   document.querySelectorAll("#setup button,#setup select,#new,#players,#side").forEach(el=>el.disabled=busy);
-  $("copy").disabled=busy||editing; $("bring").disabled=busy;
+  $("copy").disabled=busy||editing; $("bring").disabled=$("open").disabled=$("games").disabled=busy;
   $("yours").hidden=players()!=="pc";
   $("start").disabled=busy||(mode()===1&&!removed)||(mode()===4&&!sides());
   $("prove").disabled=$("start").disabled||players()!=="pc";
@@ -361,7 +368,7 @@ async function copy(text,what){
 $("copy").onclick=()=>{
   let end=first();while(end.children.length)end=end.children[0];
   const how=end.state?.result||"*";
-  copy(writeGame(root,first(),how==="*"?"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1"),"Game");
+  copy(writeGame(root,first(),how==="*"?end.said||"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1",first().tags),"Game");
 };
 $("copyboard").onclick=()=>copy(editing?root:node.state.fen,"Board");
 $("note").oninput=()=>{node.comment=$("note").value;tree();};
@@ -369,67 +376,86 @@ $("note").oninput=()=>{node.comment=$("note").value;tree();};
 $("note").onfocus=()=>{if(auto&&!over()&&(computer(side())||forced(node)))look(node);};
 $("capture").onchange=()=>{if(!editing&&auto&&!over()&&!computer(side()))show(node);};
 
-// Checks the moves of a game that was read, and gives its tree with the moves as the engine writes them.
-async function check({root,first}){
-  const ends=[], fresh=n=>({parent:null,children:[],comment:n.comment});
-  let exact=true;
-  // Usually the moves are written like the engine's, and then the ends of all lines are enough to ask about.
-  const top=fresh(first);
-  const same=(from,to,moves)=>{
-    if(!from.children.length)ends.push({node:to,moves});
-    for(const n of from.children){
-      const move=n.move.replace(/[x×*]/g,":");
-      if(!/^[a-h][1-8](-[a-h][1-8]|(:[a-h][1-8])+)$/.test(move))exact=false;
-      same(n,add(to,move,n.comment),[...moves,move]);
-    }
+// Has the server read every line of a game, and gives its tree with the moves as the engine writes them. What does not
+// fit is left out, and `problem` says what.
+async function check({root,first,rest}){
+  const lines=[], walk=(n,line)=>{
+    if(!n.children.length)lines.push(line);
+    for(const c of n.children)walk(c,[...line,c]);
   };
-  const add=(to,move,comment)=>{
-    let next=to.children.find(c=>c.move===move);
-    if(!next)to.children.push(next={move,parent:to,children:[]});
-    if(comment)next.comment=next.comment?next.comment+"\n"+comment:comment;
-    return next;
+  walk(first,[]);
+  const answers=[]; let next=0;
+  const work=async()=>{
+    for(let i;(i=next++)<lines.length;)answers[i]=await ask("/line",{fen:root,moves:lines[i].map(n=>n.move.replace(/[-:x×*]/g,""))});
   };
-  top.state=await ask("/state",{fen:root,moves:[]});
-  same(first,top,[]);
-  if(exact){
-    try{
-      const work=async()=>{for(let e;(e=ends.shift());)e.node.state=await ask("/state",{fen:root,moves:e.moves});};
-      await Promise.all(Array.from({length:4},work));
-      return top;
-    }catch{}  // something is written in another way, or wrong: go through it move by move
-  }
-  const slow=fresh(first); slow.state=top.state;
-  let count=0;
-  const walk=async(from,to,moves)=>{
-    to.state??=await ask("/state",{fen:root,moves});
-    for(const n of from.children){
-      $("told").textContent="Reading move "+(++count)+"…";
-      const move=to.state.result==="*"&&findMove(n.move,to.state.moves);
-      if(!move){
-        const ply=moves.length+(root[0]==="B"?1:0);
-        throw new Error("Move "+((ply>>1)+1)+(ply%2?"…":".")+" “"+n.move+"” is not possible, or more than one move fits.");
-      }
-      await walk(n,add(to,move,n.comment),[...moves,move]);
-    }
-  };
-  await walk(first,slow,[]);
-  return slow;
+  await Promise.all(Array.from({length:4},work));
+  const top={parent:null,children:[],state:answers[0].states[0],comment:first.comment};
+  const told=new Set(), late=root[0]==="B"?1:0, place=n=>((n+late>>1)+1)+((n+late)%2?"…":".");
+  answers.forEach(({states,doubt},i)=>{
+    let to=top;
+    states.slice(1).forEach(({move,...state},k)=>{
+      const n=child(to,move,state), w=lines[i][k];
+      if(!to.children.includes(n))to.children.push(n);
+      if(!told.has(w)){told.add(w);if(w.comment)n.comment=n.comment?n.comment+"\n"+w.comment:w.comment;}
+      to=n;
+    });
+    const used=states.length-1;
+    if(used<lines[i].length){
+      const end=states.at(-1), written=lines[i][used].move;
+      if(end.result==="*"&&!used&&!i)throw new Error("The first move “"+written+"” is not possible in this position.");
+      top.problem??=end.result==="*"?"Read up to move "+place(used)+": “"+written+"” is not possible there, so the rest is left out."
+        :"The game was over at move "+place(used-1)+" ("+end.result+"), so the rest is left out.";
+    }else if(doubt>0)top.problem??="Move "+place(doubt-1)+" can be read in two ways. “"+states[doubt].move+"” was taken.";
+  });
+  if(rest)top.problem??="The end of this game has signs that cannot be read, so it is left out.";
+  return top;
 }
-$("bring").onclick=()=>task(async()=>{
-  const told=$("told"), text=$("paste").value;
-  if(!text.trim()){told.textContent="Paste a game or a position first.";return;}
+// The games of the last import. Each keeps its tree, so what was added to one is still there when it is opened again.
+let library=[], current=-1;
+const versus=({White,Black,Event})=>White||Black?(White||"?")+" – "+(Black||"?"):Event||"";
+function shelve(games){
+  library=games; current=-1;
+  $("choice").hidden=games.length<2;
+  $("games").replaceChildren(...games.map(({tags,result},i)=>
+    new Option([i+1+".",versus(tags)||"Game",result==="*"?"":result,tags.Round?"· "+tags.Round:"",tags.Date?"· "+tags.Date:""].filter(Boolean).join(" "),i)));
+}
+async function take(i){
+  const told=$("told"), game=library[i];
   if(!editing){run++;auto=false;render();}  // the game waits meanwhile
   told.textContent="Importing…";
   try{
-    const game=readGame(text), top=await check(game);
-    root=game.root; checked=null; $("proof").textContent=""; auto=false; node=top;
-    begin();
-    let end=top;while(end.children.length)end=end.children[0];
-    await show(end);
+    if(!game.node){
+      const read=game.read(), top=await check(read);
+      let end=top;while(end.children.length)end=end.children[0];
+      top.tags=game.tags; game.root=read.root; game.node=end; game.problem=top.problem;
+      if(game.result!=="*"&&!top.problem&&end.parent){end.said=game.result;if(end.state.result==="*")end.note="Result: "+game.result;}
+    }
+    if(library[current])library[current].node=node;
+    current=i;
+    root=game.root; checked=null; $("proof").textContent=""; auto=false; node=game.node;
+    begin(); await show(node);
     $("import").open=false; $("paste").value="";
-    told.textContent=top.children.length?"Game imported.":"Board imported.";
-  }catch(err){told.textContent=err.message;}
+    const what=library.length>1?"Game "+(i+1)+" of "+library.length:game.node.parent?"Game imported":"Board imported";
+    told.textContent=[what,versus(game.tags)].filter(Boolean).join(": ").replace(/\.$/,"")+". "+(game.problem||"");
+  }catch(err){told.textContent=(library.length>1?"Game "+(i+1)+": ":"")+err.message;}
+  $("games").selectedIndex=current;
+}
+const bring=read=>task(async()=>{
+  try{
+    const games=await read();
+    if(!games.length)throw new Error("Paste a game or a position, or open a file.");
+    shelve(games);
+  }catch(err){$("told").textContent=err.message;return;}
+  await take(0);
 });
+$("bring").onclick=()=>bring(()=>readText($("paste").value));
+$("open").onclick=()=>$("file").click();
+$("file").onchange=()=>{
+  const [file]=$("file").files;
+  if(file)bring(async()=>readFile(new Uint8Array(await file.arrayBuffer())));
+  $("file").value="";  // so that the same file can be opened again
+};
+$("games").onchange=()=>task(()=>take(+$("games").value));
 // Who plays can change at any time. The computer then takes over where it has to.
 $("players").onchange=$("side").onchange=e=>{
   if(e.target===$("side"))below=human();
@@ -451,16 +477,18 @@ $("prove").onclick=()=>task(async()=>{
     $("proof").textContent="Engine · "+verdict;
   }catch(e){$("proof").textContent="Check unavailable";throw e;}
 });
-$("mode").onchange=$("opening").onchange=$("new").onclick=reset;
+$("mode").onchange=$("opening").onchange=$("variant").onchange=$("new").onclick=reset;
 $("first").onchange=preview;
+// The drawing tables. In the flying variants men stand on other squares before the game begins, in the others the
+// first moves are given.
+const tables={idf:[],women:[]};
+const fill=(list,rows)=>list.replaceChildren(...rows.map(([id,line,fen])=>new Option(id+" · "+line,fen)));
 $("shuffle").onclick=()=>{
-  const options=Array.from($("opening").options).filter(o=>/[a-h][1-8]-[a-h][1-8]/.test(o.text));
-  if(!options.length)return say("Opening library is still loading.");
-  const entry=options[Math.floor(Math.random()*options.length)];
-  layout=pieces(entry.value); $("first").value=entry.value[0]; selected=null;
-  preview(); say("Flying men · "+entry.text);
+  if($("variant").length<2)return say("The list is still loading.");
+  $("variant").selectedIndex=1+Math.floor(Math.random()*($("variant").length-1)); reset();
 };
 $("random").onclick=()=>{$("opening").selectedIndex=Math.floor(Math.random()*$("opening").length);reset();};
+$("table").onchange=()=>{fill($("opening"),tables[$("table").value]);reset();};
 $("clear").onclick=()=>{layout={};preview();};
 $("fill").onclick=()=>{layout=pieces(initial);preview();};
 $("tools").onclick=e=>{const b=e.target.closest("button");if(b){choose(b.dataset.tool);preview();}};
@@ -470,9 +498,16 @@ $("load").onclick=()=>task(async()=>{
 });
 choose(tool);
 reset();
-fetch("/openings.json").then(r=>r.json()).then(rows=>{
-  $("opening").replaceChildren(...rows.map(([id,line,fen])=>new Option(id+" · "+line,fen)));
-  if(mode()===3&&editing)reset();
+for(const [name,file] of [["idf","/openings.json"],["women","/women.json"]])fetch(file).then(r=>r.json()).then(rows=>{
+  tables[name]=rows;
+  if(name==="idf"){
+    const kept=$("variant").value;
+    fill($("variant"),rows.filter(([,line])=>line.includes("-")));
+    $("variant").prepend(new Option("Place the men yourself",""));
+    $("variant").value=kept;
+  }
+  if($("table").value===name)fill($("opening"),rows);
+  if(editing&&(mode()===3||mode()===2))reset();
 });
 </script>
 </body></html>

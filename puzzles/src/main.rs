@@ -11,15 +11,9 @@
 //! exactly one winning move at each step of its solution, which is proved, and loses its solution if any piece is taken
 //! off the board.
 
-mod compose;
-mod ideas;
-mod random;
-mod refute;
-mod solve;
-mod undo;
-
-use compose::{Composer, Puzzle, alike};
-use refute::{ATTEMPTS, Judge};
+use puzzles::compose::{self, Composer, Puzzle, alike};
+use puzzles::refute::{ATTEMPTS, Judge};
+use puzzles::{ideas, solve, texts, white_to_move};
 use shashki::{Board, Color, Engine, Limits, Network, Options, Position, Tables};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -54,21 +48,6 @@ impl Arguments {
 fn fail(why: &str) -> ! {
     eprintln!("{why}");
     std::process::exit(2)
-}
-
-fn white_to_move(b: &Board) -> Position {
-    Position { board: *b, side: Color::White, quiet_plies: 0 }
-}
-
-/// The moves of the solution as text, White and Black in turn.
-fn texts(p: &Puzzle) -> Vec<String> {
-    let mut at = white_to_move(&p.board);
-    let mut out = Vec::new();
-    for m in p.line.iter().flat_map(|s| [Some(s.white), s.black]).flatten() {
-        out.push(at.move_text(m));
-        at = at.make(m);
-    }
-    out
 }
 
 /// How far the engine has to look, without tables, until it plays the first move and sees that it wins.
@@ -120,7 +99,7 @@ fn compose(a: &Arguments, tables: Option<Arc<Tables>>) {
             None => fail(&format!("no idea `{name}`; there are: {}", ideas::ALL.map(|x| x.1).join(", "))),
         }
     }
-    let order = compose::Order { ideas: wanted, pieces: a.number("pieces", 0), hard: false };
+    let order = compose::Order { ideas: wanted, pieces: a.number("pieces", 0), ..Default::default() };
     let lifetime = LIFE.mul_f64(1.0 + order.pieces as f64 / 8.0);
     let (shortest, longest): (usize, usize) = (a.number("shortest", 4), a.number("longest", 14));
     let kings = a.0.get("kings").is_none_or(|k| k != "no");
@@ -251,7 +230,7 @@ fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
             }
         }
     }
-    let order = compose::Order { ideas: 0, pieces: a.number("pieces", 14), hard: true };
+    let order = compose::Order { ideas: 0, pieces: a.number("pieces", 14), hard: true, ..Default::default() };
     let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
     let all: Mutex<Vec<Puzzle>> = Mutex::default();
     // The best of each thread, for the others.

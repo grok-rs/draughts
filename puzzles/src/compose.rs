@@ -22,6 +22,8 @@ const GIVE_UP_LATE: u64 = 60_000_000;
 const QUICK_PROOF: usize = 9;
 /// White decisions the solver may look at for one board.
 const BUDGET: u64 = 30_000;
+/// What each move is worth up to the number that was asked for.
+const LENGTH: f64 = 3.0;
 /// Engine nodes for each other white move while composing; the proof comes at the end.
 const GLANCE: u64 = 1_500;
 
@@ -32,8 +34,12 @@ pub struct Order {
     pub ideas: u16,
     /// The least number of pieces on the board.
     pub pieces: u32,
+    /// The least number of white moves.
+    pub moves: u32,
     /// Difficulty counts instead of beauty.
     pub hard: bool,
+    /// Every other white move has to leave Black clearly ahead. Without endgame tables little else can be proved.
+    pub clear: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -76,6 +82,7 @@ fn beauty(board: &Board, line: &[Step], s: &Story, order: &Order) -> f64 {
     0.5 * moves.min(14.0)
         + 1.3 * choices.min(14.0)
         + 1.2 * (white + black).min(order.pieces as f64)
+        + LENGTH * moves.min(order.moves as f64)
         + if opens_quietly { 4.0 } else { 0.0 }
         + 4.0 * (s.ideas & order.ideas).count_ones() as f64
         - 1.5 * waits
@@ -172,7 +179,8 @@ impl Composer {
             return known;
         }
         // On a crowded board only a clear advantage can be proved. Near the end a draw is enough.
-        let margin = if step.before.piece_count() > 9 && self.order.pieces > 0 { 80 } else { 0 };
+        let crowded = step.before.piece_count() > 9 && self.order.pieces > 0;
+        let margin = if crowded || self.order.clear { 80 } else { 0 };
         let good = moves_of_white(&step.before)
             .iter()
             .filter(|m| **m != step.white)
@@ -406,7 +414,8 @@ impl Composer {
     /// Proves that no other white move wins, at any step. Returns the number of positions it took.
     pub fn prove(&mut self, p: &Puzzle, attempts: usize) -> Option<usize> {
         let mut total = 0;
-        for step in &p.line {
+        // From the end, which it shares with others: where one of them failed this one does so at once.
+        for step in p.line.iter().rev() {
             for &m in moves_of_white(&step.before).iter() {
                 if m != step.white {
                     total += self.judge.holds(&step.before.make::<White>(m), attempts)?;

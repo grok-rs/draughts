@@ -3,7 +3,8 @@
 Composes combinations for Russian draughts. They need not look like a game: men may stand anywhere, and Black is often
 far ahead. White moves and wins by taking or locking every black piece.
 
-`puzzles.json` has a first collection. Solve them with `python3 play/play.py` and the page `/puzzles`.
+`puzzles.json` has a first collection. Solve them [online](https://shashki-champion-4.vercel.app/puzzles), or with
+`python3 play/play.py` and the page `/puzzles`. That page also composes new ones in the browser.
 
 ## What every puzzle guarantees
 

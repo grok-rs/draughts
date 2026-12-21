@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from odds import WHITE, BLACK, start
-from play import Engine, HERE, winning_move
+from play import Engine, HERE, replay, winning_move
 from survival import CERT, key, solve
 
 
@@ -45,6 +45,23 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(solve(fen,'B')[0],'Proven win')
         self.assertEqual(winning_move(self.engine,fen,['a1-b2'],'B',3),'c3:a1')
         self.assertEqual(self.engine.state(['a1-b2','c3:a1'],fen)['result'],'Black wins')
+
+    def test_whole_games(self):
+        """The same as in wasm/check.mjs."""
+        read = lambda fen, moves: (lambda r: (' '.join(s['move'] for s in r['states'][1:]), r['doubt']))(replay(self.engine, fen, moves))
+        self.assertEqual(read('W:Wa1:Bc3', ['ab2','c3a1']), ('a1-b2 c3:a1', None))
+        self.assertEqual(read('W:Wa1:Bc3', ['a1b2','c3e5']), ('a1-b2', None))
+        self.assertEqual(read('W:Wa1,g1:Bc3', ['#9']), ('', None))
+        both = 'W:Wb6:Bc7,e7,f4,g3,b4'
+        self.assertEqual(read(both, ['b6a5','f4e3']), ('b6:d8:h4:e1:a5 f4-e3', None))
+        self.assertEqual(read(both, ['b6a5','g3f2']), ('b6:d8:g5:d2:a5 g3-f2', None))
+        self.assertEqual(read(both, ['b6a5'])[1], 1)
+        numbers = ('1,1,1,4,4,8,9,1,2,6,3,2,1,3,7,8,4,5,1,1,5,1,1,5,2,2,1,7,7,6,5,1,1,5,4,1,5,5,1,1,3,1,1,5,1,4,1,1,1,6,'
+                   '1,2,5,1,1,1,4,1,3,4,3,4,9,4,2,6,1,9,1,3,3,4,4,2,10,4,8,2,2,4,5,3,6,2,8,2,9,4,9,11,2,1,2,1,3')
+        text, _ = read('B:Wh4,a3,c3,e3,g3,b2,d2,h2,a1,c1,e1,g1:Bb8,d8,f8,h8,a7,c7,e7,g7,b6,f6,h6,c5', ['#' + n for n in numbers.split(',')])
+        self.assertTrue(text.endswith('c5-a7 g3-f2 g1:e3 h2-g1 e3-d4 h8:a1'))
+        for bad in (['a1b9'], ['#0'], ['a1:c3'], [1], ['a1b2']*513):
+            self.assertRaises(ValueError, replay, self.engine, 'W:Wa1:Bc3', bad)
 
     def test_one_king_against_two(self):
         fen = 'W:WKa1:BKb6,Kd8'
