@@ -2,7 +2,7 @@
 
 use crate::ideas::{Story, neighbour, tell};
 use crate::random::Random;
-use crate::refute::Judge;
+use crate::refute::{Effort, Judge};
 use crate::solve::{Solver, Step, moves_of_black, moves_of_white};
 use crate::undo;
 use shashki::bitboard::{Bits, RANK_1, RANK_8, RANK_OF};
@@ -13,10 +13,28 @@ use std::collections::{HashMap, HashSet};
 
 /// The longest solution, in white moves.
 pub const LONGEST: u8 = 14;
+const LONGEST_HARD: u8 = 20;
+/// Positions after which an engine gives up while composing.
+const GIVE_UP: u64 = 2_000_000;
+/// The same for a proved puzzle that was too hard for that.
+const GIVE_UP_LATE: u64 = 60_000_000;
+/// Attempts at the proof for one wrong move while composing hard puzzles.
+const QUICK_PROOF: usize = 9;
 /// White decisions the solver may look at for one board.
 const BUDGET: u64 = 30_000;
 /// Engine nodes for each other white move while composing; the proof comes at the end.
 const GLANCE: u64 = 1_500;
+
+/// What was asked for.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Order {
+    /// Ideas as bits.
+    pub ideas: u16,
+    /// The least number of pieces on the board.
+    pub pieces: u32,
+    /// Difficulty counts instead of beauty.
+    pub hard: bool,
+}
 
 #[derive(Clone, Debug)]
 pub struct Puzzle {
@@ -24,6 +42,9 @@ pub struct Puzzle {
     pub line: Vec<Step>,
     pub story: Story,
     pub score: f64,
+    pub effort: Effort,
+    /// The solution is proved to be the only one.
+    pub proved: bool,
 }
 
 /// What a puzzle is like. The collection keeps the best of each kind, so it cannot fill up with one trick.
@@ -35,9 +56,10 @@ pub struct Kind {
     ahead: u8,
 }
 
-fn beauty(board: &Board, line: &[Step], s: &Story, wanted: u16) -> f64 {
+fn beauty(board: &Board, line: &[Step], s: &Story, order: &Order) -> f64 {
     let moves = line.len() as f64;
     // A move without an alternative is no riddle, and a first move that captures gives the idea away.
+    let options: usize = line.iter().map(|s| moves_of_white(&s.before).len() - 1).sum();
     let choices = line.iter().filter(|s| moves_of_white(&s.before).len() > 1).count() as f64;
     let opens_quietly = !line[0].white.is_capture() && moves_of_white(board).len() > 1;
     // Chasing a last piece is no combination.
@@ -51,13 +73,14 @@ fn beauty(board: &Board, line: &[Step], s: &Story, wanted: u16) -> f64 {
     let chaos = deep(board.white, &|r| r >= 4) + deep(board.black, &|r| r <= 3);
     // The same white piece giving itself again and again, or the same answer, is dull.
     let variety = s.actors as f64 / moves;
-    0.5 * moves.min(10.0)
-        + 1.3 * choices.min(10.0)
+    0.5 * moves.min(14.0)
+        + 1.3 * choices.min(14.0)
+        + 1.2 * (white + black).min(order.pieces as f64)
         + if opens_quietly { 4.0 } else { 0.0 }
-        + 4.0 * (s.ideas & wanted).count_ones() as f64
+        + 4.0 * (s.ideas & order.ideas).count_ones() as f64
         - 1.5 * waits
         + 1.6 * s.ideas.count_ones() as f64
-        + 0.5 * (s.given as f64).min(9.0)
+        + 0.5 * (s.given as f64).min(12.0)
         + 0.8 * (s.strike as f64).min(8.0)
         + 1.0 * (s.locked as f64).min(6.0)
         + 1.0 * (s.dragged as f64).min(4.0)
@@ -66,7 +89,8 @@ fn beauty(board: &Board, line: &[Step], s: &Story, wanted: u16) -> f64 {
         + 0.4 * (s.branches as f64).min(5.0)
         + 2.0 * variety
         + 0.5 * s.quiet as f64
-        - 1.5 * s.idle as f64
+        + 0.1 * (options as f64).min(60.0)
+        - if order.pieces > 0 { 3.0 } else { 1.5 } * s.idle as f64
         - 2.0 * kings(board.white)
         - 1.0 * kings(board.black)
 }
@@ -78,21 +102,26 @@ pub struct Composer {
     /// Boards known to be sound, so that a longer puzzle need not check its end again.
     sound: HashMap<Board, bool>,
     pub kinds: HashMap<Kind, Puzzle>,
+    /// Boards for which there was no proof.
+    refuted: HashSet<Board>,
+    /// Boards tried before, while composing hard puzzles.
+    seen: HashSet<Board>,
     pub tried: u64,
-    /// Ideas that were asked for.
-    wanted: u16,
+    order: Order,
 }
 
 impl Composer {
-    pub fn new(seed: u64, judge: Judge, wanted: u16) -> Composer {
+    pub fn new(seed: u64, judge: Judge, order: Order) -> Composer {
         Composer {
             random: Random(seed),
-            solver: Solver::default(),
+            solver: Solver::new(if order.hard { 3 } else { 2 }),
             judge,
             sound: HashMap::new(),
             kinds: HashMap::new(),
+            refuted: HashSet::new(),
+            seen: HashSet::new(),
             tried: 0,
-            wanted,
+            order,
         }
     }
 
@@ -103,23 +132,51 @@ impl Composer {
             return None;
         }
         self.solver.budget(BUDGET);
-        let line = self.solver.solution(&board, LONGEST).ok()??;
+        let longest = if self.order.hard { LONGEST_HARD } else { LONGEST };
+        let line = self.solver.solution(&board, longest).ok()??;
         if !line.iter().rev().all(|step| self.is_sound(step)) {
             return None;
         }
         let story = tell(&line);
-        let score = beauty(&board, &line, &story, self.wanted);
-        Some(Puzzle { board, line, story, score })
+        let mut p = Puzzle { board, line, story, score: 0.0, effort: Effort::default(), proved: false };
+        p.score = if self.order.hard { self.difficulty(&mut p) } else { beauty(&board, &p.line, &p.story, &self.order) };
+        Some(p)
+    }
+
+    /// Mostly the engine's effort, counted in doublings, and then what makes a person work: length and choices.
+    fn difficulty(&mut self, p: &mut Puzzle) -> f64 {
+        p.effort.nodes = GIVE_UP;
+        let most = self.hardness(p);
+        if self.kinds.get(&kind_of(p)).is_some_and(|old| old.score >= most) {
+            return most;
+        }
+        p.effort = self.judge.effort(&p.board, p.line[0].white, GIVE_UP);
+        self.hardness(p)
+    }
+
+    fn hardness(&self, p: &Puzzle) -> f64 {
+        // A combination on a full board, not an endgame study.
+        let missing = self.order.pieces.saturating_sub(p.board.piece_count());
+        let forcing = p.line.iter().filter(|s| s.white.is_capture() || s.black.is_none_or(|m| m.is_capture())).count();
+        let options: usize = p.line.iter().map(|s| moves_of_white(&s.before).len() - 1).sum();
+        let opens_quietly = !p.line[0].white.is_capture() && moves_of_white(&p.board).len() > 1;
+        (p.effort.nodes.max(1) as f64).log2() + 0.5 * forcing as f64 + 0.05 * (options as f64).min(100.0)
+            + 0.2 * p.story.given as f64
+            - 3.0 * (p.line.len() - forcing) as f64
+            - 1.2 * missing as f64
+            - if opens_quietly { 0.0 } else { 4.0 }
     }
 
     fn is_sound(&mut self, step: &Step) -> bool {
         if let Some(&known) = self.sound.get(&step.before) {
             return known;
         }
+        // On a crowded board only a clear advantage can be proved. Near the end a draw is enough.
+        let margin = if step.before.piece_count() > 9 && self.order.pieces > 0 { 80 } else { 0 };
         let good = moves_of_white(&step.before)
             .iter()
             .filter(|m| **m != step.white)
-            .all(|&m| !self.judge.suspicious(&step.before.make::<White>(m), GLANCE));
+            .all(|&m| !self.judge.suspicious(&step.before.make::<White>(m), GLANCE, margin));
         if self.sound.len() > 1 << 20 {
             self.sound.clear();
         }
@@ -230,12 +287,53 @@ impl Composer {
         b
     }
 
-    fn keep(&mut self, p: Puzzle) {
-        let ahead = p.board.black.count_ones() as i32 - p.board.white.count_ones() as i32;
-        let kind = Kind { moves: p.line.len() as u8, ideas: p.story.ideas, ahead: (ahead.clamp(-1, 5) + 1) as u8 / 2 };
-        if self.kinds.get(&kind).is_none_or(|old| p.score > old.score) {
-            self.kinds.insert(kind, p);
+    pub fn keep(&mut self, p: Puzzle) {
+        let kind = kind_of(&p);
+        if self.kinds.get(&kind).is_some_and(|old| p.score <= old.score) {
+            return;
         }
+        // Where the engine is easily fooled, so is the quick look of `is_sound`.
+        if self.order.hard && !p.proved && (self.refuted.contains(&p.board) || !self.stands(&p)) {
+            return;
+        }
+        self.kinds.insert(kind, p);
+    }
+
+    /// Looks longer at the other moves, the longer the harder the puzzle.
+    fn stands(&mut self, p: &Puzzle) -> bool {
+        let nodes = (20_000 + p.effort.nodes / 10).min(150_000);
+        p.line.iter().all(|step| {
+            moves_of_white(&step.before)
+                .iter()
+                .filter(|m| **m != step.white)
+                .all(|&m| !self.judge.suspicious(&step.before.make::<White>(m), nodes, 0))
+        })
+    }
+
+    /// Proves the hardest puzzles and measures them well. What cannot be proved goes.
+    pub fn settle(&mut self, count: usize) {
+        let mut best: Vec<(f64, Kind)> =
+            self.kinds.iter().filter(|(_, p)| !p.proved).map(|(k, p)| (p.score, *k)).collect();
+        best.sort_by(|x, y| y.0.total_cmp(&x.0));
+        for (_, kind) in best.into_iter().take(count) {
+            let Some(mut p) = self.kinds.remove(&kind) else { continue };
+            if self.prove(&p, QUICK_PROOF).is_some() {
+                p.proved = true;
+                let p = self.measured(p);
+                self.kinds.insert(kind, p);
+            } else {
+                self.refuted.insert(p.board);
+            }
+        }
+    }
+
+    /// Gives the engine more time if it has not solved the puzzle.
+    pub fn measured(&mut self, mut p: Puzzle) -> Puzzle {
+        if !p.effort.found {
+            p.effort = self.judge.effort(&p.board, p.line[0].white, GIVE_UP_LATE);
+            p.score = self.hardness(&p);
+        }
+        p
     }
 
     /// One attempt. `pool` are the boards to choose parents from, the best first.
@@ -246,8 +344,11 @@ impl Composer {
             // The better, the more children.
             let x = self.random.below(1 << 20) as f64 / (1 << 20) as f64;
             let parent = pool[(x * x * pool.len() as f64) as usize];
-            if self.random.chance(0.75) { self.earlier(&parent) } else { Some(self.changed(&parent)) }
+            if self.random.chance(if self.order.hard { 0.5 } else { 0.75 }) { self.earlier(&parent) } else { Some(self.changed(&parent)) }
         };
+        if self.order.hard && board.is_some_and(|b| !self.seen.insert(b)) {
+            return;
+        }
         if let Some(p) = board.and_then(|b| self.puzzle(b)) {
             self.keep(p);
         }
@@ -266,6 +367,8 @@ impl Composer {
                     if let Some(q) = self.puzzle(b)
                         && q.line.len() == p.line.len()
                         && q.story.ideas == p.story.ideas
+                        // A piece may stay if it makes the puzzle harder.
+                        && (!self.order.hard || q.score >= p.score)
                     {
                         better = Some(q);
                     }
@@ -301,17 +404,22 @@ impl Composer {
     }
 
     /// Proves that no other white move wins, at any step. Returns the number of positions it took.
-    pub fn prove(&mut self, p: &Puzzle) -> Option<usize> {
+    pub fn prove(&mut self, p: &Puzzle, attempts: usize) -> Option<usize> {
         let mut total = 0;
         for step in &p.line {
             for &m in moves_of_white(&step.before).iter() {
                 if m != step.white {
-                    total += self.judge.holds(&step.before.make::<White>(m), 6_000, 3_000)?;
+                    total += self.judge.holds(&step.before.make::<White>(m), attempts)?;
                 }
             }
         }
         Some(total)
     }
+}
+
+fn kind_of(p: &Puzzle) -> Kind {
+    let ahead = p.board.black.count_ones() as i32 - p.board.white.count_ones() as i32;
+    Kind { moves: p.line.len() as u8, ideas: p.story.ideas, ahead: (ahead.clamp(-1, 5) + 1) as u8 / 2 }
 }
 
 pub fn without(b: &Board, s: u32) -> Board {

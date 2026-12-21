@@ -33,11 +33,25 @@ perhaps in more than one way. "Wins" and "cannot win" are exact; which puzzle is
 cargo build --release
 target/release/puzzles compose --minutes 2 --threads 8 --count 24 --out puzzles.json
 target/release/puzzles compose --ideas "lock,Turkish strike" --shortest 5 --kings no --out locks.json
+target/release/puzzles compose --pieces 16 --shortest 6 --minutes 10 --threads 16 --out hard.json
 target/release/puzzles solve "W:Wb4,g5,f6,h6:Bb2,d2,d4,e5,b6,d6,f8"
 cargo test --release
 ```
 
-Another `--seed` gives other puzzles. The ideas: pull, take away, clearing the way, lock, Turkish strike, new king, king
+`harden` starts from puzzles in files and makes them harder for an engine instead of more beautiful. It counts the
+positions that the engine has to look at before it sees the win, the least of two evaluations. A piece may then stay
+because it makes the puzzle harder.
+
+```
+target/release/puzzles harden puzzles.json --minutes 10 --threads 16 --pieces 16 --network ../shashki/nets/champion.bin --out hardest.txt
+```
+
+That number depends on the engine's settings. Over 20 settings the median was 800,000 positions for puzzle 53, the hardest
+found so far, 270,000 for puzzle 52, and between 300 and 15,000 for the others measured. It says nothing certain about
+people, and nobody can know whether a harder puzzle exists.
+
+Another `--seed` gives other puzzles. `--pieces` asks for crowded boards, which are harder to solve and to compose:
+expect about one a minute. The ideas: pull, take away, clearing the way, lock, Turkish strike, new king, king
 in mid-capture, quiet wait, capture in between, big final strike, big gift.
 
 Endgame tables (see [shashki](../shashki)) are taken from `../shashki/db`. Without them fewer puzzles can be proved.

@@ -14,14 +14,18 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub struct TooHard;
 
-/// A quiet move by White is followed if it leaves Black at most this many replies without a capture.
-const FREE_REPLIES: usize = 2;
-
-#[derive(Default)]
 pub struct Solver {
+    /// A quiet move by White is followed if it leaves Black at most this many replies without a capture.
+    free_replies: usize,
     /// For each board with White to move: no win in this many moves; a win in this many (255: none known).
     known: HashMap<Board, (u8, u8)>,
     left: u64,
+}
+
+impl Default for Solver {
+    fn default() -> Solver {
+        Solver::new(2)
+    }
 }
 
 pub fn moves_of_white(b: &Board) -> MoveList {
@@ -37,6 +41,10 @@ pub fn moves_of_black(b: &Board) -> MoveList {
 }
 
 impl Solver {
+    pub fn new(free_replies: usize) -> Solver {
+        Solver { free_replies, known: HashMap::new(), left: 0 }
+    }
+
     /// Starts a new problem with a budget of white decisions.
     pub fn budget(&mut self, decisions: u64) {
         self.left = decisions;
@@ -79,7 +87,7 @@ impl Solver {
             return Ok(false);
         }
         let mut list = MoveList::new();
-        if !generate::<Black>(b, &mut list) && list.len() > FREE_REPLIES {
+        if !generate::<Black>(b, &mut list) && list.len() > self.free_replies {
             return Ok(false);
         }
         for &r in list.iter() {
@@ -213,7 +221,7 @@ mod tests {
                 assert!(matches!(outcome(Color::White), Outcome::Win(_)), "{b:?}");
                 wins += 1;
             }
-            if holds < 300 && judge.holds(&b, 300, 300).is_some() {
+            if holds < 300 && judge.holds(&b, 4).is_some() {
                 assert!(!matches!(outcome(Color::Black), Outcome::Loss(_)), "{b:?}");
                 holds += 1;
             }

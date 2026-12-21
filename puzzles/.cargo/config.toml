@@ -1,0 +1,5 @@
+# Cargo reads the settings of the folder it runs in, not those of the engine in
+# ../shashki. Without this line the engine does without BMI2 and AVX2 here, and
+# `solve` takes 11% more cycles.
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))']
+rustflags = ["-C", "target-cpu=native"]
