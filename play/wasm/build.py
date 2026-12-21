@@ -54,7 +54,7 @@ def build():
     for asset in ('pen.mjs','letters.json'):
         shutil.copyfile(HERE/asset, OUT/'private'/asset)
     (OUT/'private/draw.mjs').write_text((PLAY/'board.js').read_text() + (PLAY/'gif.js').read_text()
-                                        + '\nexport {film, readCode, writeCode, WIDTH, HEIGHT};\n')
+                                        + '\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
     config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code')])

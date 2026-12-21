@@ -7,9 +7,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONTS = Path('/usr/share/fonts/truetype/noto')
 letters = {}
-for name, file, size in (('10px', 'NotoSans-Regular.ttf', 10), ('bold 18px', 'NotoSans-Bold.ttf', 18)):
+# The sizes are those of gif.js times its ZOOM.
+for name, file, size in (('10px', 'NotoSans-Regular.ttf', 15), ('bold 18px', 'NotoSans-Bold.ttf', 27)):
     font = ImageFont.truetype(FONTS/file, size)
-    for c in 'abcdefgh12345678' if size == 10 else [chr(n) for n in range(32, 127)] + ['·', '…']:
+    for c in 'abcdefgh12345678' if name == '10px' else [chr(n) for n in range(32, 127)] + ['·', '…']:
         left, top, right, bottom = font.getbbox(c, anchor='ls')
         wide, high = max(0, right - left), max(0, bottom - top)
         image = Image.new('L', (max(1, wide), max(1, high)))

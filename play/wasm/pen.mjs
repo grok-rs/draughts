@@ -1,5 +1,5 @@
 // As much of a browser's canvas as `painter` in gif.js uses, for the server: full circles, corners joined by lines, and
-// the letters of letters.json. The edges are smooth: a pixel gets as much color as its middle is inside.
+// the letters of letters.json, which are for one zoom. The edges are smooth: a pixel gets as much color as its middle is inside.
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -8,21 +8,30 @@ const letters = JSON.parse(readFileSync(join(process.cwd(), "private/letters.jso
 
 export class Pen {
   constructor(width, height) {
-    Object.assign(this, {width, height, data: new Uint8ClampedArray(4 * width * height), globalAlpha: 1, lineWidth: 1, points: [], circle: null});
+    Object.assign(this, {width, height, data: new Uint8ClampedArray(4 * width * height), globalAlpha: 1, zoom: 1, points: [], circle: null});
     this.whole = new Uint32Array(this.data.buffer);
+    this.restore();
   }
+  scale(zoom) { this.zoom = zoom; }
+  // The only thing that is saved and restored is where may be drawn.
+  save() {}
+  rect(...box) { this.box = box.map(n => Math.round(n * this.zoom)); }
+  clip() { const [x, y, wide, high] = this.box; this.edges = [x, y, x + wide - 1, y + high - 1]; }
+  restore() { this.edges = [0, 0, this.width - 1, this.height - 1]; }
   dot(x, y, [r, g, b], share) {
-    if (share <= 0 || x < 0 || y < 0 || x >= this.width || y >= this.height) return;
+    if (share <= 0) return;
     const {data} = this, i = 4 * (y * this.width + x), a = Math.min(1, share) * this.globalAlpha;
     data[i] += (r - data[i]) * a; data[i + 1] += (g - data[i + 1]) * a; data[i + 2] += (b - data[i + 2]) * a;
   }
   // Paints what is less than half a pixel outside, where `far` tells the distance to the edge and is negative inside.
   shape(left, top, right, bottom, color, far) {
-    for (let y = Math.floor(top); y <= bottom; y++) for (let x = Math.floor(left); x <= right; x++) this.dot(x, y, color, .5 - far(x + .5, y + .5));
+    const [x0, y0, x1, y1] = this.edges, first = Math.max(x0, Math.floor(left)), last = Math.min(x1, right);
+    for (let y = Math.max(y0, Math.floor(top)); y <= Math.min(y1, bottom); y++)
+      for (let x = first; x <= last; x++) this.dot(x, y, color, .5 - far(x + .5, y + .5));
   }
   beginPath() { this.points = []; this.circle = null; }
-  arc(x, y, radius) { this.circle = {x, y, radius}; }
-  lineTo(x, y) { this.points.push([x, y]); }
+  arc(x, y, radius) { this.circle = {x: x * this.zoom, y: y * this.zoom, radius: radius * this.zoom}; }
+  lineTo(x, y) { this.points.push([x * this.zoom, y * this.zoom]); }
 
   fill() {
     const color = rgb(this.fillStyle), {circle, points} = this;
@@ -39,7 +48,7 @@ export class Pen {
     });
   }
   stroke() {
-    const color = rgb(this.strokeStyle), {circle, points} = this, half = this.lineWidth / 2;
+    const color = rgb(this.strokeStyle), {circle, points} = this, half = this.lineWidth * this.zoom / 2;
     if (circle) return this.round(circle.x, circle.y, circle.radius + half + 1, color, d => Math.abs(d - circle.radius) - half);
     for (let i = 1; i < points.length; i++) {
       // The lines are diagonals: in every row only the pixels near the line are looked at.
@@ -50,22 +59,31 @@ export class Pen {
       }
     }
   }
-  round(x, y, reach, color, far) { this.shape(x - reach, y - reach, x + reach, y + reach, color, (u, v) => far(Math.hypot(u - x, v - y))); }
+  round(x, y, reach, color, far) { this.shape(x - reach, y - reach, x + reach, y + reach, color, (u, v) => far(Math.sqrt((u - x) ** 2 + (v - y) ** 2))); }
 
   fillRect(left, top, wide, high) {
     const [r, g, b] = rgb(this.fillStyle), color = (0xff000000 | b << 16 | g << 8 | r) >>> 0;
-    for (let y = top; y < top + high; y++) this.whole.fill(color, y * this.width + left, y * this.width + left + wide);
+    const [x0, y0, x1, y1] = this.edges, [x, y, right, bottom] = [left, top, left + wide, top + high].map(n => Math.round(n * this.zoom));
+    const from = Math.max(x, x0), to = Math.min(right, x1 + 1);
+    for (let row = Math.max(y, y0); from < to && row < Math.min(bottom, y1 + 1); row++) this.whole.fill(color, row * this.width + from, row * this.width + to);
   }
   fillText(text, x, y, most = Infinity) {
     const font = letters[this.font.replace(/ system-ui.*/, "")], color = rgb(this.fillStyle), all = [...text].map(c => font[c] || font["?"]);
-    const squeeze = Math.min(1, most / all.reduce((sum, c) => sum + c.advance, 0));
+    const [x0, y0, x1, y1] = this.edges, squeeze = Math.min(1, most * this.zoom / all.reduce((sum, c) => sum + c.advance, 0));
+    x *= this.zoom; y = Math.round(y * this.zoom);
     for (const {advance, left, top, wide, mask} of all) {
-      mask.forEach((share, i) => this.dot(Math.round(x) + left + i % wide, y + top + Math.floor(i / wide), color, share / 255));
+      mask.forEach((share, i) => {
+        const u = Math.round(x) + left + i % wide, v = y + top + Math.floor(i / wide);
+        if (u >= x0 && u <= x1 && v >= y0 && v <= y1) this.dot(u, v, color, share / 255);
+      });
       x += advance * squeeze;
     }
   }
-  scale() {}
-  getImageData() { return this; }
+  getImageData(left, top, wide, high) {
+    const part = new Uint32Array(wide * high);
+    for (let y = 0; y < high; y++) part.set(this.whole.subarray((top + y) * this.width + left, (top + y) * this.width + left + wide), y * wide);
+    return {data: part};
+  }
 }
 const colors = new Map();
 function rgb(text) {
@@ -74,5 +92,5 @@ function rgb(text) {
 }
 function distance(x, y, [ax, ay], [bx, by]) {
   const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+  return Math.sqrt((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2);
 }

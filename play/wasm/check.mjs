@@ -77,10 +77,25 @@ for (const [below,fen,moves] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8',
   assert.deepEqual([read.below,sort(read.fen),read.moves],[below,sort(fen),list.map(m => m.replace(/[-:]/g,''))]);
   const gif = Buffer.from(await make(code));
   assert.equal(gif.toString('latin1',0,6),'GIF89a'); assert.equal(gif.at(-1),0x3b);
-  assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[480,524]);
+  assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[720,786]);
   await assert.rejects(make(code.replace(/-.*/,'-aa')));
+  assert.ok(gif.equals(Buffer.from(await make(code.slice(1)))));  // a link from before the number
 }
 for (const bad of ['','ww1','ww1-ab','ww'+'z'.repeat(15)+'-ab','../x','ww1'+'-ab'.repeat(61)]) await assert.rejects(make(bad),undefined,bad);
+// Only the part that changes is drawn, and that leaves the same picture as drawing everything.
+const {scenes,painter,WIDTH,HEIGHT,ZOOM} = await import('./target/site/private/draw.mjs'), {Pen} = await import('./target/site/private/pen.mjs');
+for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:WKa1,h2,c3,d6:BKh8,b6,Kd8,f4']]) {
+  const states = [{fen}], moves = [];
+  for (let now; moves.length<8 && (now = game('state',{fen,moves})).result==='*';) {
+    moves.push(now.moves[7*moves.length%now.moves.length]); states.push({move:moves.at(-1),...game('state',{fen,moves})});
+  }
+  const [part,full] = [1,2].map(() => { const pen = new Pen(WIDTH*ZOOM,HEIGHT*ZOOM); return {pen,...painter(below,ZOOM,pen)}; });
+  let last = null;
+  for (const scene of scenes(states)) {
+    part.draw(scene,last ? part.differ(last,scene) : part.whole); full.draw(scene); last = scene;
+    assert.ok(Buffer.from(part.pen.data.buffer).equals(Buffer.from(full.pen.data.buffer)));
+  }
+}
 console.log('Passed GIFs from links.');
 
 // Every puzzle of the collection, and one composed here, is won by its solution. Nothing in the public files names a
