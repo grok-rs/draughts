@@ -137,7 +137,10 @@ The [public game](https://shashki-champion-4.vercel.app) uses the [website champ
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. The local proof
 checker is excluded. Late-game moves can differ from the
-table-assisted engine. The book and numbered opening library are included.
+table-assisted engine. Three or more kings against a lone king are played by
+principle instead (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
+triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
+roads a3-f8 and c1-h6 in turn. Such scores show as "Wins by method". The book and numbered opening library are included.
 
 Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. Champion 5 is
 [champion5.bin](https://huggingface.co/dromix/shashki/blob/main/champion5.bin) on Hugging Face.

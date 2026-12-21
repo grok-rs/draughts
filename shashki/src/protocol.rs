@@ -134,6 +134,7 @@ impl Session {
                 say("option name Threads type spin default 1 min 1 max 256");
                 say("option name Tables type string default <empty>");
                 say("option name EvalFile type string default <empty>");
+                say("option name Endgame type check default false");
                 say("uciok");
             }
             "isready" => {
@@ -208,6 +209,13 @@ impl Session {
             "threads" => self.options.threads = number()?.clamp(1, 256),
             "tables" => self.options.tables = path().map(Tables::open).transpose()?.map(Arc::new),
             "evalfile" => self.options.network = path().map(Network::load).transpose()?.map(Arc::new),
+            "endgame" => {
+                self.options.endgame = match value.to_ascii_lowercase().as_str() {
+                    "true" | "1" | "on" => true,
+                    "false" | "0" | "off" => false,
+                    _ => return Err(format!("bad value for {name}: {value}").into()),
+                }
+            }
             other => {
                 // Not listed by `uci`, see `shashki::params`.
                 if !value.parse().is_ok_and(|number| self.options.params.set(other, number)) {

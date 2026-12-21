@@ -62,6 +62,8 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
         threads: 1,
         hash_kb: 4096,
         tables: None,
+        // Endgames by principle, such as Petrov's triangle, instead of tables.
+        endgame: true,
         ..Options::default()
     })
     .ok()?;
@@ -69,6 +71,8 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     let info = engine.go(&Limits::nodes(nodes as u64), |_| {});
     let kind = if score::is_decisive(info.score) {
         "win"
+    } else if info.score.abs() >= shashki::eval::endgame::WON {
+        "method"
     } else {
         "cp"
     };

@@ -205,7 +205,7 @@ async function show(n){
       const next=child(node,a.move), least=players()==="cc"?700:single?450:0;
       await Promise.all([load(next),wait(least-(performance.now()-began))]);
       if(id!==run)return;
-      next.note=a.source||"Depth "+a.depth+" · "+(a.kind==="win"?"Decisive search estimate":(a.score/100).toFixed(2)+" men");
+      next.note=a.source||"Depth "+a.depth+" · "+(a.kind==="win"?"Decisive search estimate":a.kind==="method"?(a.score>0?"Won":"Lost")+" by endgame principle":(a.score/100).toFixed(2)+" men");
       await enter(next,id);
     }
     if(id===run&&exploring&&!over())await evaluate(id);
@@ -238,7 +238,7 @@ async function evaluate(id){
           r.value=won?1e5:0; r.text=won?"Wins":"Draw";
         }else{
           const a=await ask("/go",{...about,ms:150,nodes:25000});
-          r.value=-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
+          r.value=-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
         }
       }catch{r.value=-1e6;r.text="No answer";}
       if(id===run)replies();

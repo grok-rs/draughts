@@ -43,7 +43,7 @@ def build():
     (OUT/'public/puzzles.html').write_text(page)
     for asset in ('style.css','board.js','rvb.js','gif.js','composer.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
-    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · No endgame tables')
+    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
     a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
     page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>

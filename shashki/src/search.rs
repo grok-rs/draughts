@@ -448,7 +448,9 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         // them do without.
         let shallow = depth <= SHALLOW;
         let mut estimate = 0;
-        if !capturing && !PV && (shallow || depth >= self.memory.params.probcut_depth) {
+        // The stages of an endgame principle are cliffs to the estimate: no pruning by it.
+        let careful = self.memory.eval.careful::<S>(b);
+        if !careful && !capturing && !PV && (shallow || depth >= self.memory.params.probcut_depth) {
             estimate = self.evaluate::<S>(b, ply, early);
             if let Some(e) = found {
                 let tighter = match e.bound {
@@ -544,7 +546,7 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             if searched > 0 {
                 if !capturing && depth <= 24 && best > -EVAL_LIMIT {
                     let params = &self.memory.params;
-                    if !PV && shallow && estimate + params.futility_base + params.futility_slope * depth <= alpha {
+                    if !careful && !PV && shallow && estimate + params.futility_base + params.futility_slope * depth <= alpha {
                         // True for all the other moves as well.
                         break;
                     }

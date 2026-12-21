@@ -48,4 +48,9 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     fn prepare<S: Side>(&self, b: &Board) {
         self.eval.prepare::<S>(b);
     }
+
+    #[inline(always)]
+    fn careful<S: Side>(&self, b: &Board) -> bool {
+        self.eval.careful::<S>(b)
+    }
 }

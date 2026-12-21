@@ -4,6 +4,7 @@ use crate::board::{Board, Position};
 use crate::egdb::Tables;
 use crate::eval::Evaluator;
 use crate::eval::cached::Cached;
+use crate::eval::endgame::Endgame;
 use crate::eval::hce::Handcrafted;
 use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
@@ -85,11 +86,15 @@ pub struct Options {
     pub network: Option<Arc<Network>>,
     /// Numbers of the search.
     pub params: Params,
+    /// Endgame principles (`eval::endgame`) before the evaluation, such as
+    /// Petrov's triangle. Off by default, so that training data and matches
+    /// stay as they were.
+    pub endgame: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { threads: 1, hash_kb: 64 << 10, tables: None, network: None, params: Params::default() }
+        Options { threads: 1, hash_kb: 64 << 10, tables: None, network: None, params: Params::default(), endgame: false }
     }
 }
 
@@ -131,9 +136,9 @@ fn evaluator<E>(eval: E) -> E {
 
 /// Per-thread state, for every kind of evaluation.
 enum Threads {
-    Network(Vec<Memory<Visited<Nnue>>>),
-    Deep(Vec<Memory<Visited<Cached<Nnue>>>>),
-    Handcrafted(Vec<Memory<Visited<Handcrafted>>>),
+    Network(Vec<Memory<Visited<Endgame<Nnue>>>>),
+    Deep(Vec<Memory<Visited<Endgame<Cached<Nnue>>>>>),
+    Handcrafted(Vec<Memory<Visited<Endgame<Handcrafted>>>>),
 }
 
 /// A search with its memory: the transposition table and what its threads have
@@ -162,8 +167,8 @@ impl Engine {
     /// `new`, where `cache` says whether a deep network has `Cached` before
     /// it. Without, for tests, the engine must search the same.
     fn with_cache(options: &Options, cache: bool) -> Result<Engine, TryReserveError> {
-        fn memories<E>(options: &Options, eval: impl Fn() -> E) -> Vec<Memory<Visited<E>>> {
-            let memory = |_| Memory::new(evaluator(eval()), options.params.clone());
+        fn memories<E>(options: &Options, eval: impl Fn() -> E) -> Vec<Memory<Visited<Endgame<E>>>> {
+            let memory = |_| Memory::new(evaluator(Endgame::new(eval(), options.endgame)), options.params.clone());
             (0..options.threads.max(1)).map(memory).collect()
         }
         let threads = match &options.network {
@@ -349,6 +354,33 @@ mod tests {
             let options = Options { network: Some(network), hash_kb: 16 << 10, ..Default::default() };
             let run = |cache| games(&mut Engine::with_cache(&options, cache).unwrap(), &Limits::nodes(20_000));
             assert_eq!(run(true), run(false), "{cases} cases");
+        }
+    }
+
+    /// Endgame principles change nothing where they do not apply.
+    #[test]
+    fn endgame_principles_leave_other_positions_alone() {
+        let run = |endgame| games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000));
+        assert!(run(true) == run(false));
+    }
+
+    /// Three kings catch a lone king within the fifteen-move rule by Petrov's
+    /// method, also when the lone king defends with the same principles. The
+    /// positions are hard ones: 10 to 13 moves with best play.
+    #[test]
+    fn three_kings_catch_a_lone_king_by_principle() {
+        for fen in ["W:WKh8,Ka1,Kd2:BKd8", "W:WKh2,Kf4,Kc7:BKa3", "W:WKa1,Kd2,Kh8:BKd8", "W:WKb4,Kh4,Ke7:BKa7"] {
+            let mut engine = Engine::new(&Options { endgame: true, hash_kb: 4 << 10, ..Default::default() }).unwrap();
+            let mut history: Vec<Position> = vec![fen.parse().unwrap()];
+            let mut moves = vec![];
+            while crate::game::result(&history).is_none() && moves.len() < 40 {
+                engine.set_position(history[0], &moves);
+                let best = engine.go(&Limits::nodes(25_000), |_| {}).best().unwrap();
+                history.push(history.last().unwrap().make(best));
+                moves.push(best);
+            }
+            // The rules count again after a sacrifice of the catch.
+            assert_eq!(crate::game::result(&history), Some("White wins"), "{fen}");
         }
     }
 

@@ -8,6 +8,7 @@
 
 pub(crate) mod cached;
 mod deep;
+pub mod endgame;
 pub mod hce;
 pub mod nnue;
 #[cfg(feature = "visited")]
@@ -27,6 +28,13 @@ pub trait Evaluator {
     /// made.
     #[inline(always)]
     fn note<S: Side>(&mut self, _b: &Board) {}
+
+    /// Says that the evaluation of `b` follows a plan with steps that forward
+    /// pruning cannot judge, so the search should look at every move.
+    #[inline(always)]
+    fn careful<S: Side>(&self, _b: &Board) -> bool {
+        false
+    }
 
     /// Says that `evaluate` may soon be asked about `b`. Only a hint.
     #[inline(always)]
