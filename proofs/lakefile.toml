@@ -7,3 +7,7 @@ name = "Shashki"
 [[lean_exe]]
 name = "compare"
 root = "Compare"
+
+[[lean_exe]]
+name = "cert"
+root = "Cert"

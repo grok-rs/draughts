@@ -1,3 +1,4 @@
+mod game;
 mod rules;
 mod lemmas;
 mod bitboard;

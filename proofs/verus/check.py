@@ -33,7 +33,7 @@ import to_lean
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent.parent / "shashki" / "src"
 VERSION = "0.2026.12.13.c2ee748"
-SHARED = ["bitboard.rs", "tables.rs", "moves.rs", "board.rs", "movegen.rs"]
+SHARED = ["game.rs", "bitboard.rs", "tables.rs", "moves.rs", "board.rs", "movegen.rs"]
 
 # What is taken on trust, as the number of times each word may occur. Anything new has to be added here by hand.
 TRUSTED = {

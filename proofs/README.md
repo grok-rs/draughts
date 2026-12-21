@@ -1,5 +1,7 @@
 # Proofs
 
+See [IDF coverage and limitations](IDF.md) for the article-by-article audit.
+
 The rules of Russian draughts, and proofs that the [shashki](../shashki) engine follows them:
 
 - in [Lean 4](https://lean-lang.org), that the rules say what they should and that the mathematics behind the engine's
@@ -64,8 +66,8 @@ accepts none of the results.
 - That no move is listed twice, and `count_moves`, which relies on it. Tests compare both with a simple generator.
 - That 256 places are enough for all captures. Rust checks the index, so a longer list would stop the program, not
   corrupt it. The most a search for such positions found is 68. For quiet moves the bound is proved in Lean.
-- Draws are not formalised. The article lists seven ways to draw; the engine uses one simpler rule, a draw after 30
-  plies of king moves, as `damka` does, and counts repetitions inside the search.
+- Full draw adjudication. Lean Results proves selected counter and terminal properties. Verus checks the
+  Rust material thresholds. Reconstructing all counters from the game history remains outside these proofs.
 - Search, evaluation and endgame tables, with the `unsafe` code they contain. Proofs cannot say how strong a program is.
 
 ## Run
