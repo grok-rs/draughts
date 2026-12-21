@@ -12,7 +12,7 @@ python3 play/play.py
 The board supports classical play, removing any one engine man, relocating men before play,
 the [IDF 780-entry table](https://idf64.org/tables-of-draw/) and a full editor. White starts
 in classical and handicap games. In flying men select a piece and then an empty destination.
-In the editor choose the piece type first. For example, load `W:Wa1:Bc3` and choose to play White.
+In the editor choose a piece, then click squares; another click with the same piece removes it. For example, load `W:Wa1:Bc3` and choose to play White.
 Check survival for the engine. Black can force a win in one reply. For a defensive certificate
 try `W:WKa1:BKh6`. Press Play to follow a checked strategy. The browser check starts from scratch
 and expands up to 40,000 states. A bound reached without success gives **Unresolved**.

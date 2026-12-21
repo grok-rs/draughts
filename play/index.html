@@ -35,9 +35,14 @@
       <button id="shuffle" hidden>Random flying men</button>
       <div id="library" hidden><label>IDF opening<select id="opening"></select></label><button id="random">Random opening</button></div>
       <div id="editor" hidden>
-        <label>Place<select id="tool"><option value="W">White man</option><option value="B">Black man</option>
-          <option value="WK">White king</option><option value="BK">Black king</option><option value="">Remove piece</option></select></label>
-        <button id="clear">Clear board</button>
+        <div id="tools" role="group" aria-label="Piece to place">
+          <button data-tool="W" aria-label="White man" title="White man"><span class="p w"></span></button>
+          <button data-tool="WK" aria-label="White king" title="White king"><span class="p w">♛</span></button>
+          <button data-tool="B" aria-label="Black man" title="Black man"><span class="p b"></span></button>
+          <button data-tool="BK" aria-label="Black king" title="Black king"><span class="p b">♛</span></button>
+          <button data-tool="" aria-label="Remove pieces" title="Remove pieces">✕</button>
+        </div>
+        <div class="row"><button id="clear">Clear board</button><button id="fill">Starting pieces</button></div>
         <label>Position<input id="input" placeholder="W:Wa1:Bc3"></label><button id="load">Load position</button>
       </div>
       <label>First move<select id="first"><option value="W">White</option><option value="B">Black</option></select></label>
@@ -75,6 +80,7 @@ let checked=null;     // the side whose strategy was checked from the starting p
 // The game is a tree of {move, parent, children, state, note, comment, next}. `node` is the position on the board, `next`
 // the child visited last, `note` what the engine said and `comment` what the player wrote. Nothing is lost by going back and playing something else: that begins a variation.
 let node=null;
+let tool="W";         // what a click puts on the board in the position editor: a color, and K for a king; or nothing
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
 let run=0;            // goes up with everything the player does, and what was begun before is then dropped
@@ -94,7 +100,13 @@ function preview(){
   const one=players()==="pc"?"engine man":"man";
   say(["Standard starting position.",removed?"Playing without "+removed+".":"Choose one "+one+" to remove.",
     selected?"Choose an empty dark square.":"Select a man, then its new square.",
-    "Choose an IDF starting position.","Place pieces on dark squares."][mode()]);
+    "Choose an IDF starting position.",
+    !sides()?"Both sides need at least one piece.":tool?"Click squares to place it. Click again to remove it.":"Click pieces to remove them."][mode()]);
+}
+const sides=()=>["W","B"].every(c=>Object.values(layout).some(p=>p.color===c));
+function choose(what){
+  tool=what;
+  for(const b of $("tools").children)b.setAttribute("aria-pressed",b.dataset.tool===tool);
 }
 function edit(s){
   if(busy)return;
@@ -109,8 +121,8 @@ function edit(s){
       layout[s]=layout[selected];delete layout[selected];selected=null;
     }
   }else if(mode()===4){
-    const tool=$("tool").value;
-    if(tool){
+    const here=layout[s];
+    if(tool&&!(here&&here.color===tool[0]&&here.king===(tool.length===2))){
       if(tool.length===1&&s[1]===(tool==="W"?"8":"1"))return say("Use a king on the promotion rank.");
       if(layout[s]?.color!==tool[0]&&Object.values(layout).filter(p=>p.color===tool[0]).length>=12)
         return say("Remove a piece first. Each side can have up to 12.");
@@ -132,7 +144,7 @@ function buttons(){
   document.querySelectorAll("#setup button,#setup select,#new,#players,#side").forEach(el=>el.disabled=busy);
   $("copy").disabled=busy||editing; $("bring").disabled=busy;
   $("yours").hidden=players()!=="pc";
-  $("start").disabled=busy||(mode()===1&&!removed);
+  $("start").disabled=busy||(mode()===1&&!removed)||(mode()===4&&!sides());
   $("prove").disabled=$("start").disabled||players()!=="pc";
   $("first").disabled=busy||![2,4].includes(mode());
 }
@@ -450,10 +462,13 @@ $("shuffle").onclick=()=>{
 };
 $("random").onclick=()=>{$("opening").selectedIndex=Math.floor(Math.random()*$("opening").length);reset();};
 $("clear").onclick=()=>{layout={};preview();};
+$("fill").onclick=()=>{layout=pieces(initial);preview();};
+$("tools").onclick=e=>{const b=e.target.closest("button");if(b){choose(b.dataset.tool);preview();}};
 $("load").onclick=()=>task(async()=>{
   const s=await ask("/state",{fen:$("input").value.trim(),moves:[]});
   layout=pieces(s.fen);$("first").value=s.fen[0];preview();
 });
+choose(tool);
 reset();
 fetch("/openings.json").then(r=>r.json()).then(rows=>{
   $("opening").replaceChildren(...rows.map(([id,line,fen])=>new Option(id+" · "+line,fen)));

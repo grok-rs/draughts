@@ -113,3 +113,8 @@ html {scrollbar-gutter:stable}
 .match #keep button {padding:9px 4px;font-size:15px}
 .match #engine > *,.match #keep > * {min-width:0}
 .match #list,.match #replies {scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.match #tools {display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.match #tools button {position:relative;aspect-ratio:1;padding:0;border:0;border-radius:12px;background:var(--dark);font-size:26px;line-height:1}
+.match #tools button:last-child {background:var(--light);color:#7a3b22}
+.match #tools .p {font-size:26px}
+.match #tools button[aria-pressed=true] {box-shadow:0 0 0 3px var(--page),0 0 0 6px #364426}
