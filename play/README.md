@@ -21,7 +21,7 @@ Who plays can change at any time: player against computer, player against player
 board* turns the board around. The game is kept as a tree, so going back and playing another move begins a variation and
 loses nothing; click a move to see its position, or use the arrow keys, Home and End. Looking at a position stops the
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
-move. *Delete from here* removes a move and all that follows it.
+move, the best one marked. *Delete from here* removes a move and all that follows it.
 
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a

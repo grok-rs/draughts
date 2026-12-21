@@ -17,9 +17,26 @@ class Board {
 
   // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
+    const before = this.now?.fen;
     this.now = {fen, legal, last, below, hint};
     this.picks = null;
     this.draw();
+    if (last && before && before !== fen) this.slide(before, last);
+  }
+
+  // Lets the piece of a move that was just made travel there. Not for steps back, or to somewhere else in a game.
+  slide(before, move) {
+    const path = squares(move), at = pieces(this.now.fen), place = name => this.element.querySelector(`[data-sq=${name}]`);
+    const end = path.at(-1), piece = place(end)?.querySelector(".p");
+    if (!piece || pieces(before)[path[0]]?.color !== at[end].color || (path[0] !== end && at[path[0]])) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = place(end).getBoundingClientRect();
+    piece.style.zIndex = 3;
+    piece.animate(path.map(name => {
+      const from = place(name).getBoundingClientRect();
+      return {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`};
+    }), {duration: Math.min(180 * (path.length - 1), 540), easing: path.length > 2 ? "linear" : "ease-out"})
+      .onfinish = () => { piece.style.zIndex = ""; };
   }
 
   draw() {

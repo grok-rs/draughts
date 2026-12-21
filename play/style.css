@@ -53,9 +53,9 @@ aside #stars button.on { color:var(--mark); }
 .match aside button,.match select,.match #input {border:1px solid var(--line); border-radius:16px; padding:10px; font:inherit; width:100%; background:var(--page);color:var(--ink)}
 .match #start {background:#364426;color:var(--page);border-color:#364426;font-weight:700}
 .match aside button:hover:enabled {box-shadow:inset 0 0 0 2px #606c38}
-.match #status {min-height:28px;font: bold 18px/1.35 Georgia,serif}
+.match #status {font: bold 18px/1.35 Georgia,serif;min-height:2.7em}
 .match #proof {font-weight:bold}
-.match #list:empty,.match p:empty {display:none}
+.match p:empty {display:none}
 .match #list {height:140px}
 .match .p {box-shadow: inset 0 3px 3px #ffffff32,inset 0 -4px 4px #0003,0 3px 4px #21190455}
 .match .p::after {content:"";position:absolute;inset:11%;border:2px solid #af986c80;border-radius:50%}
@@ -65,9 +65,11 @@ aside #stars button.on { color:var(--mark); }
 .match #setup .row > * {min-width:0}
 @media(max-width:760px){.match main{padding-top:12px;gap:18px}.match aside{width:92vw}.match h1{font-size:25px}}
 @media(min-width:761px) {
-  .match main{flex-wrap:nowrap;align-items:center;min-height:96vh}
-  .match #board{flex:none;width:min(680px,calc(100vw - 420px),calc(100vh - 80px));position:sticky;top:24px}
-  .match aside{flex:none}
+  /* Both columns get their place from the window alone, never from what is in them. */
+  .match{--size:min(680px,calc(100vw - 420px),calc(100vh - 80px))}
+  .match main{flex-wrap:nowrap;align-items:flex-start;min-height:100vh;padding-top:24px}
+  .match #board{flex:none;width:var(--size);position:sticky;top:max(24px,calc((100vh - var(--size))/2))}
+  .match aside{flex:none;margin-top:max(0px,calc((100vh - 1110px)/2))}
 }
 .match #setup,.match #library,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
 .match #setup label {min-width:0}
@@ -82,11 +84,13 @@ aside #stars button.on { color:var(--mark); }
 .match .row > label {min-width:0} .match #yours {flex:.6}
 .match #steps button {font-size:20px;line-height:1;padding:8px 0 11px}
 .match #explore[aria-pressed=true] {background:#364426;color:var(--page);border-color:#364426}
-.match #replies:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;max-height:190px;overflow:auto}
+.match #replies:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;height:164px;flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
 .match #replies p {grid-column:1/-1}
-.match #replies button {display:flex;justify-content:space-between;gap:6px;padding:6px 11px;font-size:14px;font-variant-numeric:tabular-nums}
+.match #replies button {display:flex;justify-content:space-between;gap:6px;padding:4px 11px;font-size:14px;font-variant-numeric:tabular-nums}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
-.match #list {height:auto;max-height:210px;gap:1px 6px}
+/* The list gives room to the possible moves, so that nothing below moves when they appear. */
+.match #moves {height:clamp(270px,calc(100vh - 640px),340px);display:flex;flex-direction:column;gap:8px}
+.match #list {flex:1;height:auto;min-height:0;gap:1px 6px;scrollbar-gutter:stable}
 .match #list button {width:auto;justify-self:start;border:0;background:none;padding:2px 6px;border-radius:6px}
 .match #list button[aria-current] {background:#364426;color:var(--page)}
 .match #list > span {padding:2px 0}
@@ -98,3 +102,14 @@ aside #stars button.on { color:var(--mark); }
 .match #import[open] {display:grid;gap:8px} .match #import p {margin:6px 0}
 .match #list .noted::after {content:" ✎";font-size:.8em}
 .match textarea:focus-visible,.match summary:focus-visible {outline:3px solid #364426;outline-offset:2px}
+/* Room that is always there for what comes and goes with every move. */
+html {scrollbar-gutter:stable}
+.match #score,.match #score:empty {display:block;min-height:1.45em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match #replies p {min-height:1.45em}
+.match #replies .best {background:#364426;color:var(--page);border-color:#364426}
+.match aside button,.match .sq {transition:opacity .2s,background-color .2s}
+@media(prefers-reduced-motion:reduce){.match aside button,.match .sq{transition:none}}
+.match #engine > button {align-self:flex-end}
+.match #keep button {padding:9px 4px;font-size:15px}
+.match #engine > *,.match #keep > * {min-width:0}
+.match #list,.match #replies {scrollbar-width:thin;scrollbar-color:var(--line) transparent}

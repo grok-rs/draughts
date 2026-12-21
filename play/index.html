@@ -10,7 +10,18 @@
   <aside>
     <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
     <div><h1>Russian draughts</h1><p>Against {{OPPONENT}}</p></div>
-    <p id="status" role="status"></p>
+    <div><p id="status" role="status"></p><p id="score"></p></div>
+    <div id="game" hidden>
+      <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
+        <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
+      <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
+      <div id="moves">
+        <div id="replies" aria-label="Possible moves" hidden></div>
+        <div id="list" aria-label="Moves and variations"></div>
+      </div>
+      <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
+      <label>Note for this position<textarea id="note" rows="1"></textarea></label>
+    </div>
     <div class="row">
       <label>Players<select id="players"><option value="pc">Player vs computer</option>
         <option value="pp">Player vs player</option><option value="cc">Computer vs computer</option></select></label>
@@ -34,21 +45,13 @@
       <div class="row"><button id="prove">Check survival</button><button id="start">Play</button></div>
     </div>
     <p id="proof" aria-live="polite"></p>
-    <p id="score"></p>
-    <label>Engine thinks<select id="ms"><option value="100">0.1 s</option><option value="1000" selected>1 s</option>
-      <option value="3000">3 s</option><option value="10000">10 s</option></select></label>
-    <label><input id="capture" type="checkbox" checked> Capture automatically when it is the only move</label>
-    <button id="rotate">Rotate board</button>
-    <div id="game" hidden>
-      <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
-        <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
-      <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="replies" aria-label="Possible moves" hidden></div>
-      <div id="list" aria-label="Moves and variations"></div>
-      <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
-      <label>Note for this position<textarea id="note" rows="2"></textarea></label>
+    <div class="row" id="engine">
+      <label>Engine thinks<select id="ms"><option value="100">0.1 s</option><option value="1000" selected>1 s</option>
+        <option value="3000">3 s</option><option value="10000">10 s</option></select></label>
+      <button id="rotate">Rotate board</button>
     </div>
-    <div class="row"><button id="copy">Copy game</button><button id="copyboard">Copy board</button></div>
+    <label><input id="capture" type="checkbox" checked> Capture automatically when it is the only move</label>
+    <div class="row" id="keep"><button id="copy">Copy game</button><button id="copyboard">Copy board</button><button id="new">Reset setup</button></div>
     <details id="import"><summary>Import game or board</summary>
       <label>Paste a copied game, moves or a position<textarea id="paste" rows="5" spellcheck="false"
         placeholder="1. c3-b4 f6-g5 {a note} (1... b6-a5)"></textarea></label>
@@ -56,7 +59,6 @@
       <button id="bring">Import</button>
     </details>
     <p id="told" role="status"></p>
-    <button id="new">Reset setup</button>
   </aside>
 </main>
 <script src="/board.js"></script>
@@ -212,9 +214,6 @@ async function evaluate(id){
     }
   };
   await Promise.all(Array.from({length:4},work));
-  if(id!==run)return;
-  at.replies.sort((a,b)=>b.value-a.value);
-  replies();
 }
 
 function render(){
@@ -239,14 +238,17 @@ function render(){
 }
 function replies(){
   const box=$("replies");
-  box.hidden=!exploring||over()||!node.replies;
+  box.hidden=!exploring;
   if(box.hidden)return;
-  const title=document.createElement("p");
-  title.textContent="Moves for "+name(side())+", in men"+(node.replies.some(r=>r.value===undefined)?" · evaluating…":", best first");
-  box.replaceChildren(title,...node.replies.map(r=>{
+  // The moves keep their places: somebody may be about to click one.
+  const title=document.createElement("p"), all=over()?[]:node.replies||[], ready=all.every(r=>r.value!==undefined);
+  const best=ready?Math.max(...all.map(r=>r.value)):NaN;
+  title.textContent=over()?"The game is over.":"Moves for "+name(side())+", in men"+(ready&&all.length?", best marked":" · evaluating…");
+  box.replaceChildren(title,...all.map(r=>{
     const b=document.createElement("button"), worth=document.createElement("span");
     b.textContent=r.move; worth.textContent=r.text; b.append(worth);
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
+    if(r.value===best)b.classList.add("best");
     b.onclick=()=>show(child(node,r.move,r.state));
     return b;
   }));
@@ -283,10 +285,15 @@ function tree(){
       cells.push(...others.map(o=>text(o,i)));
     }
   }
-  $("list").replaceChildren(...cells);
-  const here=$("list").querySelector("[aria-current]");
-  if(here)$("list").scrollTop+=here.getBoundingClientRect().top-$("list").getBoundingClientRect().top-$("list").clientHeight/2;
-  else $("list").scrollTop=0;
+  // Scrolls no further than it takes to see the move.
+  const list=$("list"), top=list.scrollTop;
+  list.replaceChildren(...cells);
+  list.scrollTop=top;
+  const here=list.querySelector("[aria-current]");
+  if(!here){list.scrollTop=0;return;}
+  const box=list.getBoundingClientRect(), row=here.getBoundingClientRect();
+  if(row.bottom>box.bottom-8)list.scrollTop+=row.bottom-box.bottom+8;
+  else if(row.top<box.top+8)list.scrollTop+=row.top-box.top-8;
 }
 
 function play(move){
