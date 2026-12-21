@@ -198,6 +198,98 @@ pub proof fn act_is_one(m: Move, n: Move, irreversible: bool)
     ;
 }
 
+/// The move that says this, as `Move::new` writes it.
+pub open spec fn written(from: int, to: int, taken: u32, king: bool, irreversible: bool) -> Move {
+    Move(taken as u64 | (from as u64) << 32 | ((to as u64)) << 37 | (king as u64) << 42 | (irreversible as u64) << 43)
+}
+
+pub proof fn written_is(from: int, to: int, taken: u32, king: bool, irreversible: bool)
+    requires
+        0 <= from < 32,
+        0 <= to < 32,
+    ensures
+        well_formed(written(from, to, taken, king, irreversible), irreversible),
+        act(written(from, to, taken, king, irreversible)) == (Act { from, end: End { to, taken, king } }),
+{
+    let (k, i) = (king as u64, irreversible as u64);
+    let (f, t, c) = (from as u64, to as u64, taken as u64);
+    let n = c | f << 32 | t << 37 | k << 42 | i << 43;
+    assert(n >> 43 == i && (n >> 32) & 31 == f && (n >> 37) & 31 == t && n as u32 == taken && (n >> 42) & 1 == k) by (bit_vector)
+        requires
+            n == c | f << 32 | t << 37 | k << 42 | i << 43,
+            c == taken as u64,
+            f < 32,
+            t < 32,
+            k < 2,
+            i < 2,
+    ;
+}
+
+/// Two lists without doubles that hold the same moves are equally long.
+pub proof fn same_length(a: Seq<Move>, b: Seq<Move>)
+    requires
+        a.no_duplicates(),
+        b.no_duplicates(),
+        forall|m: Move| #[trigger] a.contains(m) <==> b.contains(m),
+    ensures
+        a.len() == b.len(),
+{
+    assert(a.to_set() =~= b.to_set());
+    a.unique_seq_to_set();
+    b.unique_seq_to_set();
+}
+
+/// What a list and a ghost list hold together.
+pub proof fn joined(a: Seq<Move>, b: Seq<Move>)
+    ensures
+        forall|m: Move| #[trigger] (a + b).contains(m) <==> a.contains(m) || b.contains(m),
+        a.no_duplicates() && b.no_duplicates() && (forall|m: Move| #[trigger] a.contains(m) ==> !b.contains(m)) ==> (a + b).no_duplicates(),
+        (a + b).no_duplicates() ==> forall|m: Move| #[trigger] a.contains(m) ==> !b.contains(m),
+        (a + b).no_duplicates() ==> a.no_duplicates() && b.no_duplicates(),
+{
+    assert forall|m: Move| #[trigger] (a + b).contains(m) <==> a.contains(m) || b.contains(m) by {
+        if (a + b).contains(m) {
+            let i = choose|i: int| 0 <= i < (a + b).len() && (a + b)[i] == m;
+            if i >= a.len() {
+                assert(b[i - a.len()] == m);
+            }
+        }
+        if a.contains(m) {
+            let i = choose|i: int| 0 <= i < a.len() && a[i] == m;
+            assert((a + b)[i] == m);
+        }
+        if b.contains(m) {
+            let i = choose|i: int| 0 <= i < b.len() && b[i] == m;
+            assert((a + b)[a.len() + i] == m);
+        }
+    }
+    if (a + b).no_duplicates() {
+        assert forall|i: int, j: int| 0 <= i < a.len() && 0 <= j < a.len() && i != j implies a[i] != a[j] by {
+            assert((a + b)[i] == a[i] && (a + b)[j] == a[j]);
+        }
+        assert forall|i: int, j: int| 0 <= i < b.len() && 0 <= j < b.len() && i != j implies b[i] != b[j] by {
+            assert((a + b)[a.len() + i] == b[i] && (a + b)[a.len() + j] == b[j]);
+        }
+        assert forall|m: Move| #[trigger] a.contains(m) implies !b.contains(m) by {
+            if a.contains(m) && b.contains(m) {
+                let i = choose|i: int| 0 <= i < a.len() && a[i] == m;
+                let j = choose|j: int| 0 <= j < b.len() && b[j] == m;
+                assert((a + b)[i] == (a + b)[a.len() + j]);
+            }
+        }
+    }
+    if a.no_duplicates() && b.no_duplicates() && (forall|m: Move| #[trigger] a.contains(m) ==> !b.contains(m)) {
+        assert forall|i: int, j: int| 0 <= i < (a + b).len() && 0 <= j < (a + b).len() && i != j implies (a + b)[i] != (a + b)[j] by {
+            if i < a.len() && j >= a.len() {
+                assert(a.contains(a[i]) && b.contains(b[j - a.len()]));
+            }
+            if j < a.len() && i >= a.len() {
+                assert(a.contains(a[j]) && b.contains(b[i - a.len()]));
+            }
+        }
+    }
+}
+
 pub proof fn pushed(old: Seq<Move>, m: Move)
     ensures
         forall|n: Move| #[trigger] old.push(m).contains(n) <==> old.contains(n) || n == m,
@@ -320,6 +412,7 @@ impl core::ops::Deref for MoveList {
         //@{
         ensures
             r@ == self@,
+            r@.len() <= MAX_MOVES,
         //@}
     {
         //@{

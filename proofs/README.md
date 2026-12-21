@@ -32,6 +32,9 @@ For every board without two pieces on one square or a man on its own last rank, 
 
 - `generate` and `legal_moves` list exactly the legal moves, series of captures and promotions on the way included.
   `has_move` and `has_capture` give the right answer.
+- No move is listed twice, and `count_moves` gives the number of legal moves. Two different series of captures can end
+  alike, on the same square with the same pieces taken, only if they take at least four pieces, which is why the engine
+  looks for doubles only from four on. `once.rs` proves this from the geometry of the board.
 - `make` gives the position after a legal move, and that is such a board again. So is the one the game starts from.
 - The tables hold the right entries, with `pext` and with multipliers alike. The unchecked read in `line_entry` stays
   within the table, and `MoveList` never reads memory it has not written.
@@ -46,7 +49,7 @@ Verus cannot read Lean, so `rules.rs` states the rules a second time. `to_lean.p
 `Shashki/VerusRules.lean`, and `Shashki/Link.lean` proves that both say the same for all positions with at most twelve
 pieces a side, which `is_valid` also makes sure of and moves keep. Together: the engine's Rust text follows `Rules.lean`.
 
-`check.py --bugs` plants 20 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
+`check.py --bugs` plants 23 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
 accepts none of the results.
 
 ## What is taken on trust
@@ -63,7 +66,6 @@ accepts none of the results.
 
 ## What is not proved
 
-- That no move is listed twice, and `count_moves`, which relies on it. Tests compare both with a simple generator.
 - That 256 places are enough for all captures. Rust checks the index, so a longer list would stop the program, not
   corrupt it. The most a search for such positions found is 68. For quiet moves the bound is proved in Lean.
 - Full draw adjudication. Lean Results proves selected counter and terminal properties. Verus checks the

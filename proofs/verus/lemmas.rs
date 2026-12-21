@@ -156,7 +156,7 @@ pub open spec fn count(m: u32, k: nat) -> nat
     if k == 0 { 0 } else { count(m, (k - 1) as nat) + if contains(m, k - 1) { 1nat } else { 0 } }
 }
 
-proof fn count_without(a: u32, b: u32, s: int, k: nat)
+pub proof fn count_without(a: u32, b: u32, s: int, k: nat)
     requires
         0 <= s < 32,
         k <= 32,

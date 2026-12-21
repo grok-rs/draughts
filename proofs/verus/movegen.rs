@@ -3,6 +3,7 @@ use crate::board::*;
 use crate::captures::*;
 use crate::lemmas::*;
 use crate::moves::*;
+use crate::once::*;
 use crate::quiet::*;
 use crate::rules::*;
 use crate::tables::*;
@@ -55,6 +56,63 @@ proof fn grown_as(from: u32, a: Seq<Move>, b: Seq<Move>, p: spec_fn(End) -> bool
         forall|e: End| #[trigger] q(e) == p(e),
     ensures
         grown(from, a, b, q),
+{
+}
+
+/// Nothing is in the list twice, and none of the captures from `from` with the property `p` is in it, unless it takes so
+/// many pieces that `emit` looks for it.
+spec fn ready(from: u32, l: Seq<Move>, p: spec_fn(End) -> bool) -> bool {
+    &&& l.no_duplicates()
+    &&& forall|m: Move| #[trigger] l.contains(m) && well_formed(m, true) && act(m).from == from && p(act(m).end) ==> !few(act(m).end)
+}
+
+/// The captures `was` have been listed. Those that are `new` belong to the same ones that were to come, and are different.
+proof fn ready_next(from: u32, l0: Seq<Move>, l1: Seq<Move>, was: spec_fn(End) -> bool, new: spec_fn(End) -> bool, all: spec_fn(End) -> bool)
+    requires
+        ready(from, l0, all),
+        l1.no_duplicates(),
+        grown(from, l0, l1, was),
+        forall|e: End| #[trigger] new(e) ==> all(e),
+        forall|e: End| #[trigger] new(e) && was(e) ==> !few(e),
+    ensures
+        ready(from, l1, new),
+{
+}
+
+proof fn ready_as(from: u32, l: Seq<Move>, p: spec_fn(End) -> bool, q: spec_fn(End) -> bool)
+    requires
+        ready(from, l, p),
+        forall|e: End| #[trigger] q(e) ==> p(e),
+    ensures
+        ready(from, l, q),
+{
+}
+
+/// The same for moves from everywhere.
+pub open spec fn awaits(l: Seq<Move>, p: spec_fn(Act) -> bool) -> bool {
+    &&& l.no_duplicates()
+    &&& forall|m: Move| #[trigger] l.contains(m) && well_formed(m, true) && p(act(m)) ==> !few(act(m).end)
+}
+
+proof fn awaits_next(l0: Seq<Move>, l1: Seq<Move>, was: spec_fn(Act) -> bool, new: spec_fn(Act) -> bool, all: spec_fn(Act) -> bool)
+    requires
+        awaits(l0, all),
+        l1.no_duplicates(),
+        adds(l0, l1, true, was),
+        forall|a: Act| #[trigger] new(a) ==> all(a),
+        forall|a: Act| #[trigger] new(a) && was(a) ==> !few(a.end),
+    ensures
+        awaits(l1, new),
+{
+}
+
+/// A move that takes few pieces can be added without looking.
+proof fn pushed_once(l: Seq<Move>, m: Move)
+    requires
+        l.no_duplicates(),
+        !l.contains(m),
+    ensures
+        l.push(m).no_duplicates(),
 {
 }
 
@@ -182,6 +240,7 @@ proof fn jump_facts(h: Hunt, taken: u32, s: int, d: int)
                 &&& land == bit(l)
                 &&& king == contains(h.last, l)
                 &&& taken | mid != 0
+                &&& !contains(h.occ, l)
                 &&& left(h.enemy, taken | mid) < left(h.enemy, taken)
                 &&& king ==> line_is_closed(plain(h), taken | mid, l, d % 2)
                 &&& forall|e: End| #[trigger] goes_on(h, false, taken, s, d, e) == finishes(h, king, taken | mid, l, e)
@@ -240,6 +299,50 @@ spec fn tried(h: Hunt, taken: u32, s: int, i: int, e: End) -> bool {
     ||| i > 3 && goes_on(h, false, taken, s, 3, e)
 }
 
+/// Before `man` jumps in direction `i`: the lists are as the calls ask for.
+proof fn man_ready(from: u32, h: Hunt, taken: u32, s: int, i: int, l0: Seq<Move>, l1: Seq<Move>)
+    requires
+        sound(h),
+        is_last_rank(h.last),
+        0 <= s < 32,
+        !contains(h.last, s),
+        !contains(h.occ, s),
+        0 <= i < 4,
+        ready(from, l0, |e: End| finishes(h, false, taken, s, e)),
+        grown(from, l0, l1, |e: End| tried(h, taken, s, i, e)),
+        l1.no_duplicates(),
+    ensures
+        ({
+            let mid = turned(bit(s), i) & (h.enemy & INNER & !taken);
+            let land = turned(mid, i) & !h.occ;
+            &&& land != 0 && land & h.last != 0 ==> ready(from, l1, |e: End| finishes(plain(h), true, taken | mid, first(land), e))
+            &&& land != 0 && land & h.last == 0 ==> ready(from, l1, |e: End| finishes(h, false, taken | mid, first(land), e))
+        }),
+{
+    hide(turned);
+    hide(goes_on);
+    hide(finishes);
+    hide(line_is_closed);
+    hide(victim);
+    hide(few);
+    let mid = turned(bit(s), i) & (h.enemy & INNER & !taken);
+    let land = turned(mid, i) & !h.occ;
+    jump_facts(h, taken, s, i);
+    next_ready(from, h, false, taken, s, i, l0, l1, |e: End| tried(h, taken, s, i, e));
+    let new = |e: End| goes_on(h, false, taken, s, i, e);
+    if land != 0 {
+        if land & h.last != 0 {
+            let to = |e: End| finishes(plain(h), true, taken | mid, first(land), e);
+            assert forall|e: End| #[trigger] to(e) implies new(e) by {
+                assert(finishes(h, true, taken | mid, first(land), e) == finishes(plain(h), true, taken | mid, first(land), e));
+            }
+            ready_as(from, l1, new, to);
+        } else {
+            ready_as(from, l1, new, |e: End| finishes(h, false, taken | mid, first(land), e));
+        }
+    }
+}
+
 /// What `king` has listed after the first `i` landing squares.
 spec fn listed(h: Hunt, taken: u32, v: int, d: int, on: Seq<u32>, i: int, e: End) -> bool {
     goes_on(h, true, taken, v, d, e) || exists|j: int| 0 <= j < i && #[trigger] turns(h, taken, on[j] as int, 1 - d % 2, e)
@@ -295,6 +398,159 @@ proof fn all_listed(h: Hunt, taken: u32, v: int, d: int, landings: u32)
     }
 }
 
+/// Before a king turns off at the landing square `i`, in the direction `k` of two.
+proof fn king_ready(from: u32, h: Hunt, taken: u32, v: int, d: int, landings: u32, i: int, k: int, l0: Seq<Move>, l1: Seq<Move>, l2: Seq<Move>)
+    requires
+        sound(h),
+        0 <= d < 4,
+        0 <= v < 32,
+        contains(h.enemy, v),
+        !contains(taken, v),
+        step(d, v) is Some,
+        !contains(h.occ, step(d, v)->0),
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(landings, t) == slides(h.occ, d, v, t),
+        0 <= i < elements(landings).len(),
+        0 <= k < 2,
+        ready(from, l0, |e: End| ends_after(h, left(h.enemy, taken), true, taken, d, v, e)),
+        grown(from, l0, l1, |x: End| listed(h, taken | bit(v), v, d, elements(landings), i, x)),
+        ({
+            let (s, other) = (elements(landings)[i] as int, 1 - d % 2);
+            grown(from, l1, l2, |x: End| k >= 1 && goes_on(h, true, taken | bit(v), s, other, x) || k >= 2
+                && goes_on(h, true, taken | bit(v), s, other + 2, x))
+        }),
+        l2.no_duplicates(),
+    ensures
+        ready(from, l2, |x: End| goes_on(h, true, taken | bit(v), elements(landings)[i] as int, 1 - d % 2 + 2 * k, x)),
+{
+    hide(step);
+    hide(exposed);
+    hide(slides);
+    hide(ends_after);
+    hide(goes_on);
+    hide(few);
+    let on = elements(landings);
+    let (s, other) = (on[i] as int, 1 - d % 2);
+    let now = taken | bit(v);
+    let p = |x: End| listed(h, now, v, d, on, i, x);
+    let q = |x: End| k >= 1 && goes_on(h, true, now, s, other, x) || k >= 2 && goes_on(h, true, now, s, other + 2, x);
+    let was = |x: End| p(x) || q(x);
+    let new = |x: End| goes_on(h, true, now, s, other + 2 * k, x);
+    let all = |e: End| ends_after(h, left(h.enemy, taken), true, taken, d, v, e);
+    grown_twice(from, l0, l1, l2, p, q, was);
+    elements_are(landings);
+    elements_once(landings);
+    assert(on.contains(on[i]));
+    assert(slides(h.occ, d, v, s));
+    slides_facts(h.occ, d, v, s);
+    king_finds(h, taken, d, v);
+    assert(contains(now, v)) by {
+        broadcast use sets;
+    }
+    assert forall|e: End| #[trigger] new(e) implies all(e) by {
+        assert(turns(h, now, s, other, e));
+        assert(can_turn(h, now, s, other)) by {
+            reveal(goes_on);
+        }
+    }
+    assert forall|e: End| #[trigger] new(e) && was(e) implies !few(e) by {
+        assert(turns(h, now, s, other, e));
+        if q(e) {
+            one_first_jump(h, true, now, s, other + 2 * k, other, e);
+        } else if goes_on(h, true, now, v, d, e) {
+            ahead_or_aside(h, now, d, v, s, e);
+        } else {
+            let j = choose|j: int| 0 <= j < i && #[trigger] turns(h, now, on[j] as int, 1 - d % 2, e);
+            assert(on.contains(on[j]));
+            assert(slides(h.occ, d, v, on[j] as int));
+            one_turn(h, now, d, v, on[j] as int, s, e);
+        }
+    }
+    ready_next(from, l0, l2, was, new, all);
+}
+
+/// Before a king that cannot go on stops on the landing square `i`.
+proof fn stop_ready(from: u32, h: Hunt, taken: u32, v: int, d: int, landings: u32, i: int, l0: Seq<Move>, l3: Seq<Move>, l4: Seq<Move>)
+    requires
+        sound(h),
+        0 <= d < 4,
+        0 <= v < 32,
+        contains(h.enemy, v),
+        !contains(taken, v),
+        step(d, v) is Some,
+        !contains(h.occ, step(d, v)->0),
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(landings, t) == slides(h.occ, d, v, t),
+        0 <= i < elements(landings).len(),
+        victim(h, true, taken | bit(v), v, d) is None,
+        forall|j: int| 0 <= j < elements(landings).len() ==> !can_turn(h, taken | bit(v), #[trigger] elements(landings)[j] as int, 1 - d % 2),
+        ready(from, l0, |e: End| ends_after(h, left(h.enemy, taken), true, taken, d, v, e)),
+        grown(from, l0, l3, |x: End| listed(h, taken | bit(v), v, d, elements(landings), elements(landings).len() as int, x)),
+        grown(from, l3, l4, |x: End| stops(taken | bit(v), elements(landings), i, x)),
+        l4.no_duplicates(),
+    ensures
+        ready(from, l4, |x: End| x == End { to: elements(landings)[i] as int, taken: taken | bit(v), king: true }),
+{
+    hide(step);
+    hide(exposed);
+    hide(slides);
+    hide(ends_after);
+    hide(few);
+    let on = elements(landings);
+    let s = on[i] as int;
+    let now = taken | bit(v);
+    let p = |x: End| listed(h, now, v, d, on, on.len() as int, x);
+    let q = |x: End| stops(now, on, i, x);
+    let was = |x: End| p(x) || q(x);
+    let new = |x: End| x == (End { to: s, taken: now, king: true });
+    let all = |e: End| ends_after(h, left(h.enemy, taken), true, taken, d, v, e);
+    grown_twice(from, l0, l3, l4, p, q, was);
+    elements_are(landings);
+    elements_once(landings);
+    assert(on.contains(on[i]));
+    assert(slides(h.occ, d, v, s));
+    slides_facts(h.occ, d, v, s);
+    king_finds(h, taken, d, v);
+    all_listed(h, now, v, d, landings);
+    assert forall|e: End| #[trigger] new(e) && was(e) implies !few(e) by {
+        if p(e) {
+            assert(!goes_on(h, true, now, v, d, e));
+            let j = choose|j: int| 0 <= j < on.len() && #[trigger] turns(h, now, on[j] as int, 1 - d % 2, e);
+            assert(can_turn(h, now, on[j] as int, 1 - d % 2));
+        }
+    }
+    ready_next(from, l0, l4, was, new, all);
+}
+
+/// Before a man, or a piece about to begin, goes on in direction `i` after those before it.
+proof fn next_ready(from: u32, h: Hunt, king: bool, taken: u32, s: int, i: int, l0: Seq<Move>, l1: Seq<Move>, was: spec_fn(End) -> bool)
+    requires
+        0 <= s < 32,
+        !contains(h.occ, s),
+        0 <= i < 4,
+        ready(from, l0, |e: End| finishes(h, king, taken, s, e)),
+        grown(from, l0, l1, was),
+        l1.no_duplicates(),
+        forall|e: End| #[trigger] was(e) ==> exists|d: int| 0 <= d < 4 && d != i && #[trigger] goes_on(h, king, taken, s, d, e),
+    ensures
+        ready(from, l1, |e: End| goes_on(h, king, taken, s, i, e)),
+{
+    hide(ends);
+    hide(ends_after);
+    hide(victim);
+    hide(few);
+    hide(finishes);
+    let new = |e: End| goes_on(h, king, taken, s, i, e);
+    let all = |e: End| finishes(h, king, taken, s, e);
+    assert forall|e: End| #[trigger] new(e) implies all(e) by {
+        finishes_is(h, king, taken, s, e);
+        assert(i == 0 || i == 1 || i == 2 || i == 3);
+    }
+    assert forall|e: End| #[trigger] new(e) && was(e) implies !few(e) by {
+        let d = choose|d: int| 0 <= d < 4 && d != i && #[trigger] goes_on(h, king, taken, s, d, e);
+        one_first_jump(h, king, taken, s, i, d, e);
+    }
+    ready_next(from, l0, l1, was, new, all);
+}
+
 impl<'a> Sequence<'a> {
     spec fn hunt(self, last: u32) -> Hunt {
         Hunt { occ: self.occ, enemy: self.enemy, last }
@@ -341,14 +597,22 @@ impl<'a> Sequence<'a> {
         requires
             old(self).sound(),
             to < 32,
+            ready(old(self).from, old(self).list@, |e: End| e == End { to: to as int, taken: captured, king: king_after }),
         ensures
             old(self).found(*final(self), |e: End| e == End { to: to as int, taken: captured, king: king_after }),
+            final(self).list@.no_duplicates(),
         //@}
     {
         let m = Move::new(self.from, to, captured, king_after, true);
         //@{
         proof {
             pushed(self.list@, m);
+            count_ones_is(captured);
+            vstd::std_specs::bits::axiom_u32_count_ones(captured);
+            let e = End { to: to as int, taken: captured, king: king_after };
+            assert(well_formed(m, true));
+            assert(act(m).from == self.from as int && act(m).end.to == to as int);
+            assert(act(m).end.taken == captured && act(m).end.king == king_after);
         }
         //@}
         // Different paths to one outcome need a closed loop, which takes at
@@ -356,6 +620,14 @@ impl<'a> Sequence<'a> {
         if captured.count_ones() >= 4 && self.list.contains(&m) {
             return;
         }
+        //@{
+        proof {
+            if self.list@.contains(m) {
+                assert(!few(act(m).end));
+            }
+            pushed_once(self.list@, m);
+        }
+        //@}
         self.list.push(m);
     }
 
@@ -378,11 +650,17 @@ impl<'a> Sequence<'a> {
             !contains(captured, first(target)),
             step(dir as int, first(target)) is Some,
             !contains(old(self).occ, step(dir as int, first(target))->0),
+            ready(
+                old(self).from,
+                old(self).list@,
+                |e: End| ends_after(old(self).hunt(0), left(old(self).enemy, captured), true, captured, dir as int, first(target), e),
+            ),
         ensures
             old(self).found(
                 *final(self),
                 |e: End| ends_after(old(self).hunt(0), left(old(self).enemy, captured), true, captured, dir as int, first(target), e),
             ),
+            final(self).list@.no_duplicates(),
         decreases left(old(self).enemy, captured), 0int,
         //@}
     {
@@ -426,6 +704,12 @@ impl<'a> Sequence<'a> {
             //@{
             proof {
                 victim_facts(h, true, captured, v, dir as int);
+                ready_as(
+                    self.from,
+                    l0,
+                    |x: End| ends_after(h, left(h.enemy, taken), true, taken, dir as int, v, x),
+                    |x: End| ends_after(h, left(h.enemy, captured), true, captured, dir as int, first(ahead), x),
+                );
             }
             //@}
             self.king(ahead, dir, captured);
@@ -461,6 +745,7 @@ impl<'a> Sequence<'a> {
                 left(h.enemy, captured) < left(h.enemy, taken),
                 forall|s: u32| #[trigger] on.contains(s) <==> s < 32 && contains(landings, s as int),
                 grown(self.from, l0, self.list@, |x: End| listed(h, captured, v, dir as int, on, it.index(), x)),
+                self.list@.no_duplicates(),
                 stopped == (victim(h, true, captured, v, dir as int) is None && forall|j: int| 0 <= j < it.index()
                     ==> !can_turn(h, captured, #[trigger] on[j] as int, 1 - dir % 2)),
             //@}
@@ -492,6 +777,7 @@ impl<'a> Sequence<'a> {
                         sq < 32,
                         other < 2,
                         left(h.enemy, captured) < left(h.enemy, taken),
+                        self.list@.no_duplicates(),
                         forall|t: int| 0 <= t < 32 ==> #[trigger] contains(targets, t) == on_line(h, captured, sq as int, other as int, t),
                         grown(
                             self.from,
@@ -513,6 +799,13 @@ impl<'a> Sequence<'a> {
                         one_way(h, captured, sq as int, other as int, d as int, t);
                         if t != 0 {
                             victim_facts(h, true, captured, sq as int, d as int);
+                            king_ready(self.from, h, taken, v, dir as int, landings, i, k, l0, l1, l2);
+                            ready_as(
+                                self.from,
+                                l2,
+                                |x: End| goes_on(h, true, captured, sq as int, d as int, x),
+                                |x: End| ends_after(h, left(h.enemy, captured), true, captured, d as int, first(t), x),
+                            );
                         }
                     }
                     //@}
@@ -586,6 +879,7 @@ impl<'a> Sequence<'a> {
                     it.seq() == on,
                     self.sound(),
                     old(self).same(*self),
+                    self.list@.no_duplicates(),
                     forall|s: u32| #[trigger] on.contains(s) <==> s < 32 && contains(landings, s as int),
                     grown(
                         self.from,
@@ -599,6 +893,9 @@ impl<'a> Sequence<'a> {
                 let ghost i = it.index();
                 let ghost l4 = self.list@;
                 assert(on.contains(sq));
+                proof {
+                    stop_ready(self.from, h, taken, v, dir as int, landings, i, l0, l3, l4);
+                }
                 //@}
                 self.emit(sq, captured, true);
                 //@{
@@ -641,8 +938,11 @@ impl<'a> Sequence<'a> {
             0 <= first(at) < 32,
             captured != 0,
             line_is_closed(old(self).hunt(0), captured, first(at), line as int),
+            !contains(old(self).occ, first(at)),
+            ready(old(self).from, old(self).list@, |e: End| finishes(old(self).hunt(0), true, captured, first(at), e)),
         ensures
             old(self).found(*final(self), |e: End| finishes(old(self).hunt(0), true, captured, first(at), e)),
+            final(self).list@.no_duplicates(),
         decreases left(old(self).enemy, captured), 1int,
         //@}
     {
@@ -681,6 +981,14 @@ impl<'a> Sequence<'a> {
             both_ways(h, captured, sq as int, other as int, targets);
         }
         //@}
+        //@{
+        proof {
+            if targets == 0 {
+                ready_as(self.from, l1, |e: End| finishes(h, true, captured, first(at), e),
+                    |e: End| e == End { to: sq as int, taken: captured, king: true });
+            }
+        }
+        //@}
         if targets == 0 {
             return self.emit(sq, captured, true);
         }
@@ -693,6 +1001,10 @@ impl<'a> Sequence<'a> {
                 old(self).same(*self),
                 sq < 32,
                 other < 2,
+                self.list@.no_duplicates(),
+                sq == first(at),
+                !contains(h.occ, sq as int),
+                ready(self.from, l1, |e: End| finishes(h, true, captured, sq as int, e)),
                 forall|t: int| 0 <= t < 32 ==> #[trigger] contains(targets, t) == on_line(h, captured, sq as int, other as int, t),
                 grown(
                     self.from,
@@ -714,6 +1026,15 @@ impl<'a> Sequence<'a> {
                 one_way(h, captured, sq as int, other as int, dir as int, target);
                 if target != 0 {
                     victim_facts(h, true, captured, sq as int, dir as int);
+                    let was = |x: End| k >= 1 && goes_on(h, true, captured, sq as int, other as int, x) || k >= 2
+                        && goes_on(h, true, captured, sq as int, other + 2, x);
+                    next_ready(self.from, h, true, captured, sq as int, dir as int, l1, l2, was);
+                    ready_as(
+                        self.from,
+                        l2,
+                        |x: End| goes_on(h, true, captured, sq as int, dir as int, x),
+                        |x: End| ends_after(h, left(h.enemy, captured), true, captured, dir as int, first(target), x),
+                    );
                 }
             }
             //@}
@@ -759,8 +1080,11 @@ impl<'a> Sequence<'a> {
             0 <= first(at) < 32,
             !contains(S::PROMOTION, first(at)),
             captured != 0,
+            !contains(old(self).occ, first(at)),
+            ready(old(self).from, old(self).list@, |e: End| finishes(old(self).hunt(S::PROMOTION), false, captured, first(at), e)),
         ensures
             old(self).found(*final(self), |e: End| finishes(old(self).hunt(S::PROMOTION), false, captured, first(at), e)),
+            final(self).list@.no_duplicates(),
         decreases left(old(self).enemy, captured), 2int,
         //@}
     {
@@ -805,6 +1129,11 @@ impl<'a> Sequence<'a> {
                 }
             };
         }
+        //@{
+        proof {
+            man_ready(self.from, h, captured, s, 0, l0, l0);
+        }
+        //@}
         jump!(rotate_left, 7, 0);
         //@{
         let ghost l1 = self.list@;
@@ -822,6 +1151,11 @@ impl<'a> Sequence<'a> {
                 grown_as(self.from, l0, l1, |e: End| finishes(h, false, captured | (turned(bit(s), 0) & targets), first(land), e), now);
             }
             grown_twice(self.from, l0, l0, l1, |e: End| tried(h, captured, s, 0, e), now, |e: End| tried(h, captured, s, 1, e));
+        }
+        //@}
+        //@{
+        proof {
+            man_ready(self.from, h, captured, s, 1, l0, l1);
         }
         //@}
         jump!(rotate_left, 1, 1);
@@ -843,6 +1177,11 @@ impl<'a> Sequence<'a> {
             grown_twice(self.from, l0, l1, l2, |e: End| tried(h, captured, s, 1, e), now, |e: End| tried(h, captured, s, 2, e));
         }
         //@}
+        //@{
+        proof {
+            man_ready(self.from, h, captured, s, 2, l0, l2);
+        }
+        //@}
         jump!(rotate_right, 7, 0);
         //@{
         let ghost l3 = self.list@;
@@ -862,6 +1201,11 @@ impl<'a> Sequence<'a> {
             grown_twice(self.from, l0, l2, l3, |e: End| tried(h, captured, s, 2, e), now, |e: End| tried(h, captured, s, 3, e));
         }
         //@}
+        //@{
+        proof {
+            man_ready(self.from, h, captured, s, 3, l0, l3);
+        }
+        //@}
         jump!(rotate_right, 1, 1);
         //@{
         let ghost l4 = self.list@;
@@ -879,6 +1223,21 @@ impl<'a> Sequence<'a> {
                 grown_as(self.from, l3, l4, |e: End| finishes(h, false, captured | (turned(bit(s), 3) & targets), first(land), e), now);
             }
             grown_twice(self.from, l0, l3, l4, |e: End| tried(h, captured, s, 3, e), now, |e: End| tried(h, captured, s, 4, e));
+        }
+        //@}
+        //@{
+        proof {
+            if stopped {
+                let was = |e: End| tried(h, captured, s, 4, e);
+                let new = |e: End| e == End { to: s, taken: captured, king: false };
+                assert forall|e: End| !#[trigger] was(e) by {
+                    reveal(goes_on);
+                }
+                assert forall|e: End| #[trigger] new(e) implies finishes(h, false, captured, s, e) by {
+                    finishes_is(h, false, captured, s, e);
+                }
+                ready_next(self.from, l0, l4, was, new, |e: End| finishes(h, false, captured, s, e));
+            }
         }
         //@}
         if stopped {
@@ -1092,6 +1451,7 @@ fn king_captures(from: u32, targets: u32, enemy: u32, occ: u32, list: &mut MoveL
         from < 32,
         targets_are_right(targets, Hunt { occ: occ & !bit(from as int), enemy, last: 0 }, from as int),
         sound(Hunt { occ: occ & !bit(from as int), enemy, last: 0 }),
+        ready(from, old(list)@, |e: End| finishes(Hunt { occ: occ & !bit(from as int), enemy, last: 0 }, true, 0, from as int, e)),
     ensures
         grown(
             from,
@@ -1099,6 +1459,7 @@ fn king_captures(from: u32, targets: u32, enemy: u32, occ: u32, list: &mut MoveL
             final(list)@,
             |e: End| finishes(Hunt { occ: occ & !bit(from as int), enemy, last: 0 }, true, 0, from as int, e),
         ),
+        final(list)@.no_duplicates(),
     //@}
 {
     //@{
@@ -1115,6 +1476,9 @@ fn king_captures(from: u32, targets: u32, enemy: u32, occ: u32, list: &mut MoveL
     let ghost so_far = |i: int| |e: End| exists|d: int| 0 <= d < i && #[trigger] goes_on(h, true, 0, s, d, e);
     proof {
         grown_not(from, l0, so_far(0));
+        assert(!contains(h.occ, s)) by {
+            broadcast use sets;
+        }
     }
     //@}
     let mut seq = Sequence::new(from, occ, enemy, list);
@@ -1135,6 +1499,9 @@ fn king_captures(from: u32, targets: u32, enemy: u32, occ: u32, list: &mut MoveL
             targets_are_right(targets, h, s),
             seq0.same(seq),
             grown(from, l0, seq.list@, so_far(it.index())),
+            seq.list@.no_duplicates(),
+            !contains(h.occ, s),
+            ready(from, l0, |e: End| finishes(h, true, 0, s, e)),
             so_far == |i: int| |e: End| exists|d: int| 0 <= d < i && #[trigger] goes_on(h, true, 0, s, d, e),
         //@}
     {
@@ -1157,6 +1524,11 @@ fn king_captures(from: u32, targets: u32, enemy: u32, occ: u32, list: &mut MoveL
             one_way(h, 0, s, d % 2, d, target);
             if target != 0 {
                 victim_facts(h, true, 0, s, d);
+                next_ready(from, h, true, 0, s, d, l0, l1, so_far(d));
+                assert forall|e: End| ends_after(h, left(enemy, 0), true, 0, d, first(target), e) == #[trigger] goes_on(h, true, 0, s, d, e) by {
+                    reveal(goes_on);
+                }
+                ready_as(from, l1, |e: End| goes_on(h, true, 0, s, d, e), |e: End| ends_after(h, left(enemy, 0), true, 0, d, first(target), e));
             }
         }
         //@}
@@ -1311,6 +1683,384 @@ spec fn union_of(sets: [u32; 4]) -> u32 {
     sets[0] | sets[1] | sets[2] | sets[3]
 }
 
+/// A capture by a man that does not begin with the jump to `t` in direction `d`.
+spec fn other_man(b: Pieces, w: bool, d: int, t: int, a: Act) -> bool {
+    exists|x: int, u: int| 0 <= x < 4 && 0 <= u < 32 && (x != d || u != t) && #[trigger] man_move(b, w, x, u, a)
+}
+
+proof fn awaits_as(l: Seq<Move>, p: spec_fn(Act) -> bool, q: spec_fn(Act) -> bool)
+    requires
+        awaits(l, p),
+        forall|a: Act| #[trigger] q(a) ==> p(a),
+    ensures
+        awaits(l, q),
+{
+}
+
+/// The landing squares before `i`, and those of other directions or another list, are others.
+proof fn earlier_men(b: Pieces, w: bool, all: bool, d: int, on: Seq<u32>, i: int, more: Seq<u32>, n: int, a: Act)
+    requires
+        0 <= d < 4,
+        on.no_duplicates(),
+        0 <= i < on.len(),
+        on[i] < 32,
+        forall|j: int| 0 <= j < on.len() ==> #[trigger] on[j] < 32,
+        0 <= n <= more.len(),
+        forall|j: int| 0 <= j < n ==> #[trigger] more[j] < 32 && more[j] != on[i],
+        some_men(b, w, all, d, a) || some_landings(b, w, d, more, n, a) || some_landings(b, w, d, on, i, a),
+    ensures
+        other_man(b, w, d, on[i] as int, a),
+{
+    hide(man_move);
+    if some_men(b, w, all, d, a) {
+        let (x, u) = choose|x: int, u: int| 0 <= x < d && 0 <= u < 32 && #[trigger] man_move(b, w, x, u, a) && (all || further(b, w, u));
+        assert(man_move(b, w, x, u, a));
+    } else if some_landings(b, w, d, more, n, a) {
+        let j = choose|j: int| 0 <= j < n && man_move(b, w, d, #[trigger] more[j] as int, a);
+        assert(man_move(b, w, d, more[j] as int, a));
+    } else {
+        let j = choose|j: int| 0 <= j < i && man_move(b, w, d, #[trigger] on[j] as int, a);
+        assert(on[j] != on[i]);
+        assert(man_move(b, w, d, on[j] as int, a));
+    }
+}
+
+/// A single jump to `t` is not in the list yet.
+proof fn new_single(b: Pieces, w: bool, d: int, t: int, l0: Seq<Move>, l2: Seq<Move>, was: spec_fn(Act) -> bool, m: Move)
+    requires
+        fine(b),
+        0 <= d < 4,
+        0 <= t < 32,
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        adds(l0, l2, true, was),
+        l2.no_duplicates(),
+        well_formed(m, true),
+        man_move(b, w, d, t, act(m)),
+        count(act(m).end.taken, 32) == 1,
+        forall|a: Act| #[trigger] was(a) ==> other_man(b, w, d, t, a),
+    ensures
+        l2.push(m).no_duplicates(),
+{
+    hide(man_move);
+    hide(other_man);
+    if l2.contains(m) {
+        let a = act(m);
+        assert(some_men(b, w, true, 4, a));
+        if !l0.contains(m) {
+            assert(was(a));
+            reveal(other_man);
+            let (x, u) = choose|x: int, u: int| 0 <= x < 4 && 0 <= u < 32 && (x != d || u != t) && #[trigger] man_move(b, w, x, u, a);
+            one_man_move(b, w, d, t, x, u, a);
+        }
+    }
+    pushed_once(l2, m);
+}
+
+/// The single jump to the landing square `i` of `ends`, after those of the directions before and the squares before.
+proof fn single_once(b: Pieces, w: bool, all: bool, d: int, ends: u32, i: int, l0: Seq<Move>, l1: Seq<Move>, l2: Seq<Move>, m: Move)
+    requires
+        fine(b),
+        0 <= d < 4,
+        0 <= i < elements(ends).len(),
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        adds(l0, l1, true, |a: Act| some_men(b, w, all, d, a)),
+        adds(l1, l2, true, |a: Act| some_landings(b, w, d, elements(ends), i, a)),
+        l2.no_duplicates(),
+        well_formed(m, true),
+        man_move(b, w, d, elements(ends)[i] as int, act(m)),
+        act(m).end.taken == bit(unhop(d, elements(ends)[i] as int)),
+        0 <= unhop(d, elements(ends)[i] as int) < 32,
+    ensures
+        l2.push(m).no_duplicates(),
+{
+    hide(man_move);
+    let on = elements(ends);
+    let to = on[i] as int;
+    elements_are(ends);
+    elements_once(ends);
+    let before = |a: Act| some_men(b, w, all, d, a) || some_landings(b, w, d, on, i, a);
+    adds_twice(l0, l1, l2, |a: Act| some_men(b, w, all, d, a), |a: Act| some_landings(b, w, d, on, i, a), before);
+    assert forall|j: int| 0 <= j < on.len() implies #[trigger] on[j] < 32 by {
+        assert(on.contains(on[j]));
+    }
+    assert forall|a: Act| #[trigger] before(a) implies other_man(b, w, d, to, a) by {
+        earlier_men(b, w, all, d, on, i, Seq::empty(), 0, a);
+    }
+    one_counted(unhop(d, to));
+    new_single(b, w, d, to, l0, l2, before, m);
+}
+
+/// Before a man goes on from the landing square `i` of those that allow it.
+proof fn long_once(b: Pieces, w: bool, all: bool, d: int, landings: u32, continues: u32, i: int, l0: Seq<Move>, l1: Seq<Move>, l3: Seq<Move>, l4: Seq<Move>)
+    requires
+        fine(b),
+        0 <= d < 4,
+        0 <= i < elements(landings & continues).len(),
+        jumps_to(b, w, d, elements(landings & continues)[i] as int),
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        adds(l0, l1, true, |a: Act| some_men(b, w, all, d, a)),
+        adds(l1, l3, true, |a: Act| all && some_landings(b, w, d, elements(landings & !continues), elements(landings & !continues).len() as int, a)),
+        adds(l3, l4, true, |a: Act| some_landings(b, w, d, elements(landings & continues), i, a)),
+        l4.no_duplicates(),
+    ensures
+        ({
+            let t = elements(landings & continues)[i] as int;
+            ready(origin(d, t) as u32, l4, |e: End| finishes(hunt(b, w, origin(d, t)), contains(promotion(w), t), bit(unhop(d, t)), t, e))
+        }),
+{
+    hide(man_move);
+    hide(jumps_to);
+    broadcast use sets;
+    let (short, long) = (elements(landings & !continues), elements(landings & continues));
+    let t = long[i] as int;
+    elements_are(landings & !continues);
+    elements_are(landings & continues);
+    elements_once(landings & continues);
+    let first_part = |a: Act| all && some_landings(b, w, d, short, short.len() as int, a);
+    let so_far = |a: Act| some_men(b, w, all, d, a) || first_part(a);
+    let before = |a: Act| so_far(a) || some_landings(b, w, d, long, i, a);
+    adds_twice(l0, l1, l3, |a: Act| some_men(b, w, all, d, a), first_part, so_far);
+    adds_twice(l0, l3, l4, so_far, |a: Act| some_landings(b, w, d, long, i, a), before);
+    assert forall|j: int| 0 <= j < long.len() implies #[trigger] long[j] < 32 by {
+        assert(long.contains(long[j]));
+    }
+    let n = if all { short.len() as int } else { 0 };
+    assert forall|j: int| 0 <= j < n implies #[trigger] short[j] < 32 && short[j] != long[i] by {
+        assert(short.contains(short[j]));
+        assert(long.contains(long[i]));
+    }
+    assert forall|a: Act| #[trigger] before(a) implies other_man(b, w, d, t, a) by {
+        earlier_men(b, w, all, d, long, i, short, n, a);
+    }
+    long_ready(b, w, d, t, l0, l4, before);
+}
+
+/// Before a man goes on after its first jump to `t`.
+proof fn long_ready(b: Pieces, w: bool, d: int, t: int, l0: Seq<Move>, l4: Seq<Move>, was: spec_fn(Act) -> bool)
+    requires
+        fine(b),
+        0 <= d < 4,
+        0 <= t < 32,
+        jumps_to(b, w, d, t),
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        adds(l0, l4, true, was),
+        l4.no_duplicates(),
+        forall|a: Act| #[trigger] was(a) ==> other_man(b, w, d, t, a),
+    ensures
+        ready(origin(d, t) as u32, l4, |e: End| finishes(hunt(b, w, origin(d, t)), contains(promotion(w), t), bit(unhop(d, t)), t, e)),
+{
+    hide(finishes);
+    hide(jumps_to);
+    hide(other_man);
+    hide(few);
+    let s = origin(d, t);
+    assert(0 <= s < 32) by {
+        reveal(jumps_to);
+    }
+    let p = |e: End| finishes(hunt(b, w, s), contains(promotion(w), t), bit(unhop(d, t)), t, e);
+    assert forall|m: Move| #[trigger] l4.contains(m) && well_formed(m, true) && act(m).from == s as u32 && p(act(m).end) implies !few(act(m).end) by {
+        let a = act(m);
+        assert(man_move(b, w, d, t, a));
+        assert(some_men(b, w, true, 4, a));
+        if !l0.contains(m) {
+            assert(was(a));
+            reveal(other_man);
+            let (x, u) = choose|x: int, u: int| 0 <= x < 4 && 0 <= u < 32 && (x != d || u != t) && #[trigger] man_move(b, w, x, u, a);
+            one_man_move(b, w, d, t, x, u, a);
+        }
+    }
+}
+
+/// Single jumps of men in the first `n` directions that end at once.
+spec fn single_men(b: Pieces, w: bool, n: int, a: Act) -> bool {
+    exists|d: int, t: int| 0 <= d < n && 0 <= t < 32 && #[trigger] man_move(b, w, d, t, a) && !further(b, w, t)
+}
+
+/// The ghost list of the `c` single jumps in the first `n` directions.
+spec fn skipped(b: Pieces, w: bool, n: int, skip: Seq<Move>, c: nat) -> bool {
+    &&& skip.no_duplicates()
+    &&& skip.len() == c
+    &&& forall|m: Move| #[trigger] skip.contains(m) <==> well_formed(m, true) && single_men(b, w, n, act(m))
+}
+
+/// The list, and a ghost list of the moves that were only counted: `n` of them.
+pub open spec fn listed_with(l0: Seq<Move>, l1: Seq<Move>, skip: Seq<Move>, n: nat, p: spec_fn(Act) -> bool) -> bool {
+    &&& skip.len() == n
+    &&& (l1 + skip).no_duplicates()
+    &&& forall|m: Move| #[trigger] (l1 + skip).contains(m) <==> l0.contains(m) || (well_formed(m, true) && p(act(m)))
+}
+
+spec fn men_listed(b: Pieces, w: bool, l0: Seq<Move>, l1: Seq<Move>, skip: Seq<Move>, n: nat) -> bool {
+    listed_with(l0, l1, skip, n, |a: Act| some_men(b, w, true, 4, a))
+}
+
+pub open spec fn captures_listed(b: Pieces, w: bool, l0: Seq<Move>, l1: Seq<Move>, skip: Seq<Move>, n: nat) -> bool {
+    listed_with(l0, l1, skip, n, |a: Act| crate::rules::captures(b, w, a))
+}
+
+/// The captures, partly in the list and the rest only counted: `n` of them.
+pub open spec fn captures_counted(b: Pieces, w: bool, l0: Seq<Move>, l1: Seq<Move>, n: nat) -> bool {
+    exists|skip: Seq<Move>| #[trigger] captures_listed(b, w, l0, l1, skip, n)
+}
+
+proof fn single_is_few(b: Pieces, w: bool, d: int, t: int, a: Act)
+    requires
+        fine(b),
+        0 <= d < 4,
+        0 <= t < 32,
+        man_move(b, w, d, t, a),
+        !further(b, w, t),
+    ensures
+        a == (Act { from: origin(d, t), end: End { to: t, taken: bit(unhop(d, t)), king: false } }),
+        few(a.end),
+        0 <= origin(d, t) < 32,
+{
+    ends_at_once(b, w, d, t, a);
+    back_to(d, t);
+    one_counted(unhop(d, t));
+}
+
+/// The single jumps of direction `d` as moves.
+spec fn singles(w: bool, d: int, on: Seq<u32>) -> Seq<Move> {
+    Seq::new(on.len(), |j: int| written(origin(d, on[j] as int), on[j] as int, bit(unhop(d, on[j] as int)), false, true))
+}
+
+proof fn singles_are(b: Pieces, w: bool, d: int, landings: u32, continues: u32)
+    requires
+        fine(b),
+        0 <= d < 4,
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(landings, t) == jumps_to(b, w, d, t),
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(continues, t) == further(b, w, t),
+    ensures
+        ({
+            let on = elements(landings & !continues);
+            let new = singles(w, d, on);
+            &&& new.no_duplicates()
+            &&& new.len() == count(landings & !continues, 32)
+            &&& forall|m: Move| #[trigger] new.contains(m) <==> well_formed(m, true) && exists|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && !further(b, w, t)
+        }),
+{
+    hide(man_move);
+    hide(further);
+    hide(jumps_to);
+    broadcast use sets;
+    let on = elements(landings & !continues);
+    elements_are(landings & !continues);
+    elements_once(landings & !continues);
+    let new = singles(w, d, on);
+    assert forall|j: int| 0 <= j < on.len() implies #[trigger] on[j] < 32 && !further(b, w, on[j] as int)
+        && well_formed(new[j], true) && act(new[j]).end.to == on[j] && man_move(b, w, d, on[j] as int, act(new[j])) by {
+        assert(on.contains(on[j]));
+        let t = on[j] as int;
+        back_to(d, t);
+        written_is(origin(d, t), t, bit(unhop(d, t)), false, true);
+        reveal(further);
+        reveal(man_move);
+        ends_at_once(b, w, d, t, act(new[j]));
+    }
+    assert forall|i: int, j: int| 0 <= i < new.len() && 0 <= j < new.len() && i != j implies new[i] != new[j] by {
+        assert(act(new[i]).end.to == on[i] && act(new[j]).end.to == on[j]);
+    }
+    assert forall|m: Move| #[trigger] new.contains(m) <==> well_formed(m, true) && exists|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m))
+        && !further(b, w, t) by {
+        if new.contains(m) {
+            let j = choose|j: int| 0 <= j < new.len() && new[j] == m;
+            assert(man_move(b, w, d, on[j] as int, act(m)));
+        }
+        if well_formed(m, true) && exists|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && !further(b, w, t) {
+            let u = choose|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && !further(b, w, t);
+            reveal(man_move);
+            assert(contains(landings & !continues, u));
+            assert(on.contains(u as u32));
+            let j = choose|j: int| 0 <= j < on.len() && on[j] == u as u32;
+            single_is_few(b, w, d, u, act(m));
+            reveal(further);
+            ends_at_once(b, w, d, u, act(new[j]));
+            act_is_one(m, new[j], true);
+            assert(new.contains(new[j]));
+        }
+    }
+}
+
+/// The single jumps of direction `d`, written down.
+proof fn singles_added(b: Pieces, w: bool, d: int, landings: u32, continues: u32, skip: Seq<Move>, c: nat) -> (r: Seq<Move>)
+    requires
+        fine(b),
+        0 <= d < 4,
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(landings, t) == jumps_to(b, w, d, t),
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(continues, t) == further(b, w, t),
+        skipped(b, w, d, skip, c),
+    ensures
+        skipped(b, w, d + 1, r, c + count(landings & !continues, 32)),
+{
+    hide(man_move);
+    hide(further);
+    hide(few);
+    hide(jumps_to);
+    let new = singles(w, d, elements(landings & !continues));
+    singles_are(b, w, d, landings, continues);
+    assert forall|m: Move| #[trigger] skip.contains(m) implies !new.contains(m) by {
+        if new.contains(m) {
+            let t = choose|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && !further(b, w, t);
+            let (x, u) = choose|x: int, u: int| 0 <= x < d && 0 <= u < 32 && #[trigger] man_move(b, w, x, u, act(m)) && !further(b, w, u);
+            single_is_few(b, w, x, u, act(m));
+            one_man_move(b, w, d, t, x, u, act(m));
+        }
+    }
+    joined(skip, new);
+    assert forall|m: Move| #[trigger] (skip + new).contains(m) <==> well_formed(m, true) && single_men(b, w, d + 1, act(m)) by {
+        if new.contains(m) {
+            let t = choose|t: int| 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && !further(b, w, t);
+            assert(single_men(b, w, d + 1, act(m)));
+        }
+        if well_formed(m, true) && single_men(b, w, d + 1, act(m)) && !single_men(b, w, d, act(m)) {
+            let (x, u) = choose|x: int, u: int| 0 <= x < d + 1 && 0 <= u < 32 && #[trigger] man_move(b, w, x, u, act(m)) && !further(b, w, u);
+            assert(x == d);
+            assert(new.contains(m));
+        }
+    }
+    skip + new
+}
+
+/// At the end of `men_captures` without a list of single jumps.
+proof fn men_counted(b: Pieces, w: bool, l0: Seq<Move>, l1: Seq<Move>, skip: Seq<Move>, n: nat)
+    requires
+        fine(b),
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        adds(l0, l1, true, |a: Act| some_men(b, w, false, 4, a)),
+        l1.no_duplicates(),
+        skipped(b, w, 4, skip, n),
+    ensures
+        men_listed(b, w, l0, l1, skip, n),
+{
+    hide(man_move);
+    hide(few);
+    joined(l1, skip);
+    assert forall|m: Move| #[trigger] l1.contains(m) implies !skip.contains(m) by {
+        if skip.contains(m) {
+            let (x, u) = choose|x: int, u: int| 0 <= x < 4 && 0 <= u < 32 && #[trigger] man_move(b, w, x, u, act(m)) && !further(b, w, u);
+            single_is_few(b, w, x, u, act(m));
+            if !l0.contains(m) {
+                let (d, t) = choose|d: int, t: int| 0 <= d < 4 && 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && (false
+                    || further(b, w, t));
+                one_man_move(b, w, d, t, x, u, act(m));
+            } else {
+                assert(some_men(b, w, true, 4, act(m)));
+            }
+        }
+    }
+    assert forall|m: Move| #[trigger] (l1 + skip).contains(m) <==> l0.contains(m) || (well_formed(m, true) && some_men(b, w, true, 4, act(m))) by {
+        if well_formed(m, true) && some_men(b, w, true, 4, act(m)) && !some_men(b, w, false, 4, act(m)) {
+            let (d, t) = choose|d: int, t: int| 0 <= d < 4 && 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && (true || further(b, w, t));
+            assert(single_men(b, w, 4, act(m)));
+        }
+        if skip.contains(m) {
+            let (x, u) = choose|x: int, u: int| 0 <= x < 4 && 0 <= u < 32 && #[trigger] man_move(b, w, x, u, act(m)) && !further(b, w, u);
+            assert(some_men(b, w, true, 4, act(m)));
+        }
+    }
+}
+
 /// One direction is done when all its landing squares are.
 proof fn one_more_direction(b: Pieces, w: bool, all: bool, d: int, landings: u32, continues: u32, a: Act)
     requires
@@ -1394,7 +2144,10 @@ proof fn one_more_jump(b: Pieces, w: bool, every: u128, before: u128, m: Move, l
             i < 128 ==> single_jump(m, i / 32, i % 32)
         }),
         adds(l0, l1, true, |a: Act| some_jumps(b, w, every, before, a)),
+        awaits(l0, |a: Act| some_men(b, w, true, 4, a)),
+        l1.no_duplicates(),
     ensures
+        l1.push(m).no_duplicates(),
         ({
             let after = before & (before - 1) as u128;
             &&& u128_trailing_zeros(before) < 128
@@ -1421,6 +2174,19 @@ proof fn one_more_jump(b: Pieces, w: bool, every: u128, before: u128, m: Move, l
     adds_one(l1, m, new);
     assert forall|a: Act| #[trigger] is(a) == (was(a) || new(a)) by {}
     adds_twice(l0, l1, l1.push(m), was, new, is);
+    let v = unhop(d, t);
+    assert(0 <= v < 32) by {
+        reveal(jumps_to);
+        hop_fine(d, t);
+    }
+    one_counted(v);
+    assert(new(act(m)));
+    assert forall|a: Act| #[trigger] was(a) implies other_man(b, w, d, t, a) by {
+        let j = choose|j: int| 0 <= j < 128 && contains128(every, j) && !contains128(before, j) && #[trigger] man_move(b, w, j / 32, j % 32, a);
+        assert(j != i);
+        assert(man_move(b, w, j / 32, j % 32, a));
+    }
+    new_single(b, w, d, t, l0, l1, was, m);
 }
 
 proof fn no_more_jumps(b: Pieces, w: bool, every: u128, l0: Seq<Move>, l1: Seq<Move>)
@@ -1476,6 +2242,7 @@ proof fn origin_is(d: int, to: u32)
 #[inline(never)]
 //@{
 #[verifier::loop_isolation(false)]
+#[verifier::rlimit(40)]
 //@}
 fn men_captures<S: Side, const LIST: bool>(
     /*@*/Ghost(b): Ghost<Pieces>,/*@*/
@@ -1484,7 +2251,7 @@ fn men_captures<S: Side, const LIST: bool>(
     enemy: u32,
     occ: u32,
     list: &mut MoveList,
-) -> u32
+) -> /*@*/(r: /*@*/u32/*@*/)/*@*/
     //@{
     requires
         fine(b),
@@ -1492,8 +2259,11 @@ fn men_captures<S: Side, const LIST: bool>(
         enemy == own(b, !S::WHITE),
         occ == occupied(b),
         origins_are_right(origins, occ, enemy),
+        awaits(old(list)@, |a: Act| some_men(b, S::WHITE, true, 4, a)),
     ensures
         adds(old(list)@, final(list)@, true, |a: Act| some_men(b, S::WHITE, LIST, 4, a)),
+        final(list)@.no_duplicates(),
+        !LIST ==> exists|skip: Seq<Move>| #[trigger] men_listed(b, S::WHITE, old(list)@, final(list)@, skip, r as nat),
     //@}
 {
     //@{
@@ -1506,8 +2276,16 @@ fn men_captures<S: Side, const LIST: bool>(
     hide(unhop);
     hide(sound);
     hide(line_is_closed);
+    hide(ready);
+    hide(awaits);
+    hide(single_men);
+    hide(men_listed);
+    hide(skipped);
     broadcast use sets;
     let ghost l0 = list@;
+    assert(l0.no_duplicates()) by {
+        reveal(awaits);
+    }
     let ghost w = S::WHITE;
     proof {
         side_is::<S>();
@@ -1565,6 +2343,7 @@ fn men_captures<S: Side, const LIST: bool>(
             invariant
                 forall|i: int| 0 <= i < 128 && #[trigger] contains128(jumps, i) ==> contains128(every, i),
                 adds(l0, list@, true, |a: Act| some_jumps(b, w, every, jumps, a)),
+                list@.no_duplicates(),
             decreases jumps,
             //@}
         {
@@ -1595,6 +2374,13 @@ fn men_captures<S: Side, const LIST: bool>(
     proof {
         adds_not(l0, |a: Act| some_men(b, w, LIST, 0, a));
     }
+    let ghost mut skip: Seq<Move> = Seq::empty();
+    proof {
+        assert(skipped(b, w, 0, skip, 0)) by {
+            reveal(single_men);
+            reveal(skipped);
+        }
+    }
     //@}
     for (dir, (landings, (over, back))) in /*@*/it: /*@*/landings.into_iter().zip(JUMP_OFFSETS).enumerate()
         //@{
@@ -1603,6 +2389,8 @@ fn men_captures<S: Side, const LIST: bool>(
             forall|i: int| 0 <= i < 4 ==> #[trigger] it.seq()[i] == (i as usize, (all[i], JUMP_OFFSETS[i])),
             counted <= 32 * it.index(),
             adds(l0, list@, true, |a: Act| some_men(b, w, LIST, it.index(), a)),
+            list@.no_duplicates(),
+            !LIST ==> skipped(b, w, it.index() as int, skip, counted as nat),
         //@}
     {
         //@{
@@ -1615,6 +2403,7 @@ fn men_captures<S: Side, const LIST: bool>(
         let ghost short = elements(ends);
         proof {
             elements_are(ends);
+            elements_once(ends);
         }
         //@}
         if LIST {
@@ -1628,6 +2417,7 @@ fn men_captures<S: Side, const LIST: bool>(
                 invariant
                     it1.seq() == short,
                     adds(l1, list@, true, |a: Act| some_landings(b, w, d, short, it1.index(), a)),
+                    list@.no_duplicates(),
                 //@}
             {
                 //@{
@@ -1656,6 +2446,8 @@ fn men_captures<S: Side, const LIST: bool>(
                     assert(well_formed(m, true));
                     assert(mid == bit(unhop(d, to as int)) && from == origin(d, to as int));
                     assert(act(m) == (Act { from: origin(d, to as int), end: End { to: to as int, taken: bit(unhop(d, to as int)), king: false } }));
+                    assert(man_move(b, w, d, to as int, act(m)));
+                    single_once(b, w, LIST, d, ends, i, l0, l1, l2, m);
                     adds_one(l2, m, new);
                     assert forall|a: Act| #[trigger] is(a) == (was(a) || new(a)) by {
                         if new(a) {
@@ -1667,13 +2459,23 @@ fn men_captures<S: Side, const LIST: bool>(
                 //@}
             }
         } else {
+            //@{
+            let ghost c0 = counted;
+            //@}
             counted += ends.count_ones();
+            //@{
+            proof {
+                count_ones_is(ends);
+                skip = singles_added(b, w, d, all[d], continues, skip, c0 as nat);
+            }
+            //@}
         }
         //@{
         let ghost l3 = list@;
         let ghost long = elements(landings & continues);
         proof {
             elements_are(landings & continues);
+            elements_once(landings & continues);
             adds_not(l3, |a: Act| some_landings(b, w, d, long, 0, a));
             if !LIST {
                 adds_not(l1, |a: Act| LIST && some_landings(b, w, d, short, short.len() as int, a));
@@ -1688,6 +2490,7 @@ fn men_captures<S: Side, const LIST: bool>(
             invariant
                 it2.seq() == long,
                 adds(l3, list@, true, |a: Act| some_landings(b, w, d, long, it2.index(), a)),
+                list@.no_duplicates(),
             //@}
         {
             //@{
@@ -1719,6 +2522,14 @@ fn men_captures<S: Side, const LIST: bool>(
                 assert(1u32 << to == bit(t));
                 assert((dir & 1) as int == d % 2);
                 assert(contains(h.last, t) ==> line_is_closed(seq.hunt(0), mid, t, (dir & 1) as int));
+                long_once(b, w, LIST, d, landings, continues, i, l0, l1, l3, l4);
+                first_of_bit(t);
+                if contains(h.last, t) {
+                    ready_as(from, l4, |e: End| finishes(h, true, mid, t, e), |e: End| finishes(seq.hunt(0), true, mid, first(1u32 << to), e));
+                } else {
+                    ready_as(from, l4, |e: End| finishes(h, false, mid, t, e), |e: End| finishes(seq.hunt(S::PROMOTION), false, mid, first(1u32 << to), e));
+                }
+                assert(!contains(seq.occ, first(1u32 << to)));
             }
             //@}
             if (S::PROMOTION >> to) & 1 != 0 {
@@ -1763,6 +2574,13 @@ fn men_captures<S: Side, const LIST: bool>(
         }
         //@}
     }
+    //@{
+    proof {
+        if !LIST {
+            men_counted(b, w, l0, list@, skip, counted as nat);
+        }
+    }
+    //@}
     counted
 }
 
@@ -1862,6 +2680,99 @@ proof fn men_start(b: Pieces, w: bool, men: u32, origins: [u32; 4], any: u32)
     }
 }
 
+/// Before the king on the square `i` of `on` begins: the moves so far began elsewhere.
+proof fn king_once(b: Pieces, w: bool, all: bool, on: Seq<u32>, i: int, l0: Seq<Move>, l1: Seq<Move>, l2: Seq<Move>)
+    requires
+        fine(b),
+        on.no_duplicates(),
+        0 <= i < on.len(),
+        on[i] < 32,
+        contains(own(b, w), on[i] as int),
+        contains(b.kings, on[i] as int),
+        awaits(l0, |a: Act| crate::rules::captures(b, w, a)),
+        adds(l0, l1, true, |a: Act| some_men(b, w, all, 4, a)),
+        adds(l1, l2, true, |a: Act| some_kings(b, w, on, i, a)),
+        l2.no_duplicates(),
+    ensures
+        ready(on[i], l2, |e: End| finishes(Hunt { occ: occupied(b) & !bit(on[i] as int), enemy: own(b, !w), last: 0 }, true, 0, on[i] as int, e)),
+{
+    hide(finishes);
+    hide(man_move);
+    hide(few);
+    hide(ends);
+    hide(crate::rules::captures);
+    let s = on[i] as int;
+    let g = Hunt { occ: occupied(b) & !bit(s), enemy: own(b, !w), last: 0 };
+    let h = hunt(b, w, s);
+    assert(g == plain(h));
+    assert forall|m: Move| #[trigger] l2.contains(m) && well_formed(m, true) && act(m).from == on[i] && finishes(g, true, 0, s, act(m).end)
+        implies !few(act(m).end) by {
+        let a = act(m);
+        assert(finishes(h, true, 0, s, a.end)) by {
+            reveal(finishes);
+            kings_need_no_last(h, left(h.enemy, 0), 0, s, a.end);
+        }
+        assert(king_move(b, w, s, a));
+        king_capture(b, w, a);
+        assert(crate::rules::captures(b, w, a));
+        if l0.contains(m) {
+            assert(!few(a.end));
+        } else {
+            assert(l1.contains(m) || some_kings(b, w, on, i, a));
+            if some_men(b, w, all, 4, a) {
+                let (d, t) = choose|d: int, t: int| 0 <= d < 4 && 0 <= t < 32 && #[trigger] man_move(b, w, d, t, a) && (all || further(b, w, t));
+                reveal(man_move);
+            } else {
+                assert(some_kings(b, w, on, i, a));
+                let j = choose|j: int| 0 <= j < i && king_move(b, w, #[trigger] on[j] as int, a);
+                assert(on[j] != on[i]);
+                assert(false);
+            }
+        }
+    }
+}
+
+/// The ghost list of single jumps does not meet the captures of kings.
+proof fn kings_counted(b: Pieces, w: bool, on: Seq<u32>, l0: Seq<Move>, l1: Seq<Move>, l2: Seq<Move>, skip: Seq<Move>, n: nat)
+    requires
+        fine(b),
+        on == elements(own(b, w) & b.kings),
+        men_listed(b, w, l0, l1, skip, n),
+        forall|m: Move| #[trigger] l0.contains(m) ==> l1.contains(m),
+        adds(l1, l2, true, |a: Act| some_kings(b, w, on, on.len() as int, a)),
+        l2.no_duplicates(),
+    ensures
+        captures_listed(b, w, l0, l2, skip, n),
+{
+    hide(man_move);
+    hide(king_move);
+    broadcast use sets;
+    elements_are(own(b, w) & b.kings);
+    joined(l1, skip);
+    joined(l2, skip);
+    assert forall|m: Move| #[trigger] l1.contains(m) implies l2.contains(m) by {}
+    assert forall|m: Move| #[trigger] l2.contains(m) implies !skip.contains(m) by {
+        if skip.contains(m) && !l1.contains(m) {
+            assert((l1 + skip).contains(m));
+            assert(!l0.contains(m));
+            let (d, t) = choose|d: int, t: int| 0 <= d < 4 && 0 <= t < 32 && #[trigger] man_move(b, w, d, t, act(m)) && (true || further(b, w, t));
+            let j = choose|j: int| 0 <= j < on.len() && king_move(b, w, #[trigger] on[j] as int, act(m));
+            assert(on.contains(on[j]));
+            reveal(man_move);
+            reveal(king_move);
+        }
+    }
+    assert forall|m: Move| #[trigger] (l2 + skip).contains(m) <==> l0.contains(m) || (well_formed(m, true) && crate::rules::captures(b, w, act(m))) by {
+        let a = act(m);
+        all_captures(b, w, a);
+        assert((l1 + skip).contains(m) == (l1.contains(m) || skip.contains(m)));
+        assert((l2 + skip).contains(m) == (l2.contains(m) || skip.contains(m)));
+        assert((l1 + skip).contains(m) == (l0.contains(m) || (well_formed(m, true) && some_men(b, w, true, 4, a))));
+        assert(l2.contains(m) == (l1.contains(m) || (well_formed(m, true) && some_kings(b, w, on, on.len() as int, a))));
+        assert(crate::rules::captures(b, w, a) == (some_men(b, w, true, 4, a) || some_kings(b, w, on, on.len() as int, a)));
+    }
+}
+
 /// Men and kings together are all.
 proof fn all_captures(b: Pieces, w: bool, a: Act)
     requires
@@ -1924,10 +2835,13 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
     //@{
     requires
         fine(b@),
+        awaits(old(list)@, |a: Act| crate::rules::captures(b@, S::WHITE, a)),
     ensures
         r.0 == can_capture(b@, S::WHITE),
         LIST ==> adds(old(list)@, final(list)@, true, |a: Act| crate::rules::captures(b@, S::WHITE, a)),
         !r.0 ==> final(list)@ == old(list)@,
+        final(list)@.no_duplicates(),
+        !LIST ==> captures_counted(b@, S::WHITE, old(list)@, final(list)@, r.1 as nat),
     //@}
 {
     //@{
@@ -1954,12 +2868,26 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
         men_start(b@, w, men, origins, any);
         all_starts(b@, w);
         adds_not(l0, |a: Act| LIST && some_men(b@, w, LIST, 0, a));
+        assert forall|a: Act| #[trigger] some_men(b@, w, true, 4, a) implies crate::rules::captures(b@, w, a) by {
+            all_captures(b@, w, a);
+        }
+        awaits_as(l0, |a: Act| crate::rules::captures(b@, w, a), |a: Act| some_men(b@, w, true, 4, a));
     }
     //@}
 
+    //@{
+    let ghost mut skip: Seq<Move> = Seq::empty();
+    //@}
     if men & any != 0 {
         found = true;
         counted = men_captures::<S, LIST>(/*@*/Ghost(b@),/*@*/ men, origins, enemy, occ, list);
+        //@{
+        proof {
+            if !LIST {
+                skip = choose|x: Seq<Move>| #[trigger] men_listed(b@, w, l0, list@, x, counted as nat);
+            }
+        }
+        //@}
     }
     //@{
     let ghost by_men = found;
@@ -1967,6 +2895,26 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
     let ghost on = elements(own & b.kings);
     proof {
         elements_are(own & b.kings);
+        elements_once(own & b.kings);
+        if !LIST {
+            if men & any == 0 {
+                joined(l0, skip);
+                assert(skip =~= Seq::<Move>::empty());
+                assert(l0 + skip =~= l0);
+            }
+            assert(men_listed(b@, w, l0, l1, skip, counted as nat));
+        }
+        if men & any == 0 {
+            men_start(b@, w, men, origins, any);
+            assert forall|a: Act| !#[trigger] some_men(b@, w, LIST, 4, a) by {
+                if some_men(b@, w, LIST, 4, a) {
+                    let (d, t) = choose|d: int, t: int| 0 <= d < 4 && 0 <= t < 32 && #[trigger] man_move(b@, w, d, t, a) && (LIST
+                        || further(b@, w, t));
+                    assert(some_men(b@, w, true, 4, a));
+                }
+            }
+            adds_not(l0, |a: Act| some_men(b@, w, LIST, 4, a));
+        }
         if LIST {
             let p = |a: Act| some_men(b@, w, true, 4, a);
             if men & any == 0 {
@@ -1991,6 +2939,11 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
             found == (by_men || some_start(b@, w, on, it.index())),
             !found ==> list@ == l1,
             adds(l1, list@, true, |a: Act| some_kings(b@, w, on, it.index(), a)),
+            adds(l0, l1, true, |a: Act| some_men(b@, w, LIST, 4, a)),
+            awaits(l0, |a: Act| crate::rules::captures(b@, w, a)),
+            on.no_duplicates(),
+            list@.no_duplicates(),
+            !LIST ==> men_listed(b@, w, l0, l1, skip, counted as nat),
         //@}
     {
         //@{
@@ -2003,6 +2956,7 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
         //@{
         proof {
             king_starts(b@, w, sq as int, targets);
+            king_once(b@, w, LIST, on, i, l0, l1, list@);
         }
         //@}
         if targets != 0 {
@@ -2036,6 +2990,11 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
     }
     //@{
     proof {
+        if !LIST {
+            kings_counted(b@, w, on, l0, l1, list@, skip, counted as nat);
+            assert(captures_listed(b@, S::WHITE, old(list)@, list@, skip, counted as nat));
+            assert(captures_counted(b@, S::WHITE, old(list)@, list@, counted as nat));
+        }
         if LIST {
             let p = |a: Act| some_men(b@, w, true, 4, a);
             let q = |a: Act| some_kings(b@, w, on, on.len() as int, a);
@@ -2056,10 +3015,12 @@ pub fn captures<S: Side>(b: &Board, list: &mut MoveList) -> /*@*/(r: /*@*/bool/*
     //@{
     requires
         fine(b@),
+        awaits(old(list)@, |a: Act| crate::rules::captures(b@, S::WHITE, a)),
     ensures
         r == can_capture(b@, S::WHITE),
         adds(old(list)@, final(list)@, true, |a: Act| crate::rules::captures(b@, S::WHITE, a)),
         !r ==> final(list)@ == old(list)@,
+        final(list)@.no_duplicates(),
     //@}
 {
     list_or_count_captures::<S, true>(b, list).0
@@ -2332,7 +3293,10 @@ proof fn one_more_step(w: bool, every: u64, before: u64, m: Move, l0: Seq<Move>,
         forall|i: int| 0 <= i < 64 && #[trigger] contains64(before, i) ==> contains64(every, i),
         u64_trailing_zeros(before) < 64 ==> is_step(m, w, u64_trailing_zeros(before) as int),
         adds(l0, l1, true, |a: Act| some_steps(w, every, before, a)),
+        l0.len() == 0,
+        l1.no_duplicates(),
     ensures
+        l1.push(m).no_duplicates(),
         ({
             let after = before & (before - 1) as u64;
             &&& after < before
@@ -2360,6 +3324,16 @@ proof fn one_more_step(w: bool, every: u64, before: u64, m: Move, l0: Seq<Move>,
         }
     }
     adds_twice(l0, l1, l1.push(m), was, new, is);
+    if l1.contains(m) {
+        assert(!l0.contains(m));
+        let j = choose|j: int| 0 <= j < 64 && #[trigger] contains64(every, j) && !contains64(before, j) && act(m) == man_step(w, j >= 32, j % 32);
+        assert(j != i);
+        reveal(man_step);
+        assert(i % 32 == j % 32);
+        assert((i >= 32) != (j >= 32));
+        assert(unhop(ahead(w, i >= 32), i % 32) != unhop(ahead(w, j >= 32), j % 32));
+    }
+    pushed_once(l1, m);
 }
 
 proof fn no_more_steps(b: Pieces, w: bool, l: u32, r: u32, every: u64, l0: Seq<Move>, l1: Seq<Move>)
@@ -2404,6 +3378,7 @@ pub fn man_quiets<S: Side>(b: &Board, list: &mut MoveList)
         old(list)@.len() == 0,
     ensures
         adds(old(list)@, final(list)@, true, |a: Act| quiet(b@, S::WHITE, a) && !contains(b@.kings, a.from)),
+        final(list)@.no_duplicates(),
     //@}
 {
     //@{
@@ -2433,6 +3408,8 @@ pub fn man_quiets<S: Side>(b: &Board, list: &mut MoveList)
             S::COLOR as usize == if w { 0usize } else { 1 },
             forall|i: int| 0 <= i < 64 && #[trigger] contains64(targets, i) ==> contains64(every, i),
             adds(l0, list@, true, |a: Act| some_steps(w, every, targets, a)),
+            l0.len() == 0,
+            list@.no_duplicates(),
         decreases targets,
         //@}
     {
@@ -2541,6 +3518,7 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
         old(list)@.len() == 0,
     ensures
         forall|m: Move| #[trigger] final(list)@.contains(m) <==> quiet(b@, S::WHITE, act(m)) && well_formed(m, !contains(b@.kings, act(m).from)),
+        final(list)@.no_duplicates(),
     //@}
 {
     //@{
@@ -2557,6 +3535,7 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
     let ghost on = elements(own(b@, w) & b.kings);
     proof {
         elements_are(own(b@, w) & b.kings);
+        elements_once(own(b@, w) & b.kings);
     }
     //@}
     for from in /*@*/it: /*@*/Bits(b.own::<S>() & b.kings)
@@ -2566,6 +3545,9 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
             occ == occupied(b@),
             forall|s: u32| #[trigger] on.contains(s) <==> s < 32 && contains(own(b@, w), s as int) && contains(b@.kings, s as int),
             forall|m: Move| #[trigger] list@.contains(m) <==> l1.contains(m) || some_slides(b@, w, on, it.index(), Seq::empty(), 0, m),
+            forall|m: Move| #[trigger] l1.contains(m) ==> well_formed(m, true),
+            on.no_duplicates(),
+            list@.no_duplicates(),
         //@}
     {
         //@{
@@ -2579,6 +3561,9 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
             elements_are(reach);
         }
         let ghost to_all = elements(reach);
+        proof {
+            elements_once(reach);
+        }
         //@}
         for to in /*@*/it2: /*@*/Bits(king_reach(from, occ))
             //@{
@@ -2589,6 +3574,10 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
                 on[n] == from,
                 forall|t: u32| #[trigger] to_all.contains(t) ==> t < 32,
                 forall|m: Move| #[trigger] list@.contains(m) <==> l1.contains(m) || some_slides(b@, w, on, n, to_all, it2.index(), m),
+                to_all.no_duplicates(),
+                list@.no_duplicates(),
+                on.no_duplicates(),
+                forall|m: Move| #[trigger] l1.contains(m) ==> well_formed(m, true),
             //@}
         {
             //@{
@@ -2602,6 +3591,18 @@ pub fn quiets<S: Side>(b: &Board, list: &mut MoveList)
                 let last = list@.last();
                 pushed(l2, last);
                 assert(well_formed(last, false));
+                if l2.contains(last) {
+                    assert(!l1.contains(last));
+                    assert(some_slides(b@, w, on, n, to_all, k, last));
+                    if exists|j: int| 0 <= j < n && #[trigger] on[j] == act(last).from && king_step(b@, w, act(last).from, act(last).end.to) {
+                        let j = choose|j: int| 0 <= j < n && #[trigger] on[j] == act(last).from && king_step(b@, w, act(last).from, act(last).end.to);
+                        assert(on[j] == on[n]);
+                    } else {
+                        let x = choose|x: int| 0 <= x < k && #[trigger] to_all[x] == act(last).end.to;
+                        assert(to_all[x] == to_all[k]);
+                    }
+                }
+                pushed_once(l2, last);
                 assert(act(last) == (Act { from: from as int, end: End { to: to as int, taken: 0, king: true } }));
                 assert forall|m: Move| some_slides(b@, w, on, n, to_all, k + 1, m) == (#[trigger] some_slides(b@, w, on, n, to_all, k, m) || m == last) by {
                     if some_slides(b@, w, on, n, to_all, k + 1, m) && !some_slides(b@, w, on, n, to_all, k, m) {
@@ -2738,6 +3739,7 @@ pub fn generate<S: Side>(b: &Board, list: &mut MoveList) -> /*@*/(r: /*@*/bool/*
     ensures
         forall|m: Move| #[trigger] final(list)@.contains(m) <==> is_move(b@, S::WHITE, m),
         r == exists|a: Act| crate::rules::captures(b@, S::WHITE, a),
+        final(list)@.no_duplicates(),
     //@}
 {
     //@{
@@ -2756,11 +3758,286 @@ pub fn generate<S: Side>(b: &Board, list: &mut MoveList) -> /*@*/(r: /*@*/bool/*
     }
     //@}
     list.clear();
+    //@{
+    proof {
+        assert(list@.no_duplicates());
+        assert(forall|m: Move| !#[trigger] list@.contains(m));
+    }
+    //@}
     if captures::<S>(b, list) {
         return true;
     }
     quiets::<S>(b, list);
     false
+}
+
+//@{
+/// With a capture on the board, the legal moves are the captures.
+proof fn moves_are_captures(b: Pieces, w: bool, m: Move)
+    requires
+        fine(b),
+        can_capture(b, w),
+    ensures
+        is_move(b, w, m) == (well_formed(m, true) && crate::rules::captures(b, w, act(m))),
+{
+    hide(quiet);
+    can_capture_is(b, w);
+    if crate::rules::captures(b, w, act(m)) {
+        captures_take(b, w, act(m));
+    }
+}
+
+/// Without one, they are the quiet moves.
+proof fn moves_are_quiet(b: Pieces, w: bool, m: Move)
+    requires
+        !can_capture(b, w),
+    ensures
+        is_move(b, w, m) == (quiet(b, w, act(m)) && well_formed(m, !contains(b.kings, act(m).from))),
+{
+    hide(crate::rules::captures);
+    can_capture_is(b, w);
+}
+
+/// The quiet moves of men, written down.
+proof fn men_steps(b: Pieces, w: bool, l: u32, r: u32) -> (all: Seq<Move>)
+    requires
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(l, t) == steps_to(b, w, false, t),
+        forall|t: int| 0 <= t < 32 ==> #[trigger] contains(r, t) == steps_to(b, w, true, t),
+    ensures
+        all.no_duplicates(),
+        all.len() == count(l, 32) + count(r, 32),
+        forall|m: Move| #[trigger] all.contains(m) <==> well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from),
+{
+    hide(steps_to);
+    hide(quiet);
+    broadcast use crate::lemmas::sets;
+    let (x, y) = (elements(l), elements(r));
+    elements_are(l);
+    elements_are(r);
+    elements_once(l);
+    elements_once(r);
+    let one = |right: bool, t: int| written(man_step(w, right, t).from, t, 0, contains(promotion(w), t), true);
+    let left = Seq::new(x.len(), |j: int| one(false, x[j] as int));
+    let right = Seq::new(y.len(), |j: int| one(true, y[j] as int));
+    assert forall|right: bool, t: int| 0 <= t < 32 implies well_formed(#[trigger] one(right, t), true) && act(one(right, t)) == man_step(w, right, t) by {
+        hop_fine(ahead(w, right), t);
+        written_is(man_step(w, right, t).from, t, 0, contains(promotion(w), t), true);
+    }
+    assert forall|j: int| 0 <= j < x.len() implies #[trigger] x[j] < 32 by {
+        assert(x.contains(x[j]));
+    }
+    assert forall|j: int| 0 <= j < y.len() implies #[trigger] y[j] < 32 by {
+        assert(y.contains(y[j]));
+    }
+    assert forall|i: int, j: int| 0 <= i < left.len() && 0 <= j < left.len() && i != j implies left[i] != left[j] by {
+        assert(act(left[i]).end.to == x[i] && act(left[j]).end.to == x[j]);
+    }
+    assert forall|i: int, j: int| 0 <= i < right.len() && 0 <= j < right.len() && i != j implies right[i] != right[j] by {
+        assert(act(right[i]).end.to == y[i] && act(right[j]).end.to == y[j]);
+    }
+    assert forall|m: Move| #[trigger] left.contains(m) implies !right.contains(m) by {
+        if right.contains(m) {
+            let i = choose|i: int| 0 <= i < left.len() && left[i] == m;
+            let j = choose|j: int| 0 <= j < right.len() && right[j] == m;
+            assert(act(m) == man_step(w, false, x[i] as int) && act(m) == man_step(w, true, y[j] as int));
+        }
+    }
+    joined(left, right);
+    assert forall|m: Move| #[trigger] (left + right).contains(m) <==> well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from) by {
+        quiet_men(b, w, act(m));
+        if left.contains(m) {
+            let i = choose|i: int| 0 <= i < left.len() && left[i] == m;
+            assert(x.contains(x[i]));
+            assert(steps_to(b, w, false, x[i] as int));
+        }
+        if right.contains(m) {
+            let i = choose|i: int| 0 <= i < right.len() && right[i] == m;
+            assert(y.contains(y[i]));
+            assert(steps_to(b, w, true, y[i] as int));
+        }
+        if well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from) {
+            let (side, t) = choose|side: bool, t: int| 0 <= t < 32 && #[trigger] steps_to(b, w, side, t) && act(m) == man_step(w, side, t);
+            if side {
+                assert(y.contains(t as u32));
+                let j = choose|j: int| 0 <= j < y.len() && y[j] == t as u32;
+                act_is_one(m, right[j], true);
+                assert(right.contains(right[j]));
+            } else {
+                assert(x.contains(t as u32));
+                let j = choose|j: int| 0 <= j < x.len() && x[j] == t as u32;
+                act_is_one(m, left[j], true);
+                assert(left.contains(left[j]));
+            }
+        }
+    }
+    left + right
+}
+
+/// The quiet moves of the next king.
+proof fn king_slides(b: Pieces, w: bool, on: Seq<u32>, n: int, reach: u32, all: Seq<Move>) -> (more: Seq<Move>)
+    requires
+        0 <= n < on.len(),
+        on.no_duplicates(),
+        on[n] < 32,
+        contains(own(b, w), on[n] as int),
+        contains(b.kings, on[n] as int),
+        reach_is(reach, occupied(b), on[n] as int),
+        all.no_duplicates(),
+        forall|m: Move| #[trigger] all.contains(m) <==> (well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from))
+            || some_slides(b, w, on, n, Seq::empty(), 0, m),
+    ensures
+        more.no_duplicates(),
+        more.len() == all.len() + count(reach, 32),
+        forall|m: Move| #[trigger] more.contains(m) <==> (well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from))
+            || some_slides(b, w, on, n + 1, Seq::empty(), 0, m),
+{
+    hide(quiet);
+    hide(reaches);
+    let to = elements(reach);
+    elements_are(reach);
+    elements_once(reach);
+    let s = on[n] as int;
+    let new = Seq::new(to.len(), |j: int| written(s, to[j] as int, 0, true, false));
+    assert forall|j: int| 0 <= j < to.len() implies #[trigger] to[j] < 32 && well_formed(new[j], false) && act(new[j]) == (Act {
+        from: s, end: End { to: to[j] as int, taken: 0, king: true } }) by {
+        assert(to.contains(to[j]));
+        written_is(s, to[j] as int, 0, true, false);
+    }
+    assert forall|i: int, j: int| 0 <= i < new.len() && 0 <= j < new.len() && i != j implies new[i] != new[j] by {
+        assert(act(new[i]).end.to == to[i] && act(new[j]).end.to == to[j]);
+    }
+    assert forall|m: Move| #[trigger] all.contains(m) implies !new.contains(m) by {
+        if new.contains(m) {
+            let j = choose|j: int| 0 <= j < new.len() && new[j] == m;
+            if some_slides(b, w, on, n, Seq::empty(), 0, m) {
+                let k = choose|k: int| 0 <= k < n && #[trigger] on[k] == act(m).from && king_step(b, w, act(m).from, act(m).end.to);
+                assert(on[k] == on[n]);
+            }
+        }
+    }
+    joined(all, new);
+    assert forall|m: Move| #[trigger] (all + new).contains(m) <==> (well_formed(m, true) && quiet(b, w, act(m)) && !contains(b.kings, act(m).from))
+        || some_slides(b, w, on, n + 1, Seq::empty(), 0, m) by {
+        one_more_king(b, w, on, n, to, m);
+        if new.contains(m) {
+            let j = choose|j: int| 0 <= j < new.len() && new[j] == m;
+            assert(some_slides(b, w, on, n, to, to.len() as int, m));
+        }
+        if some_slides(b, w, on, n, to, to.len() as int, m) && !some_slides(b, w, on, n, Seq::empty(), 0, m) {
+            let i = choose|i: int| 0 <= i < to.len() && #[trigger] to[i] == act(m).end.to;
+            act_is_one(m, new[i], false);
+            assert(new.contains(new[i]));
+        }
+    }
+    all + new
+}
+
+//@}
+/// Number of legal moves, without listing the quiet ones.
+#[inline(always)]
+pub fn count_moves<S: Side>(b: &Board, list: &mut MoveList) -> /*@*/(count: /*@*/u64/*@*/)/*@*/
+    //@{
+    requires
+        fine(b@),
+    ensures
+        forall|l: Seq<Move>| l.no_duplicates() && (forall|m: Move| #[trigger] l.contains(m) <==> is_move(b@, S::WHITE, m)) ==> l.len() == count,
+    //@}
+{
+    //@{
+    hide(quiet);
+    hide(reaches);
+    broadcast use crate::lemmas::sets;
+    let ghost w = S::WHITE;
+    //@}
+    list.clear();
+    //@{
+    let ghost l0 = list@;
+    proof {
+        assert(list@.no_duplicates());
+        assert(forall|m: Move| !#[trigger] list@.contains(m));
+    }
+    //@}
+    let (found, counted) = list_or_count_captures::<S, false>(b, list);
+    if found {
+        //@{
+        proof {
+            let skip = choose|x: Seq<Move>| #[trigger] captures_listed(b@, w, l0, list@, x, counted as nat);
+            assert forall|l: Seq<Move>| l.no_duplicates() && (forall|m: Move| #[trigger] l.contains(m) <==> is_move(b@, w, m)) implies l.len()
+                == list@.len() + counted by {
+                assert forall|m: Move| #[trigger] (list@ + skip).contains(m) <==> l.contains(m) by {
+                    moves_are_captures(b@, w, m);
+                }
+                same_length(list@ + skip, l);
+            }
+        }
+        //@}
+        return list.len() as u64 + counted as u64;
+    }
+    let occ = b.occupied();
+    let own = b.own::<S>();
+    let (l, r) = man_targets::<S>(own & !b.kings, !occ);
+    //@{
+    let ghost on = elements(own & b.kings);
+    let ghost mut all: Seq<Move> = Seq::empty();
+    proof {
+        side_is::<S>();
+        targets_of_men(b@, w, own & !b.kings, !occ, l, r);
+        all = men_steps(b@, w, l, r);
+        count_ones_is(l);
+        count_ones_is(r);
+        elements_are(own & b.kings);
+        elements_once(own & b.kings);
+        count_ones_is(own & b.kings);
+        assert forall|m: Move| #[trigger] all.contains(m) <==> (well_formed(m, true) && quiet(b@, w, act(m)) && !contains(b.kings, act(m).from))
+            || some_slides(b@, w, on, 0, Seq::empty(), 0, m) by {}
+    }
+    //@}
+    let mut n = l.count_ones() + r.count_ones();
+    for sq in /*@*/it: /*@*/Bits(own & b.kings)
+        //@{
+        invariant
+            it.seq() == on,
+            w == S::WHITE,
+            occ == occupied(b@),
+            own == crate::rules::own(b@, w),
+            on.no_duplicates(),
+            on.len() <= 32,
+            forall|s: u32| #[trigger] on.contains(s) <==> s < 32 && contains(own & b.kings, s as int),
+            all.no_duplicates(),
+            all.len() == n,
+            n <= 64 + 32 * it.index(),
+            forall|m: Move| #[trigger] all.contains(m) <==> (well_formed(m, true) && quiet(b@, w, act(m)) && !contains(b.kings, act(m).from))
+                || some_slides(b@, w, on, it.index(), Seq::empty(), 0, m),
+        //@}
+    {
+        //@{
+        broadcast use crate::lemmas::sets;
+        let ghost i = it.index();
+        let ghost n0 = n;
+        assert(on.contains(sq));
+        //@}
+        n += king_reach(sq, occ).count_ones();
+        //@{
+        proof {
+            let reach = choose|x: u32| #[trigger] reach_is(x, occ, sq as int) && n == n0 + (vstd::bits::nat_count_ones(x as nat) as u32);
+            count_ones_is(reach);
+            all = king_slides(b@, w, on, i, reach, all);
+        }
+        //@}
+    }
+    //@{
+    proof {
+        assert forall|l: Seq<Move>| l.no_duplicates() && (forall|m: Move| #[trigger] l.contains(m) <==> is_move(b@, w, m)) implies l.len() == n by {
+            assert forall|m: Move| #[trigger] all.contains(m) <==> l.contains(m) by {
+                moves_are_quiet(b@, w, m);
+                all_kings(b@, w, on, m);
+                assert(well_formed(m, true) ==> !well_formed(m, false));
+            }
+            same_length(all, l);
+        }
+    }
+    //@}
+    n as u64
 }
 
 /// Legal moves of a position whose side to move is only known at run time.
@@ -2771,6 +4048,7 @@ pub fn legal_moves(p: &Position, list: &mut MoveList) -> /*@*/(r: /*@*/bool/*@*/
     ensures
         forall|m: Move| #[trigger] final(list)@.contains(m) <==> is_move(p.board@, white_to_move(*p), m),
         r == exists|a: Act| crate::rules::captures(p.board@, white_to_move(*p), a),
+        final(list)@.no_duplicates(),
     //@}
 {
     //@{

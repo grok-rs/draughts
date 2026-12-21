@@ -9,6 +9,7 @@ mod captures;
 mod first_jumps;
 mod legal;
 mod starts;
+mod once;
 mod quiet;
 mod play;
 mod movegen;

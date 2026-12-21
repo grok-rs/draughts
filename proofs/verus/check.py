@@ -223,6 +223,9 @@ BUGS = [
     ("movegen.rs", "(men.rotate_left(7) & empty & !FILE_H,", "(men.rotate_left(7) & empty,", "quiet moves wrap around the board"),
     ("movegen.rs", "if captures::<S>(b, list) {\n        return true;\n    }", "captures::<S>(b, list);", "quiet moves although there is a capture"),
     ("movegen.rs", "has_quiet::<S>(b) || has_capture::<S>(b)", "has_quiet::<S>(b)", "no moves although there is a capture"),
+    ("movegen.rs", "if captured.count_ones() >= 4 && self.list", "if captured.count_ones() >= 5 && self.list", "a capture of four pieces is listed twice"),
+    ("movegen.rs", "return list.len() as u64 + counted as u64;", "return list.len() as u64;", "single jumps are not counted"),
+    ("movegen.rs", "let mut n = l.count_ones() + r.count_ones();", "let mut n = l.count_ones() + l.count_ones();", "a wrong count of quiet moves"),
 ]
 
 

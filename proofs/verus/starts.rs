@@ -204,6 +204,7 @@ pub proof fn goes_on_well(b: Pieces, white: bool, d: int, t: int)
             &&& 0 <= unhop(d, t) < 32
             &&& sound(h)
             &&& bit(unhop(d, t)) != 0
+            &&& !contains(h.occ, t)
             &&& contains(h.last, t) ==> line_is_closed(plain(h), bit(unhop(d, t)), t, d % 2)
             &&& forall|e: End| #[trigger] finishes(h, true, bit(unhop(d, t)), t, e) == finishes(plain(h), true, bit(unhop(d, t)), t, e)
         }),
@@ -223,6 +224,9 @@ pub proof fn goes_on_well(b: Pieces, white: bool, d: int, t: int)
     first_of_bit(v);
     hunts_are_sound(b, white, s);
     first_jump(b, white, s, d, End { to: 0, taken: 0, king: false });
+    assert(!contains(h.occ, t)) by {
+        broadcast use sets;
+    }
     assert forall|e: End| #[trigger] finishes(h, true, bit(v), t, e) == finishes(plain(h), true, bit(v), t, e) by {
         reveal(finishes);
         kings_need_no_last(h, left(h.enemy, bit(v)), bit(v), t, e);
