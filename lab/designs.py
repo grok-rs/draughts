@@ -430,9 +430,19 @@ def engine_file(path, out):
     if centre:
         parts += [whole(w["centre bias"][0, ours], q, "<i4")]
     by_set = lambda x: x.reshape(inputs, -1, units).transpose(1, 0, 2)
-    parts += [whole(by_set(w["before"]), Q_WEIGHT, "i1")]
+    before = np.rint(by_set(w["before"]) * Q_WEIGHT)
     if centre:
-        parts += [whole(by_set(w["before centre"])[ours], Q_WEIGHT, "i1")]
+        # Training has no limit for these, and after many steps a few need more than 8 bits. The engine only uses sums of
+        # both kinds: what is too much for one goes to the other, and what fits neither is clipped, as the engine would.
+        more = np.rint(by_set(w["before centre"])[ours] * Q_WEIGHT)
+        moved = np.maximum(more.max(0) - 127, 0) + np.minimum(more.min(0) + 128, 0)
+        wanted = before[:, None] + more
+        before, more = np.clip(before + moved, -128, 127), np.clip(more - moved, -128, 127)
+        if changed := int((np.clip(before[:, None] + more, -128, 127) != wanted).sum()):
+            print(f"{Path(out).name}: {changed} of {wanted.size} sums of first weights clipped to 8 bits", flush=True)
+    parts += [whole(before, 1, "i1")]
+    if centre:
+        parts += [whole(more, 1, "i1")]
     parts += [whole(w["before bias"], Q_IN * Q_WEIGHT, "<i4"), whole(w["after"], Q_LAST, "i1")]
     parts += [whole(w[f"stack {i}"], Q_WEIGHT, "i1") for i in range(1, stack)]
     stack_bias = whole(w["stack bias"], Q_IN, "<i2")

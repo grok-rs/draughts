@@ -54,11 +54,12 @@ class Programs:
         self._run(command)
         self.tables = folder
 
-    def generate(self, network, positions, nodes, threads, out):
-        """Plays games; returns positions per second."""
+    def generate(self, network, positions, nodes, threads, out, visited=0, visited_nodes=2000):
+        """Plays games; returns positions per second, those visited by the searches included."""
         seed = int.from_bytes(os.urandom(8), "little")
         command = [self.selfplay, "generate", "--out", out, "--positions", positions, "--nodes", nodes]
         command += ["--threads", threads, "--seed", seed, "--tables", self.tables]
+        command += ["--visited", visited, "--visited-nodes", visited_nodes]
         text = self._run(command + (["--network", network] if network else []))
         return float(re.search(r"([\d.]+)/s\s*$", text)[1])
 

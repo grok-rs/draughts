@@ -9,9 +9,9 @@ QUOTA = 30  # hours of GPU sessions that Kaggle gives in a week
 
 
 def kind(work):
-    """self-play, gate, experiment, progress, tune, or gpu train, gpu experiment, gpu screen, or failures."""
+    """self-play, gate, experiment, progress, trial, tune, or gpu train, gpu experiment, gpu screen, or failures."""
     first, second, *_ = work.path.split("/")
-    names = {"data": "self-play", "matches": second, "tunes": "tune", "gpu": f"gpu {second}", "screens": "gpu screen"}
+    names = {"data": "self-play", "matches": second, "tunes": "tune", "gpu": f"gpu {second}", "screens": "gpu screen", "trials": "gpu screen"}
     return names.get(first, first)
 
 

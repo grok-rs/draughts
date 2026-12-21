@@ -6,13 +6,17 @@
     code/bundle.tar.gz                   engine and lab sources
     champions/0003.json                  the third network that became best
     data/0003/<session>-<n>-....bin      games the third champion played with itself
+    data/0003/<session>-<n>-..._visited.bin   the same, and positions that its searches evaluated
     nets/g0003-a0-v1.bin, .json, .log    candidate: trained while champion 3 reigned,
                                          first attempt, second variant
     recipes/0002.py, .json               training program in use: the highest number
     bench/0001.json, 0001-holdout.bin    frozen data for comparing recipes
     bench/0002.request                   somebody wants a newer one
     experiments/e0007/recipe.py, meta.json, s0.bin, s0.json, s0.log
-    screens/<recipe>-b0001/<as for matches>.json   a group with settings the lab made up
+    trials/<recipe>-b0001/<session>-<n>-<end>-<seconds>.json   a group with settings the lab made up
+    trials/<recipe>-b0001/<session>-<n>/m0.bin, ...   its networks, which play the first one:
+                                         matches/trial/<session>-<n>.<member>--0/
+    screens/                             older groups, of which only the losses are known
     matches/<kind>/<a>--<b>/<session>-<n>-<end>-<seconds>_<pairs>_<faults>
     tunes/0001.json                      numbers of the search to be tuned, see `tuning.py`
     tunes/0001/<as for matches>          one batch of games with moved numbers
@@ -36,6 +40,7 @@ import ast
 import functools
 import hashlib
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
@@ -50,6 +55,9 @@ DEFAULTS = {
     "nodes": 5000,
     "chunk_minutes": 10,
     "tables_pieces": 6,
+    # Positions that each search of a game evaluated, labelled by searches of their own.
+    "visited": 2,
+    "visited_nodes": 2000,
     # A training attempt needs this many positions of the current champion
     # (by generation, the last entry repeats). If all candidates of an attempt
     # fail, the next attempt waits for as many again.
@@ -61,6 +69,11 @@ DEFAULTS = {
     "variants": [{}, {"HIDDEN": 256}],
     "train_seconds": {"cuda": 900, "cpu": 3600},
     "group": 8,  # networks a GPU trains at once, if the recipe can
+    # For variants with a DESIGN of deepnet.py: they learn slower and gain from more data. With equal variants each GPU
+    # trains other seeds. 4,500 seconds were 110,000 steps for two networks of width 256 on a T4.
+    "design_seconds": 4800,
+    "design_group": 2,
+    "design_window_positions": 300_000_000,
     "cpu_training_after_minutes": 30,
     # Matches.
     "movetime_ms": 20,
@@ -89,6 +102,12 @@ DEFAULTS = {
     # row have led to nothing.
     "research_hours": 20,
     "screens": 48,
+    # The settings are compared by games: this many pairs for each network, and
+    # no new groups while this many wait for them, since a GPU trains faster
+    # than the processors play. Like tuning the search, see below, these games
+    # take turns with self-play.
+    "trial_pairs": 100,
+    "trials_waiting": 6,
     # Tuning the search: size, and seconds for it per second of self-play. With
     # `tune_every` it starts by itself after that many new champions.
     "tune_pairs": 30_000,
@@ -104,6 +123,7 @@ DEFAULTS = {
 }
 
 HANDCRAFTED = "handcrafted"
+VISITED = "_visited.bin"
 MAX_CLAIMS = 3
 
 
@@ -189,11 +209,18 @@ class State:
         return self.hub.fixed_json(f"champions/{number:04}.json")["net"]
 
     def data_files(self, number):
+        """The oldest first, but those with positions from searches last."""
         prefix = f"data/{number:04}/"
-        return sorted(p for p in self.files if p.startswith(prefix) and p.endswith(".bin"))
+        ends = {w.path: w.end for w in self.work}
+        files = (p for p in self.files if p.startswith(prefix) and p.endswith(".bin"))
+        return sorted(files, key=lambda p: (p.endswith(VISITED), ends.get(p, 0), p))
 
     def positions(self, number):
         return sum(self.files[p] for p in self.data_files(number)) // SAMPLE
+
+    def visited_positions(self):
+        """In files that have positions from searches."""
+        return sum(size for p, size in self.files.items() if p.startswith("data/") and p.endswith(VISITED)) // SAMPLE
 
     def total_positions(self):
         return sum(size for p, size in self.files.items() if p.startswith("data/")) // SAMPLE
@@ -345,10 +372,12 @@ class State:
         return tasks
 
     def judge(self, name):
-        """`running`, `crashed`, `worse loss`, `playing`, `better`, `not better`
-        or `abandoned`: nobody will work on it again."""
+        """`waiting` for the next benchmark, `running`, `crashed`, `worse loss`,
+        `playing`, `better`, `not better` or `abandoned`: nobody will work on it again."""
         meta, losses = self.meta(name), self.losses(name)
         base = meta["baseline"]
+        if meta["bench"] > self.bench() and base.startswith(f"r{self.recipe():04}-"):
+            return "waiting"
         if None in losses.values():
             return "crashed"
         outdated = base != self.baseline()
@@ -404,11 +433,27 @@ class State:
         """Folder of the screens that can be compared: the same bench, program and untuned settings."""
         rest = {k: v for k, v in self.settings(self.baseline()).items() if k not in self.tune()}
         content = self.source(self.baseline()) + json.dumps(rest, sort_keys=True).encode()
-        return f"screens/{hashlib.sha256(content).hexdigest()[:8]}-b{self.bench():04}"
+        return f"trials/{hashlib.sha256(content).hexdigest()[:8]}-b{self.bench():04}"
 
     def screens(self):
         folder = self.series() + "/"
-        return sorted(p for p in self.files if p.startswith(folder))
+        return sorted(p for p in self.files if p.startswith(folder) and p.endswith(".json"))
+
+    def trials(self, path):
+        """(member, its match, its networks) of a screen, without those that crashed."""
+        folder, name = path.rsplit("/", 1)
+        label = "-".join(name.split("-")[:2])
+        members = self.hub.fixed_json(path)["members"]
+        nets = lambda i: (f"{folder}/{label}/m{i}", f"{folder}/{label}/m0")
+        return [(m, f"trial/{label}.{i}--0", nets(i)) for i, m in enumerate(members) if i and m["loss"] is not None]
+
+    def unplayed(self, path):
+        """The matches that a screen still needs."""
+        return [(key, nets) for _, key, nets in self.trials(path) if sum(self.pairs(key)) < self.config["trial_pairs"]]
+
+    def played(self):
+        """Screens whose games are all played."""
+        return [path for path in self.screens() if not self.unplayed(path)]
 
     def own_experiments(self):
         """Those that came out of the present series."""
@@ -416,38 +461,77 @@ class State:
         return [e for e in self.experiments() if self.meta(e).get("series") == series]
 
     def screens_since(self):
-        """Groups trained since the lab last proposed something."""
-        return len(self.screens()) - max((self.meta(e)["screens"] for e in self.own_experiments()), default=0)
+        """Groups trained and played since the lab last proposed something."""
+        return len(self.played()) - max((self.meta(e)["screens"] for e in self.own_experiments()), default=0)
+
+    def bench_is_outdated(self):
+        """Whether the benchmark is older than positions from searches. What it says is of little use then."""
+        if not self.bench() or not self.config["visited"]:
+            return False
+        return not self.hub.fixed_json(f"bench/{self.bench():04}.json").get("visited")
+
+    def research_goes_on(self):
+        if not self.bench() or self.bench_is_outdated() or not self.tune():
+            return False
+        if self.screens_since() >= self.config["screens"]:
+            return False
+        return self.gpu_hours() < self.config["research_hours"]
+
+    def trial_tasks(self):
+        """Games between the networks of a screen, the oldest first."""
+        if not self.bench() or not self.tune():
+            return []
+        waiting = sorted((path for path in self.screens() if self.unplayed(path)), key=lambda p: p.split("-")[-2:])
+        pairs = self.config["trial_pairs"]
+        return [Task("match", key, {"nets": [nets], "pairs": pairs}) for p in waiting for key, nets in self.unplayed(p)]
 
     def screen_tasks(self):
-        if not self.bench() or not self.tune() or self.screens_since() >= self.config["screens"]:
+        if not self.research_goes_on():
             return []
-        if self.gpu_hours() >= self.config["research_hours"]:
+        if len(self.screens()) - len(self.played()) >= self.config["trials_waiting"]:
             return []
         # Always the same task: what is tried is random, so nobody has to reserve anything.
         return [Task("screen", self.series())]
 
     def screen_runs(self):
-        """Every network so far, for `propose`."""
+        """What is known of the strength of settings, for `propose`: screens, and experiments that were played."""
         from propose import encode  # needs numpy, which lab.py does without
 
         tune, runs = self.tune(), []
         for path in self.screens():
-            runs += [(encode(m["set"], tune), m["loss"], path) for m in self.hub.fixed_json(path)["members"]]
-        for e in self.own_experiments():
-            places = [encode(x, tune) for x in (self.settings(self.meta(e)["baseline"]), self.settings(e))]
-            for seed, run in self.runs(e).items():
-                if run.get("control"):
-                    runs += zip(places, (run["control"], run["loss"]), [f"{e}-{seed}"] * 2)
+            members = self.hub.fixed_json(path)["members"]
+            found = [(encode(m["set"], tune), None, 0.0, path) for m in members if m["loss"] is None]
+            for member, key, _ in self.trials(path):
+                if sum(self.pairs(key)):
+                    found.append((encode(member["set"], tune), *self.deficit(key), path))
+            if found:
+                runs += [(encode(members[0]["set"], tune), 0.0, 0.0, path), *found]
+        for e in self.experiments():
+            key = self.experiment_key(e)
+            if self.meta(e)["bench"] != self.bench() or sum(self.pairs(key)) < stats.MIN_PAIRS:
+                continue
+            if any(self.source(n) != self.source(self.baseline()) for n in (e, self.meta(e)["baseline"])):
+                continue
+            # Only numbers that may be tuned make the difference.
+            first, then = self.settings(self.meta(e)["baseline"]), self.settings(e)
+            now = self.settings(self.baseline())
+            if all(x.get(k) == now.get(k) for x in (first, then) for k in {*now, *x} - {*tune}):
+                runs += [(encode(first, tune), 0.0, 0.0, e), (encode(then, tune), *self.deficit(key), e)]
         return runs
+
+    def deficit(self, key):
+        """Elo that the first player of a match lacks, and the standard error."""
+        elo, margin = stats.elo(self.pairs(key))
+        # A few pairs may all be alike and then show no spread.
+        return -elo, max(margin / 1.96, 30 / math.sqrt(sum(self.pairs(key))))
 
     def proposal(self):
         """Settings that deserve an experiment, or None.
 
-        The first after 4 screens, the next after another 8, then 16: while a
+        The first after 4 played screens, the next after another 8, then 16: while a
         recipe is in use, every further one is another chance for a false winner.
         """
-        if not self.screen_tasks():
+        if not self.research_goes_on():
             return None
         mine = [e for e in self.own_experiments() if self.meta(e)["baseline"] == self.baseline()]
         if self.screens_since() < 4 * 2 ** len(mine) or any(self.judge(e) in ("running", "playing") for e in mine):
@@ -455,7 +539,7 @@ class State:
         import propose
 
         here = propose.encode(self.settings(self.baseline()), self.tune())
-        place = propose.best(self.screen_runs(), here, len(self.screens()))
+        place = propose.best(self.screen_runs(), here, len(self.played()))
         return None if place is None else propose.decode(place, self.tune())
 
     # Claims.
@@ -571,9 +655,11 @@ class State:
         return tasks
 
     def bench_task(self):
-        """The first benchmark when there is enough data, later ones on request."""
+        """The first benchmark when there is enough data, later ones on request or when it is outdated."""
         number = self.bench() + 1
         wanted = number == 1 or f"bench/{number:04}.request" in self.files
+        # The newest files come first, so half of the new one will have positions from searches.
+        wanted |= self.bench_is_outdated() and self.visited_positions() >= self.config["bench_positions"] // 2
         if not wanted or self.total_positions() < self.config["bench_positions"]:
             return []
         name = f"bench-{number:04}"

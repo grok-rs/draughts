@@ -12,6 +12,7 @@ weights, so that twins differ by their settings and not by luck.
 """
 
 import torch
+import torch.nn.functional as F
 
 import harness
 from harness import BUCKETS, HIDDEN_LIMIT, INPUTS, OUTPUT_LIMIT, QA, QB, SLOPE
@@ -26,21 +27,30 @@ SETTINGS = {
     "RESULT_WEIGHT": 0.4,  # share of the game result in the target; the rest is the search score
     "POWER": 2,  # of the error in the loss
     "EMA": 0,  # share of the training over which the final weights are averaged
+    # How much the positions that searches evaluate count: 0 only games, 1 only searches. The error of a network that
+    # knows games alone is almost three times as large there, see "Positions from searches" in program.md.
+    "VISITED_WEIGHT": 0,
+    "REPEATS": 0,  # 1: a position that is n times in the data counts 1/n each time, 0: as often as it came up
+    "CROSS_ENTROPY": 0,  # its share in the loss, which punishes being sure and wrong; the rest is the power of the error
+    "FACTORS": 0,  # size of helper weights that similar inputs share, see `factors`; summed up at export
     "ROUND": 0,  # 1: train with weights rounded as they will be in the engine
 }
 
 # These concern a whole group; all others may differ from member to member.
 SHARED = ("HIDDEN", "BATCH", "HALF")
 
-# What the lab may tune by itself: the scale and the range. Not RESULT_WEIGHT and
-# POWER: they lower the loss on the holdout without better play (e0001 to e0004),
-# so only `propose --play` can judge them.
+# What the lab may tune by itself, by games: the scale and the range. Few, because every
+# one more makes the search longer. An LR from 0.008 on has lost every match.
 TUNE = {
-    "LR": ("log", 0.0003, 0.03),
-    "LR_END": ("log", 0.000001, 0.001),
-    "WEIGHT_DECAY": ("log", 1e-7, 0.1),
+    "LR": ("log", 0.0005, 0.008),
     "EMA": ("linear", 0.0, 0.2),
+    "RESULT_WEIGHT": ("linear", 0.0, 0.8),
+    "POWER": ("linear", 2.0, 3.0),
+    "VISITED_WEIGHT": ("linear", 0.0, 0.8),
 }
+
+VISITED_SHARE = 0.5  # of a batch
+REPEATED = 10  # at most so many times more often than the others is a position from a search drawn
 
 OUTPUT_SUM_LIMIT = 500  # magnitudes of one bucket's output weights in sum: QA * QA * QB * 512 is 2**31
 SQUARES = torch.arange(32)
@@ -62,6 +72,33 @@ def bucket(white, black):
     return ((count - 1) // 4).clamp(0, BUCKETS - 1)
 
 
+def factors():
+    """What inputs have in common, (INPUTS, kinds of common things).
+
+    A king on c3 is also a piece on c3, a king on the third rank and a king on the c file. What is learned about one
+    input then reaches the others, which matters for those that are rare, such as kings on most squares.
+    """
+    table = torch.zeros(INPUTS, 64 + 32 + 32)
+    for rank in range(8):
+        for file in range(rank % 2, 8, 2):
+            square = ((file + rank) // 2 + 7 * ((rank + 8 - file) // 2)) % 32  # as in the engine's bitboard.rs
+            for kind in range(4):  # own men, own kings, enemy men, enemy kings
+                table[32 * kind + square, [32 * (kind // 2) + square, 64 + 8 * kind + rank, 96 + 8 * kind + file]] = 1
+    return table
+
+
+def copies(white, black, kings):
+    """How often the position at each place occurs."""
+    key = (white.long() & 0xFFFFFFFF | black.long() << 32) * 0x1E3779B97F4A7C15
+    key = (key ^ (key >> 29) ^ (kings.long() & 0xFFFFFFFF)) * 0x3F58476D1CE4E5B9
+    key, order = key.sort()
+    group = torch.cat([key.new_zeros(1), (key[1:] != key[:-1]).long().cumsum(0)])
+    del key
+    counts = group.bincount()[group].float()
+    del group
+    return torch.empty_like(counts).index_copy_(0, order, counts)
+
+
 def value(weights, rounding, views, k):
     """Outputs of all members, (members, batch), for `views`, (2 * batch, INPUTS), own views first."""
     # Steps of the engine's integers; the gradient passes as if there were none.
@@ -74,16 +111,49 @@ def value(weights, rounding, views, k):
     return outputs.gather(2, k[None, :, None].expand(len(outputs), -1, 1))[..., 0]
 
 
-def losses(weights, rounding, result_weight, power, views, k, chance, points):
-    """Sum over the batch for each member. A mean would have gradients too small for 16 bits."""
+def losses(weights, rounding, result_weight, power, visited_weight, repeats, entropy, *batch):
+    """Sum over the batch for each member. A mean would have gradients too small for 16 bits.
+
+    `share` of the batch is from searches. Both kinds are weighted so that searches make up `visited_weight` of the
+    loss; if one kind is missing the other has weight 1.
+    """
+    views, k, chance, points, share, visited, copies = batch
     target = result_weight * points + (1 - result_weight) * chance
-    error = torch.sigmoid(SLOPE * value(weights, rounding, views, k)) - target
-    return (error.abs() ** power).sum(1)
+    logit = SLOPE * value(weights, rounding, views, k)
+    error = (torch.sigmoid(logit) - target).abs() ** power
+    # Less what no network can avoid, and halved: then it equals the squared error of small errors near 50%.
+    surprise = (F.softplus(logit) - logit * target - torch.special.entr(target) - torch.special.entr(1 - target)) / 2
+    error = (1 - entropy) * error + entropy * surprise
+    weight = copies**-repeats
+    of_searches = (weight * visited).sum(1, keepdim=True) / len(visited)
+    of_games = (weight * ~visited).sum(1, keepdim=True) / len(visited)
+    both = (share > 0) & (share < 1)
+    weight = weight * torch.where(
+        visited,
+        torch.where(both, visited_weight, 1.0) / of_searches.clamp(min=1e-9),
+        torch.where(both, 1 - visited_weight, 1.0) / of_games.clamp(min=1e-9),
+    )
+    return (error * weight).sum(1)
 
 
 def inputs(batch):
-    white, black, kings, chance, points = batch
-    return torch.cat(planes(white, black, kings)), bucket(white, black), chance, points
+    white, black, kings, chance, points, visited, copies = batch
+    share = visited.float().mean()
+    return torch.cat(planes(white, black, kings)), bucket(white, black), chance, points, share, visited, copies
+
+
+class Sampler:
+    """Draws positions, more often from searches than they are in the data while there are few of them."""
+
+    def __init__(self, data, batch, wanted):
+        kinds = [(~data.visited).nonzero()[:, 0].int(), data.visited.nonzero()[:, 0].int()]
+        share = min(VISITED_SHARE, REPEATED * len(kinds[1]) / data.size) if wanted else 0
+        count = round(batch * share)
+        self.kinds = [(kind, n) for kind, n in zip(kinds, (batch - count, count)) if n]
+        print(f"positions from games {len(kinds[0])}, from searches {len(kinds[1])}, {share:.0%} of a batch", flush=True)
+
+    def draw(self, device):
+        return torch.cat([kind[torch.randint(len(kind), (n,), device=device)] for kind, n in self.kinds])
 
 
 class Group:
@@ -96,6 +166,12 @@ class Group:
         self.width = members[0][1]["HIDDEN"]
         single = [self.initial(seed) for seed, _ in members]
         self.weights = [torch.stack(w).to(device).requires_grad_() for w in zip(*single)]
+        self.factors = None
+        if any(c["FACTORS"] for _, c in members):
+            table = factors().to(device)
+            self.factors = self.column("FACTORS", members, device)[:, None, None] * table
+            # They start at zero, so a twin without them starts equal.
+            self.weights.append(torch.zeros(len(members), table.shape[1], self.width, device=device, requires_grad=True))
         self.mean, self.square, self.average = ([w.detach().clone() for w in self.weights] for _ in range(3))
         for moment in (*self.mean, *self.square):
             moment.zero_()
@@ -104,11 +180,19 @@ class Group:
             setattr(self, name.lower(), self.column(name, members, device)[:, None, None])
         # What `losses` needs besides the weights.
         self.about = [self.column("ROUND", members, device)[:, None, None]]
-        self.about += [self.column(name, members, device)[:, None] for name in ("RESULT_WEIGHT", "POWER")]
+        names = ("RESULT_WEIGHT", "POWER", "VISITED_WEIGHT", "REPEATS", "CROSS_ENTROPY")
+        self.about += [self.column(name, members, device)[:, None] for name in names]
 
     @staticmethod
     def column(name, members, device):
         return torch.tensor([float(c[name]) for _, c in members], device=device)
+
+    def folded(self, weights):
+        """Those of the engine: the helper weights are added to the columns."""
+        if self.factors is None:
+            return weights
+        columns, bias, output, output_bias, shared = weights
+        return [columns + self.factors @ shared, bias, output, output_bias]
 
     def initial(self, seed):
         """Weights of one network: columns, bias, output by view and bucket, output bias."""
@@ -131,8 +215,12 @@ class Group:
             square.lerp_(gradient * gradient, 0.001)
             w.mul_(decay).sub_(rate * mean / ((square / (1 - 0.999**self.steps)).sqrt() + 1e-8))
             w.grad = None
-        columns, bias, output, _ = self.weights
-        columns.clamp_(-HIDDEN_LIMIT, HIDDEN_LIMIT)
+        columns, bias, output = self.weights[:3]
+        if self.factors is None:
+            columns.clamp_(-HIDDEN_LIMIT, HIDDEN_LIMIT)
+        else:
+            whole = self.folded(self.weights)[0]
+            columns.add_(whole.clamp(-HIDDEN_LIMIT, HIDDEN_LIMIT) - whole)
         bias.clamp_(-HIDDEN_LIMIT, HIDDEN_LIMIT)
         output.clamp_(-OUTPUT_LIMIT, OUTPUT_LIMIT)
         output.mul_((OUTPUT_SUM_LIMIT / output.abs().sum(1, keepdim=True)).clamp(max=1))
@@ -147,12 +235,13 @@ class Group:
     @torch.no_grad()
     def validate(self, data):
         """Loss of the averaged weights on positions held back, one number per member."""
-        parts = list(zip(*(data.validation[name].split(16384) for name in data.FIELDS)))
-        sums = sum(losses(self.average, *self.about, *inputs(p)) for p in parts)
+        parts = list(zip(*(data.validation[name].split(16384) for name in (*data.FIELDS, "visited"))))
+        weights = self.folded(self.average)
+        sums = sum(losses(weights, *self.about, *inputs((*p, torch.ones_like(p[3])))) for p in parts)
         return [x / len(data.validation["white"]) for x in sums.tolist()]
 
     def export(self, paths):
-        columns, bias, output, output_bias = (w.detach().cpu().numpy() for w in self.average)
+        columns, bias, output, output_bias = (w.detach().cpu().numpy() for w in self.folded(self.average))
         for i, path in enumerate(paths):
             by_bucket = output[i].T.reshape(BUCKETS, 2, self.width)
             try:
@@ -175,15 +264,23 @@ def main():
     members = [(m["seed"], {**SETTINGS, **m["set"]}) for m in given]
     common, device = members[0][1], torch.device(args.device)
     batch = common["BATCH"]
-    data = harness.Data(args.data, device)
+    data = harness.Data(args.data, device, searches=True)
     group = Group(members, device)
     fast = device.type == "cuda"
     loss_of = torch.compile(losses) if fast else losses
+    sampler = Sampler(data, batch, any(c["VISITED_WEIGHT"] > 0 for _, c in members))
+    if any(c["REPEATS"] for _, c in members):
+        repeated = copies(data.white, data.black, data.kings)
+        print(f"{(1 / repeated).sum() / data.size:.0%} of the positions are different ones", flush=True)
+    else:
+        repeated = None
 
     def learn():
-        index = torch.randint(data.size, (batch,), device=device)
+        index = sampler.draw(device)
+        seen = torch.ones(batch, device=device) if repeated is None else repeated[index]
+        weights = group.folded(group.weights)
         with torch.autocast("cuda", torch.float16, enabled=fast and bool(common["HALF"])):
-            loss = loss_of(group.weights, *group.about, *inputs(data.batch(index)))
+            loss = loss_of(weights, *group.about, *inputs((*data.batch(index), data.visited[index], seen)))
         loss.sum().backward()
         return loss.detach()
 

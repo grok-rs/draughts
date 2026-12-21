@@ -11,6 +11,7 @@ Any number of sessions may run at once and any of them may be killed; see
 """
 
 import argparse
+import functools
 import json
 import os
 import secrets
@@ -23,12 +24,14 @@ from pathlib import Path
 
 import numpy as np
 
+import deepnet
 import harness
 import propose
+import rescore
 import tuning
 from engine import LAB, Programs, cpus, describe_cpu
 from hub import DirHub, open_hub
-from planner import HANDCRAFTED, State, Task, adopt, grouped, new_experiment, to_json
+from planner import HANDCRAFTED, VISITED, State, Task, adopt, grouped, new_experiment, to_json
 
 MAX_FAILURES = 5
 
@@ -166,10 +169,14 @@ class Worker:
         return {"loss": None} if net is None else harness.score(self.programs.selfplay, net, positions)
 
     def train(self, state, task, device):
-        start, seconds = time.time(), state.config["train_seconds"]["cpu" if device == "cpu" else "cuda"]
+        c, design = state.config, task.detail["variant"].get("DESIGN")
+        if design and device == "cpu":
+            return False  # it would take days
+        start = time.time()
+        seconds = c["design_seconds"] if design else c["train_seconds"]["cpu" if device == "cpu" else "cuda"]
         if self.left() < 1.5 * seconds + 300 or not self.claim(state, task.claims(), 1.5 * seconds + 1200):
             return False
-        files = state.window(state.config["window_positions"])
+        files = state.window(c["design_window_positions" if design else "window_positions"])
         groups = {}
         for path in files:
             groups.setdefault(path.split("/")[1], []).append(path)
@@ -177,9 +184,14 @@ class Worker:
         recipe = self.hub.fetch(f"recipes/{number:04}.py")
         settings = {**self.hub.fixed_json(f"recipes/{number:04}.json").get("set", {}), **task.detail["variant"]}
         # On a GPU several seeds cost little more than one, and the best is kept.
-        seeds = range(state.config["group"] if device != "cpu" and grouped(recipe.read_bytes()) else 1)
-        log(f"training {task.name} x {len(seeds)} on {device}: {len(files)} files, recipe {number}, {settings}")
+        seeds = range(c["group"] if device != "cpu" and grouped(recipe.read_bytes()) else 1)
         folder = self.scratch(task.name)
+        if design:
+            source, recipe = Path(recipe).read_text(), folder / "recipe.py"
+            recipe.write_text(deepnet.source_for(source))
+            size, variant = c["design_group"], int(task.name.rsplit("-v", 1)[1])
+            seeds = range(size * variant, size * (variant + 1))
+        log(f"training {task.name} x {len(seeds)} on {device}: {len(files)} files, recipe {number}, {settings}")
         nets, text = self.run_recipe(recipe, groups, folder, seconds, [(s, settings) for s in seeds], device)
         if not any(nets):
             self.hub.put({f"nets/{task.name}-failed-{self.label()}.log": text.encode()}, f"{task.name} failed")
@@ -228,7 +240,7 @@ class Worker:
         log(f"experiment {name}, seeds {seeds} on {device}: {meta['title']}")
         members = [(s, x) for x in [meta.get("set", {})] + ([control] if control else []) for s in seeds]
         nets, text = self.run_recipe(
-            self.hub.fetch(source), bench["train"], self.scratch(name), seconds, members, device
+            self.hub.fetch(source), {**bench["train"], **meta.get("train", {})}, self.scratch(name), seconds, members, device
         )
         if not any(nets) and (name.startswith("r") or "screens" in meta):
             # The recipe in use has worked before, so this says something about
@@ -269,8 +281,11 @@ class Worker:
             raise RuntimeError(f"the recipe in use failed:\n{text[-2000:]}")
         losses = [self.score(net, self.hub.fetch(bench["holdout"]))["loss"] for net in nets]
         members = [{"set": x, "loss": loss} for x, loss in zip(sets, losses)]
-        content = {"members": members, **self.circumstances(start, device)}
-        self.hub.put({f"{task.name}/{self.record(start)}.json": to_json(content)}, "screen")
+        content, record = {"members": members, **self.circumstances(start, device)}, self.record(start)
+        # The networks play each other later, because the loss does not tell which is stronger.
+        folder = f"{task.name}/{'-'.join(record.split('-')[:2])}"
+        files = {f"{folder}/m{i}.bin": net for i, net in enumerate(nets) if net}
+        self.hub.put({f"{task.name}/{record}.json": to_json(content)} | files, "screen")
         log(f"screen: losses {losses}")
         return True
 
@@ -278,13 +293,13 @@ class Worker:
         """Turns the best settings of the screens into an experiment, if it is time for one."""
         if (found := state.proposal()) is None:
             return False
-        series, number = state.series(), len(state.screens())
+        series, number = state.series(), len(state.played())
         # GPUs that work side by side have the same idea within seconds.
-        if not self.claim(state, [f"proposal-{series[8:]}-{len(state.own_experiments())}"], 600):
+        if not self.claim(state, [f"proposal-{series.split('/')[1]}-{len(state.own_experiments())}"], 600):
             return False
         base = state.meta(state.baseline())["set"]
         title = "automatic: " + ", ".join(f"{k} {v:g}" for k, v in found.items())
-        about = {"series": series, "screens": number}
+        about = {"series": series, "screens": number, "play": True}
         name = new_experiment(self.hub, state, state.source(state.baseline()), title, {**base, **found}, **about)
         log(f"experiment {name}, {title}")
         return True
@@ -304,12 +319,18 @@ class Worker:
     def match(self, state, task):
         start, nets = time.time(), task.detail["nets"]
         first, second = nets[state.batches.get(task.name, 0) % len(nets)]
-        pairs = state.config["batch_pairs"]
+        pairs = task.detail.get("pairs", state.config["batch_pairs"])
         log(f"match {task.name}: {first} against {second}, {pairs} pairs")
         counts, faults, report = self.play(state, first, second, pairs, *task.detail.get("values", ()))
         path = f"matches/{task.name}/{self.record(start)}_{'-'.join(map(str, counts))}_{faults}"
         self.hub.put({path: report.encode()}, f"match {task.name}")
         log(report.splitlines()[0])
+
+    def trial(self, state, task):
+        """A match of a screen. It costs time for self-play, as tuning does."""
+        start = time.time()
+        self.match(state, task)
+        self.owed -= time.time() - start
 
     def tune(self, state, task):
         """Begins to tune the search, plays a batch for it or ends it."""
@@ -363,12 +384,16 @@ class Worker:
         file = folder / "games.bin"
         net = self.network(state.champion_net(state.champion))
         self.programs.values = (state.search_values(),)
-        self.rate = self.programs.generate(net, max(positions, 1000), state.config["nodes"], self.threads(), file)
+        c = state.config
+        about = c["nodes"], self.threads(), file, c["visited"], c["visited_nodes"]
+        self.rate = self.programs.generate(net, max(positions, 1000), *about)
         size = file.stat().st_size // 16
-        self.hub.put({f"data/{state.champion:04}/{self.record(start)}.bin": file}, f"{size} positions")
+        suffix = VISITED if c["visited"] else ".bin"
+        self.hub.put({f"data/{state.champion:04}/{self.record(start)}{suffix}": file}, f"{size} positions")
+        mix = harness.mixture(np.fromfile(file, dtype=harness.RECORD))
         file.unlink()
         self.owed = (time.time() - start) * state.config["tune_per_selfplay"]
-        log(f"self-play of champion {state.champion}: {size} positions, {self.rate:.0f}/s")
+        log(f"self-play of champion {state.champion}: {size} positions, {self.rate:.0f}/s, {mix}")
 
     def make_bench(self, state, task):
         """Freezes data for experiments and has the champion play a holdout with deep searches."""
@@ -382,7 +407,8 @@ class Worker:
         holdout = self.scratch("bench") / "holdout.bin"
         net = self.network(state.champion_net(state.champion))
         c = state.config
-        self.programs.generate(net, c["holdout_positions"], c["holdout_nodes"], self.threads(), holdout)
+        nodes = c["holdout_nodes"]
+        self.programs.generate(net, c["holdout_positions"], nodes, self.threads(), holdout, c["visited"], nodes)
         records = np.fromfile(holdout, dtype=harness.RECORD)
         boards = lambda r: (r["white"] * np.uint64(0x9E3779B97F4A7C15) ^ r["black"]) * np.uint64(0xBF58476D1CE4E5B9) ^ r["kings"]
         known = np.zeros(len(records), bool)
@@ -392,6 +418,7 @@ class Worker:
         number = int(task.name[-4:])
         target = f"bench/{number:04}-holdout.bin"
         content = {"train": groups, "holdout": target, "positions": len(records), "champion": state.champion}
+        content["visited"] = int(np.count_nonzero(records["visited"]))
         self.hub.put({f"bench/{number:04}.json": to_json(content), target: records.tobytes()}, task.name)
         log(f"{task.name}: {len(records)} positions, {known.sum()} dropped because the training data has them")
         return True
@@ -408,6 +435,9 @@ class Worker:
         games = [(self.match, task) for task in state.match_tasks()]
         if self.owed > 0:
             games += [(self.tune, task) for task in state.tune_tasks()]
+            games += [(self.trial, task) for task in state.trial_tasks()]
+        if self.left() > rescore.LEFT:
+            games += [(functools.partial(rescore.work, self), task) for task in rescore.tasks(state)]
         for play, task in games:
             if self.put_off.get(task.name, 0) < time.monotonic():
                 # If it fails, the rest goes first for an hour: one bad match must not stop everything.
@@ -444,7 +474,8 @@ class Worker:
             finally:
                 with self.lock:
                     self.busy -= 1
-        return False
+        # While screens wait for their games there is none to train, but perhaps enough are played.
+        return self.propose_experiment(state)
 
     def guarded(self, step, *args):
         """Runs a step; a failure is reported and tried again later, but not for ever."""
@@ -532,6 +563,7 @@ SMOKE = {
     "group": 4,
     "twins": 2,
     "screens": 2,
+    "trial_pairs": 10,
     "experiment_max_pairs": 40,
     "tune_pairs": 20,
     "tune_batch_pairs": 10,
@@ -568,11 +600,12 @@ def smoke(work, devices):
     for i, task in enumerate([*tasks, tasks[-1]]):  # the second screen learns from the first
         assert getattr(w, task.kind)(State(hub), task, w.devices[i % len(w.devices)]), task
     state = State(hub)
+    assert state.screen_runs() == [] and len(state.trial_tasks()) == 2 * (SMOKE["group"] - 1)
     assert state.judge("e0001") != "crashed", hub.read("experiments/e0001/s0.log").decode()
     hub.put({"tunes/0001.request": b"{}"}, "smoke")
     while tunes := State(hub).tune_tasks():
         w.tune(State(hub), tunes[0])
-    while matches := State(hub).match_tasks():
+    while matches := State(hub).match_tasks() + State(hub).trial_tasks():
         w.match(State(hub), matches[0])
         w.promote(State(hub))
     state = State(hub)

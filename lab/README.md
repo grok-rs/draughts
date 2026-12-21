@@ -61,6 +61,11 @@ Let the scheduler start CPU sessions, and start a GPU session by hand when there
 training will be due within the hour, and plays meanwhile. Without a GPU, a CPU session trains by itself after half an
 hour, more slowly and only one network.
 
+A variant with a `DESIGN` trains the deep network of `deepnet.py`, like champion 5. It learns slower and gains from more
+data, so it has its own time, group and window: `design_seconds`, `design_group` and `design_window_positions`. Equal
+variants train different seeds, so two of them keep both GPUs busy for about an hour and a half with loading. Only GPUs
+train it. To use it, upload the sources and set the variants as shown at the top of `deepnet.py`.
+
 `python lab.py status` begins with `healthy` or with what somebody should look at: failures of the last day with their
 message (the whole text is in the hub under `failures/`), sessions that did nothing, tasks begun in vain, self-play that
 got slower, GPU hours running out. Below that: positions per second, what the processors and GPUs spent their time on, and
@@ -68,10 +73,17 @@ the Elo gained in a week, measured by re-matches that nobody was selected by.
 
 `python lab.py pull` downloads the champion to `../shashki/nets/champion.bin`.
 
-Once there are 40 million positions, a CPU session freezes a benchmark and research can begin. From then on a GPU without
+Self-play writes two kinds of positions: those of the games, and some that the searches evaluated on the way (`visited`
+for each move). The second kind is what a network is asked about when it plays; `program.md` says what that is worth.
+
+Once there are 40 million positions, a CPU session freezes a benchmark and research can begin. (The first benchmark has
+no positions from searches. It is replaced when there are 20 million positions in files that do.) From then on a GPU without
 other work tunes the numbers that the recipe lists in `TUNE`, proposes the best as experiments and adopts winners, all by
-itself. It stops when sessions with a GPU have lasted `research_hours` in seven days, or after `screens` groups in a row
-without a success.
+itself. It trains groups of 8 networks, the recipe in use and 7 variations, and judges them by games alone: each variation
+plays `trial_pairs` against the recipe in use. (Until 17 December 2026 it went by the loss. The settings it chose cut the
+loss by 5 to 7% and lost 5 to 30 Elo, all seven of them.) The games take turns with self-play, also in CPU sessions, and
+a GPU trains no further groups while `trials_waiting` wait for theirs. It stops when sessions with a GPU have lasted
+`research_hours` in seven days, or after `screens` groups in a row without a success.
 
 For ideas that are more than a number, open Claude Code in this folder
 and say: *read program.md and start the research loop*. The agent needs to run `python lab.py` and edit `recipe.py`,

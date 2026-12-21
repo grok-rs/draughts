@@ -8,6 +8,7 @@ logic. Tests that run the real engine need it built (`cargo build --release` in
 """
 
 import json
+import os
 import random
 import re
 import subprocess
@@ -15,8 +16,10 @@ import sys
 import threading
 from pathlib import Path
 
-import numpy as np
-import pytest
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small matrices, and other programs need the cores
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
 
 LAB = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LAB))
@@ -166,7 +169,8 @@ def a_batch(n=300):
     import torch
 
     random = torch.Generator().manual_seed(4)
-    return *boards_of(random_records(n, 6)), torch.rand(n, generator=random), torch.randint(0, 3, (n,), generator=random) / 2
+    chance, points = torch.rand(n, generator=random), torch.randint(0, 3, (n,), generator=random) / 2
+    return *boards_of(random_records(n, 6)), chance, points, torch.arange(n) % 3 == 0, 1.0 + torch.arange(n) % 5
 
 
 @needs_engine
@@ -180,7 +184,7 @@ def test_engine_computes_what_the_recipe_computes(tmp_path, width):
     nets.export([tmp_path / "0", tmp_path / "1"])
     records = random_records(500, 1)
     records.tofile(tmp_path / "data.bin")
-    views, k, *_ = recipe.inputs((*boards_of(records), None, None))
+    views, k, *_ = recipe.inputs((*boards_of(records), None, None, torch.zeros(500, dtype=bool), None))
     exact = harness.SCALE * recipe.value(nets.weights, nets.about[0], views, k).detach().numpy()
     for i, error in enumerate((12, 4)):
         engine = harness.evaluations(SELFPLAY, tmp_path / str(i), tmp_path / "data.bin")
@@ -193,11 +197,12 @@ def test_a_group_learns_what_single_networks_would():
     torch = pytest.importorskip("torch")
     import recipe
 
-    settings = [{"RESULT_WEIGHT": 0.7}, {"LR": 0.01, "WEIGHT_DECAY": 0.1}, {"POWER": 2.5}]
-    nets, batch = group(*settings, seeds=[3, 3, 5]), a_batch()
+    settings = [{"RESULT_WEIGHT": 0.7}, {"LR": 0.01, "WEIGHT_DECAY": 0.1}, {"POWER": 2.5, "VISITED_WEIGHT": 0.6}]
+    settings += [{"REPEATS": 1, "VISITED_WEIGHT": 0.3}, {"CROSS_ENTROPY": 0.7}]
+    nets, batch = group(*settings, seeds=[3, 3, 5, 5, 6]), a_batch()
     losses = recipe.losses(nets.weights, *nets.about, *recipe.inputs(batch))
     losses.sum().backward()
-    white, black, kings, chance, points = batch
+    white, black, kings, chance, points, visited, copies = batch
     own, other = recipe.planes(white, black, kings)
     bucket = recipe.bucket(white, black)
     for i, s in enumerate(settings):
@@ -206,7 +211,14 @@ def test_a_group_learns_what_single_networks_would():
         hidden = torch.cat([(view @ columns + bias).clamp(0, 1) ** 2 for view in (own, other)], 1)
         value = (hidden * output.T[bucket]).sum(1) + output_bias[0][bucket]
         target = c["RESULT_WEIGHT"] * points + (1 - c["RESULT_WEIGHT"]) * chance
-        loss = ((torch.sigmoid(harness.SLOPE * value) - target).abs() ** c["POWER"]).mean()
+        guess = torch.sigmoid(harness.SLOPE * value)
+        error = (guess - target).abs() ** c["POWER"]
+        if c["CROSS_ENTROPY"]:
+            spread = lambda p: -(target.xlogy(p) + (1 - target).xlogy(1 - p))
+            error = (1 - c["CROSS_ENTROPY"]) * error + c["CROSS_ENTROPY"] * (spread(guess) - spread(target)) / 2
+        share, weight = c["VISITED_WEIGHT"], copies ** -c["REPEATS"]
+        mean = lambda part: (error * weight)[part].sum() / weight[part].sum()
+        loss = (1 - share) * mean(~visited) + share * mean(visited)
         loss.backward()
         assert torch.isclose(loss, losses[i] / len(points))
         for w, g in zip(single, nets.weights):
@@ -250,7 +262,7 @@ def test_recipe_command_line(tmp_path):
     random_records(2000, 3).tofile(tmp_path / "a")
     (tmp_path / "m").write_text(json.dumps({"0000": [str(tmp_path / "a")]}))
     command = [sys.executable, LAB / "recipe.py", "--data", tmp_path / "m", "--out", tmp_path / "net", "--device", "cpu"]
-    command += ["--seconds", "0.2", "--set", "HIDDEN=64", "--set", "BATCH=256"]
+    command += ["--seconds", "0.2", "--set", "HIDDEN=64", "--set", "BATCH=256", "--set", "REPEATS=1", "--set", "FACTORS=0.3"]
     done = subprocess.run(command, capture_output=True, text=True, env={"PYTHONPATH": str(LAB), "OMP_NUM_THREADS": "2"})
     assert done.returncode == 0, done.stderr
     assert "validation" in done.stdout
@@ -309,6 +321,96 @@ def test_data_is_split_and_scaled(tmp_path):
     assert set(data.points.tolist()) == {0.0, 0.5, 1.0}
 
 
+def test_positions_from_searches_are_only_for_recipes_that_ask(tmp_path):
+    torch = pytest.importorskip("torch")
+    import recipe
+
+    records = random_records(3000, 2)
+    records["visited"][::10] = 1
+    records["result"][::10] = 0
+    records.tofile(tmp_path / "a")
+    (tmp_path / "m").write_text(json.dumps({"0000": [str(tmp_path / "a")]}))
+    plain = harness.Data(tmp_path / "m", "cpu")
+    assert plain.size == 2673 and not plain.visited.any()
+    data = harness.Data(tmp_path / "m", "cpu", searches=True)
+    assert data.size == 2970 and data.visited.sum() == 297
+    # They have no result, so the search has the only say.
+    assert (data.points == data.chance)[data.visited].all()
+    # Half of a batch, although they are a tenth of the data, unless nobody wants them.
+    assert data.visited[recipe.Sampler(data, 1000, True).draw("cpu")].sum() == 500
+    assert not data.visited[recipe.Sampler(data, 1000, False).draw("cpu")].any()
+    assert len(recipe.Sampler(plain, 1000, True).draw("cpu")) == 1000
+
+
+def test_copies_of_a_position_are_counted():
+    torch = pytest.importorskip("torch")
+    import recipe
+
+    white, black, kings = boards_of(random_records(2000, 8))
+    index = torch.cat([torch.arange(2000), torch.arange(500), torch.arange(100)])[torch.randperm(2600)]
+    counts = recipe.copies(white[index], black[index], kings[index])
+    assert (counts == 1.0 + (index < 500).float() + (index < 100).float()).all()
+
+
+@needs_engine
+def test_inputs_learn_from_their_relatives(tmp_path):
+    """Helper weights start at nothing, reach inputs that were never on, and are in the exported network."""
+    torch = pytest.importorskip("torch")
+    import recipe
+
+    table = recipe.factors()
+    assert (table.sum(1) == 3).all() and (table.sum(0)[:64] == 2).all() and (table.sum(0)[64:] == 4).all()
+    # Corners of the board as the engine numbers them: a1 is 28, h8 is 3. The other view is the board turned around.
+    assert table[28, 64] == table[28, 96] == table[3, 71] == table[3, 103] == 1
+    assert (table[:32, 64:72] == table[:32, 64:72].flip(0, 1)).all()
+
+    nets = group({"FACTORS": 0.3}, {}, {"FACTORS": 0.3, "LR": 5.0}, seeds=[1, 1, 1])
+    start = nets.folded(nets.weights)[0].detach().clone()
+    assert torch.equal(start[0], start[1])
+    batch = a_batch()
+    men = (batch[0], batch[1], torch.zeros_like(batch[2]), *batch[3:])
+    for _ in range(3):
+        recipe.losses(nets.folded(nets.weights), *nets.about, *recipe.inputs(men)).sum().backward()
+        nets.step(0.0, 300)
+        nets.average_over(0.1)
+    change = (nets.folded(nets.weights)[0] - start).abs().mean(2)
+    assert (change[0, 32:64] > 1e-4).all() and (change[1, 32:64] < 1e-6).all()
+    nets.export([tmp_path / str(i) for i in range(3)])  # would refuse weights beyond the limits
+    records = random_records(500, 1)
+    records.tofile(tmp_path / "data.bin")
+    views, k, *_ = recipe.inputs((*boards_of(records), None, None, torch.zeros(500, dtype=bool), None))
+    exact = harness.SCALE * recipe.value(nets.folded(nets.weights), 0, views, k).detach().numpy()
+    engine = harness.evaluations(SELFPLAY, tmp_path / "0", tmp_path / "data.bin")
+    assert np.abs(engine - exact[0]).max() < 12
+
+
+def test_a_recipe_without_searches_learns_as_before():
+    """With VISITED_WEIGHT 0 the loss is that of the games, whatever is in the batch."""
+    torch = pytest.importorskip("torch")
+    import recipe
+
+    nets, batch = group({}), a_batch()
+    games = tuple(column[~batch[5]] for column in batch)
+    both, alone = (recipe.losses(nets.weights, *nets.about, *recipe.inputs(b)) / len(b[0]) for b in (batch, games))
+    assert torch.isclose(both, alone).all()
+
+
+@needs_engine
+def test_both_kinds_of_positions_count_the_same_on_the_holdout(tmp_path):
+    """However many there are of each."""
+    records = random_records(4000, 5)
+    records["visited"][::4] = 1
+    records["result"][::4] = 0
+    group({"HIDDEN": 64}).export([tmp_path / "net"])
+    records.tofile(tmp_path / "all")
+    result = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "all")
+    assert abs(result["loss"] - (result["game_loss"] + result["visited_loss"]) / 2) < 1e-9
+    assert "searches, uneven" in result["study"]["loss e-6"]
+    records[records["visited"] == 0].tofile(tmp_path / "games")
+    old = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "games")
+    assert old["visited_loss"] is None and old["loss"] == old["game_loss"]
+
+
 def test_risk_of_a_false_gain_in_loss():
     random_ = random.Random(1)
     luck = lambda n: [random_.gauss(0, 1) for _ in range(n)]
@@ -330,8 +432,10 @@ class FakePrograms:
     def parameters(self):
         return [["margin", 35, 0, 200, 5], ["depth", 7, 1, 12, 1]]
 
-    def generate(self, network, positions, nodes, threads, out):
-        random_records(positions, random.random()).tofile(out)
+    def generate(self, network, positions, nodes, threads, out, visited=0, visited_nodes=0):
+        records = random_records(positions, random.random())
+        records["visited"][:: 2 if visited else len(records)] = bool(visited)
+        records.tofile(out)
         return 1000.0
 
     def build_tables(self, pieces):
@@ -445,7 +549,7 @@ def test_research_from_proposal_to_adoption(session, monkeypatch, tmp_path, caps
 
     def propose(source, *flags):
         (tmp_path / "recipe.py").write_text(source)
-        lab.propose(type("A", (), {"title": source, "set": [], "play": "play" in flags}))
+        lab.propose(type("A", (), {"title": source, "set": [], "play": "play" in flags, "next_bench": "next" in flags}))
 
     with pytest.raises(SystemExit):
         propose("pass")  # nothing changed
@@ -472,6 +576,43 @@ def test_research_from_proposal_to_adoption(session, monkeypatch, tmp_path, caps
     lab.status(None)
     lab.study(type("A", (), {"id": ["e0001"]}))
     assert "better = 1" in capsys.readouterr().out
+
+
+def test_an_old_benchmark_is_replaced_and_experiments_wait_for_it(session, monkeypatch, tmp_path, capsys):
+    """One without positions from searches: the lab tries no settings on it, and makes another when there is data."""
+    w = session
+    monkeypatch.setattr(lab, "connect", lambda: w.hub)
+    monkeypatch.setattr(lab, "LAB", tmp_path)
+    config = w.hub.json("config.json")
+    setting = lambda **kw: w.hub.put({"config.json": json.dumps(config | kw).encode()}, "")
+    setting(visited=0)
+    while not (tasks := State(w.hub).bench_task()):
+        w.selfplay(State(w.hub))
+    assert w.make_bench(State(w.hub), tasks[0])
+    state = State(w.hub)
+    assert state.bench() == 1 and not state.bench_is_outdated() and not state.visited_positions()
+    setting(visited=2)
+    state = State(w.hub)
+    assert state.bench_is_outdated() and not state.bench_task() and not state.screen_tasks()
+
+    source = "SETTINGS = {'SHARE': 0}"
+    (tmp_path / "recipe.py").write_text(source)
+    lab.propose(type("A", (), {"title": "searches", "set": ["SHARE=1"], "play": True, "next_bench": True}))
+    state = State(w.hub)
+    assert state.judge("e0001") == "waiting" and "e0001" not in {t.name for t in state.gpu_tasks()}
+    lab.status(None)
+    assert "research waits" in capsys.readouterr().out
+
+    while not (tasks := State(w.hub).bench_task()):
+        w.selfplay(State(w.hub))
+    state = State(w.hub)
+    assert 1000 <= state.visited_positions() < 2000
+    files = state.window(2000)
+    assert sum(p.endswith("_visited.bin") for p in files) >= len(files) / 2
+    assert w.make_bench(state, tasks[0])
+    state = State(w.hub)
+    assert state.bench() == 2 and not state.bench_is_outdated() and not state.bench_task()
+    assert state.judge("e0001") == "running" and "e0001" in {t.name for t in state.gpu_tasks()}
 
 
 def test_a_sibling_that_also_beat_the_old_champion_gets_its_match(session):
@@ -519,7 +660,7 @@ def grouped_hub(w, settings, shared=False):
     meta = {"title": "t", "baseline": "r0001-b0001", "bench": 1, "set": settings}
     config = json.loads(w.hub.read("config.json")) | {"twins": 4, "group": 4}
     files = {"recipes/0001.py": GROUPS, "experiments/e0001/recipe.py": GROUPS}
-    files |= {"bench/0001.json": b'{"train": {}, "holdout": "config.json"}'}
+    files |= {"bench/0001.json": b'{"train": {}, "holdout": "config.json", "visited": 1}'}
     files |= {"experiments/e0001/meta.json": json.dumps(meta).encode(), "config.json": json.dumps(config).encode()}
     w.hub.put(files, "")
     return State(w.hub)
@@ -554,8 +695,9 @@ def test_a_recipe_that_cannot_be_read_stops_nobody(session):
     assert State(w.hub).screen_tasks() == []
 
 
-def test_the_lab_tunes_its_recipe_by_itself(session):
-    """Screens, an experiment, its match and its adoption, with nobody around."""
+def test_the_lab_tunes_its_recipe_by_itself(session, monkeypatch):
+    """Screens, their games, an experiment, its match and its adoption, with nobody around, though the loss deceives."""
+    monkeypatch.setattr(harness, "score", lambda _, net, __: {"loss": 0.01 + 0.001 * float(Path(net).read_text())})
     w = session
     grouped_hub(w, {})
     w.hub.put({"config.json": json.dumps(w.hub.json("config.json") | {"group": 8, "twins": 4, "screens": 40}).encode()}, "")
@@ -567,17 +709,68 @@ def test_the_lab_tunes_its_recipe_by_itself(session):
         return 3 - 3 * float(np.square(off).sum()) + random.gauss(0, 0.05)
 
     w.outcomes = outcome
-    w.processor_step = lambda step=w.processor_step: (State(w.hub).match_tasks() or State(w.hub).adoption()) and step()
+
+    def processor(state):
+        w.owed = 1e9
+        if state.match_tasks() or state.trial_tasks() or state.adoption():
+            w.processor_step()
+            return True
+
     for _ in range(80):
         w.device_step("cuda:0")
-        w.processor_step()
-        if State(w.hub).recipe() >= 2 and outcome(0, State(w.hub).settings(State(w.hub).baseline())) > 2.7:
+        while processor(State(w.hub)):
+            pass
+        if State(w.hub).recipe() >= 2:
             break
     state = State(w.hub)
     found = state.settings(state.baseline())
-    assert state.recipe() >= 2 and 0.02 < found["LR"] < 0.09 and 0.45 < found["MIX"] < 0.95, found
-    assert found["HIDDEN"] == 128 and "automatic" in state.meta(state.own_experiments()[0])["title"]
+    # It began with 1.2; the best is 3.
+    assert state.recipe() == 2 and outcome(0, found) > 1.8, found
+    assert found["HIDDEN"] == 128 and state.meta(state.own_experiments()[0])["play"] and "automatic" in state.meta(state.own_experiments()[0])["title"]
     assert len(state.screens()) < 40
+
+
+def test_networks_of_a_screen_play_the_first_one(session):
+    w = session
+    grouped_hub(w, {"LR": 0.02})
+    w.hub.put({"config.json": json.dumps(w.hub.json("config.json") | {"trial_pairs": 100, "trials_waiting": 2}).encode()}, "")
+    w.outcomes = [0.2, 0.4, None, 0.0] * 2
+    assert w.screen(State(w.hub), State(w.hub).screen_tasks()[0], "cuda:0")
+    state = State(w.hub)
+    assert len(state.trial_tasks()) == 2 and state.screens_since() == 0 and state.screen_tasks()
+    assert [run[1] for run in state.screen_runs()] == [0.0, None], "so far only a crash is known"
+    # Games only take the time that self-play has earned.
+    w.owed = 0.0
+    w.processor_step()
+    assert len(State(w.hub).trial_tasks()) == 2 and State(w.hub).positions(0) > 0
+    w.owed = 1e9
+    w.processor_step()
+    w.processor_step()
+    state = State(w.hub)
+    assert state.trial_tasks() == [] and state.screens_since() == 1
+    assert health.kind(next(x for x in state.work if x.path.startswith("matches"))) == "trial"
+    stronger, weaker = (state.deficit(key)[0] for _, key, _ in state.trials(state.screens()[0]))
+    assert stronger < 0 < weaker
+    assert {run[1] for run in state.screen_runs()} == {0.0, stronger, weaker, None}
+    # With enough groups waiting, GPUs train no more.
+    for _ in range(2):
+        w.outcomes = [0.2, 0.4, 0.1, 0.0]
+        assert w.screen(State(w.hub), Task("screen", state.series()), "cuda:0")
+    assert State(w.hub).screen_tasks() == [] and len(State(w.hub).trial_tasks()) == 6
+
+
+def test_games_of_earlier_experiments_teach_the_screens(session):
+    w = session
+    grouped_hub(w, {"LR": 0.02})
+    assert State(w.hub).screen_runs() == []
+    w.hub.put({"matches/experiment/e0001--r0001-b0001/x-0001_40-60-100-60-20_0": b""}, "")
+    (_, zero, _, job), (_, deficit, error, same) = State(w.hub).screen_runs()
+    assert zero == 0 < deficit and 5 < error < 20 and job == same
+    # Another width is another matter.
+    meta = w.hub.json("experiments/e0001/meta.json") | {"set": {"LR": 0.02, "HIDDEN": 256}}
+    w.hub.put({"experiments/e0001/meta.json": json.dumps(meta).encode()}, "")
+    assert DirHub(w.hub.root).json("experiments/e0001/meta.json")["set"]["HIDDEN"] == 256
+    assert State(DirHub(w.hub.root)).screen_runs() == []
 
 
 def test_two_gpus_do_not_propose_the_same(session, monkeypatch):
@@ -587,7 +780,7 @@ def test_two_gpus_do_not_propose_the_same(session, monkeypatch):
     monkeypatch.setattr(State, "proposal", lambda self: {"LR": 0.03} if not self.own_experiments() else None)
     before = State(w.hub)
     folder = before.series()
-    w.hub.put({f"{folder}/x-0001-{n}-300.json": b"{}" for n in range(1700000000, 1700000004)}, "")
+    w.hub.put({f"{folder}/x-0001-{n}-300.json": b'{"members": []}' for n in range(1700000000, 1700000004)}, "")
     other = State(w.hub)  # has seen one more screen, but not yet the experiment
     assert w.propose_experiment(before) and not w.propose_experiment(other) and not w.propose_experiment(State(w.hub))
     assert len(State(w.hub).own_experiments()) == 1
@@ -831,7 +1024,7 @@ def test_no_verdict_before_all_seeds_are_there(session):
 def test_a_broken_machine_does_not_spoil_the_baseline(session):
     w = session
     experiment_hub(w, [], ["-"])
-    w.hub.put({"bench/0001.json": b'{"train": {}, "holdout": "config.json"}'}, "")
+    w.hub.put({"bench/0001.json": b'{"train": {}, "holdout": "config.json", "visited": 1}'}, "")
     w.outcomes = [None]
     with pytest.raises(RuntimeError):
         w.experiment(State(w.hub), Task("experiment", "r0001-b0001", {"seeds": [0]}), "cuda:0")

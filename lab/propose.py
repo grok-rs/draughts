@@ -2,9 +2,11 @@
 
 A recipe names the numbers that may be tuned, `TUNE`. When a GPU has nothing
 better to do it runs a *screen*: one group of networks, first the recipe in use
-and then other settings, with the same seed and batches. To all losses so far
-this module fits a Gaussian process, a smooth function of the settings under
-noise. Each network of the next screen takes the best settings of one random
+and then other settings, with the same seed and batches. Each of the others
+then plays some games against the first. Only these count: settings chosen by
+their loss lost 5 to 30 Elo, every time. To all results so far this module fits
+a Gaussian process, a smooth function of the settings under noise. What it
+calls deficit is Elo below the recipe in use, so lower is better. Each network of the next screen takes the best settings of one random
 function that agrees with the data (Thompson sampling), so that the trials
 gather where the optimum may still be.
 
@@ -35,15 +37,18 @@ def decode(place, tune):
     return settings
 
 
+LUCK = 4.0  # Elo by which networks of the same settings differ, roughly; the fit corrects the scale
+
+
 class Surface:
-    """Posterior of the loss. Units of variance: the noise between two networks."""
+    """Posterior of the deficit. Units of variance: the luck of a network, see `LUCK`."""
 
-    JOB = 9.0  # an offset shared by a job: its seed, its batches, the speed of its machine
+    JOB = 9.0  # an offset shared by a job: the luck of the network that the others play against
 
-    def __init__(self, places, losses, jobs):
+    def __init__(self, places, deficits, jobs, errors):
         self.places, jobs = np.asarray(places, float), np.asarray(jobs)
-        y = np.asarray(losses, float)
-        self.same_job = self.JOB * (jobs[:, None] == jobs) + np.eye(len(y))
+        y = np.asarray(deficits, float)
+        self.same_job = self.JOB * (jobs[:, None] == jobs) + np.diag(1 + np.square(errors) / LUCK**2)
         self.reach, self.signal = max(
             ((r, s) for r in (0.4, 0.8, 1.6) for s in (0.1, 1, 4, 16)), key=lambda p: self._fit(y, *p)
         )
@@ -62,30 +67,29 @@ class Surface:
         return -n / 2 * math.log(self.noise) - np.log(np.diag(self.root)).sum()
 
     def at(self, places):
-        """Mean and covariance of the loss, up to a common constant."""
+        """Mean and covariance of the deficit, up to a common constant."""
         cross = np.linalg.solve(self.root, self._like(self.places, places, self.reach, self.signal))
         covariance = self._like(places, places, self.reach, self.signal) - cross.T @ cross
         return cross.T @ self.residual, covariance * self.noise
 
 
 def surface(runs):
-    """`runs`: (place, loss or None, job) of every network; the first of a job is the recipe in use."""
-    first = {}
-    for _, loss, job in runs:
-        first.setdefault(job, loss)
-    runs = [run for run in runs if first[run[2]] is not None]
-    above = np.array([np.inf if loss is None else loss - first[job] for _, loss, job in runs])
+    """`runs`: (place, deficit or None, standard error, job) of every network.
+
+    The first of a job is the recipe in use, with deficit 0. None is a crash.
+    """
+    deficits = np.array([np.inf if run[1] is None else run[1] for run in runs])
     # How bad a bad setting is says nothing about the optimum, and a crash is bad.
-    others = np.abs(above[np.isfinite(above) & (above != 0)])
+    others = np.abs(deficits[np.isfinite(deficits) & (deficits != 0)])
     limit = 3 * np.median(others) if len(others) else 1.0
-    return Surface([run[0] for run in runs], np.minimum(above, limit), [run[2] for run in runs])
+    return Surface([r[0] for r in runs], np.minimum(deficits, limit), [r[3] for r in runs], [r[2] for r in runs])
 
 
 def suggest(runs, current, count, seed):
     """Places of `count` networks for the next screen."""
     random = np.random.default_rng(seed)
     size = len(current)
-    if len({job for _, loss, job in runs if loss is not None}) < 2:
+    if len({job for *_, job in runs}) < 2:
         return np.clip(current + 0.25 * random.normal(size=(count, size)), 0, 1)
     known = surface(runs)
     near = known.places[random.integers(len(known.places), size=300)] + 0.1 * random.normal(size=(300, size))
@@ -98,6 +102,8 @@ def suggest(runs, current, count, seed):
 
 def best(runs, current, seed):
     """The place with the best estimate if it probably beats the recipe in use, else None."""
+    if len({job for *_, job in runs}) < 2:
+        return None
     known = surface(runs)
     random = np.random.default_rng(seed)
     near = known.places[random.integers(len(known.places), size=500)] + 0.05 * random.normal(size=(500, len(current)))

@@ -115,13 +115,17 @@ def status(a):
         print(f"  champion {int(new)} against {int(old)}: {elo:+.1f} ± {margin:.1f}")
     need = (state.attempts_due() + 1) * state.attempt_size()
     print(f"\nnext training at {need:,} positions of champion {state.champion}; it has {state.positions(state.champion):,}")
+    print(f"{state.visited_positions():,} positions are in files with positions from searches")
+    if state.bench_is_outdated():
+        print(f"the benchmark has none of them: research waits until there are {state.config['bench_positions'] // 2:,} for a new one")
     for number in state.numbers("tunes"):
         games = 2 * sum(sum(pairs) for _, pairs in state.tune_batches(number))
         centre = state.tune_centre(number)
         moved = [f"{p} {start} -> {now:.0f}" for (p, start, *_), now in zip(state.tune_doc(number)["parameters"], centre)]
         print(f"tune {number}: {games:,} games, {state.tune_verdict(number)}: {', '.join(moved) or 'no parameters'}")
     if state.bench():
-        print(f"screens of recipe {state.recipe()}: {len(state.screens())}, {state.screens_since()} since the last experiment")
+        print(f"screens of recipe {state.recipe()}: {len(state.screens())}, "
+              f"{len(state.screens()) - len(state.played())} wait for games, {state.screens_since()} played since the last experiment")
     for task in state.training_tasks() + state.experiment_tasks():
         claim = state.in_work(task.claims()[0])
         what = f"in work until {time.strftime('%H:%M', time.localtime(claim['until']))}" if claim else "waiting for a GPU"
@@ -250,7 +254,11 @@ def propose(a):
         sys.exit("recipe.py equals the recipe in use and nothing is --set")
     if set(constant(source, "TUNE")) - set(constant(source, "SETTINGS")):
         sys.exit("TUNE names something that SETTINGS does not have, or SETTINGS is not written out")
-    print(new_experiment(hub, state, source, a.title, settings, play=a.play))
+    about = {"play": a.play}
+    if a.next_bench:
+        number = state.bench() + 1
+        about |= {"bench": number, "baseline": f"r{state.recipe():04}-b{number:04}"}
+    print(new_experiment(hub, state, source, a.title, settings, **about))
 
 
 def describe(state, name):
@@ -392,7 +400,8 @@ def main():
     command(config, (["key"], {"nargs": "?"}), (["value"], {"nargs": "?"}))
     user = (["--user"], {"help": "Kaggle user name, by default that of the hub"})
     command(launch, (["kind"], {"choices": ["cpu", "gpu"]}), user, (["--smoke"], {"action": "store_true"}))
-    command(propose, (["title"], {}), (["--set"], {"action": "append", "default": []}), (["--play"], {"action": "store_true"}))
+    flag = {"action": "store_true"}
+    command(propose, (["title"], {}), (["--set"], {"action": "append", "default": []}), (["--play"], flag), (["--next-bench"], flag))
     command(results, (["id"], {"nargs": "?"}))
     command(study, (["id"], {"nargs": "*"}))
     command(wait, (["id"], {"nargs": "+"}))

@@ -28,8 +28,9 @@ OUTPUT_LIMIT = 181 / QB  # largest magnitude of output weights
 
 # selfplay/src/sample.rs: boards are turned so that the side to move is White.
 RECORD = np.dtype(
-    [("white", "<u4"), ("black", "<u4"), ("kings", "<u4"), ("score", "<i2"), ("result", "i1"), ("unused", "u1")]
+    [("white", "<u4"), ("black", "<u4"), ("kings", "<u4"), ("score", "<i2"), ("result", "i1"), ("visited", "u1")]
 )
+# `visited`: 1 for a position that a search evaluated and no game reached. It has a score, but no result.
 
 
 def sigmoid(x):
@@ -67,37 +68,49 @@ class Data:
     `white`, `black`, `kings`: int32 bitboards of N positions, White to move.
     `chance`: what the search thought of the position, as expected points.
     `points`: how the game ended, 1, 0.5 or 0.
+    `visited`: which of them come from searches, not from games. They have no
+    result; `points` repeats `chance`, so that any blend of the two is right.
+    Only a recipe that asks for them gets them: the others, written before
+    there were any, would take them for games.
     The last 1% of every file is `validation`, a slice of the same fields.
     """
 
     FIELDS = ("white", "black", "kings", "chance", "points")
 
-    def __init__(self, manifest, device):
+    def __init__(self, manifest, device, searches=False):
         import torch
 
         groups = json.loads(Path(manifest).read_text())  # {generation: [files]}
-        train, held = {f: [] for f in self.FIELDS}, {f: [] for f in self.FIELDS}
+        names = (*self.FIELDS, "visited")
+        train, held = {f: [] for f in names}, {f: [] for f in names}
         for generation, files in groups.items():
             records = [np.fromfile(f, dtype=RECORD) for f in files]
+            if not searches:
+                records = [r[r["visited"] == 0] for r in records]
             sample = np.concatenate([r[:: max(1, len(files) * len(r) // 1_000_000)] for r in records])
+            sample = sample[sample["visited"] == 0]
             unit = fit_unit(sample["score"], (sample["result"] + 1) / 2)
-            print(f"generation {generation}: {sum(map(len, records))} positions, score unit {unit:.0f}", flush=True)
+            counts = sum(map(len, records)), sum(int(np.count_nonzero(r["visited"])) for r in records)
+            print(f"generation {generation}: {counts[0]} positions, {counts[1]} from searches, score unit {unit:.0f}", flush=True)
             for r in records:
+                chance = sigmoid(r["score"].astype(np.float32) / unit).astype(np.float32)
+                visited = r["visited"] != 0
                 columns = {
                     "white": r["white"].astype(np.int32),
                     "black": r["black"].astype(np.int32),
                     "kings": r["kings"].astype(np.int32),
-                    "chance": sigmoid(r["score"].astype(np.float32) / unit).astype(np.float32),
-                    "points": (r["result"].astype(np.float32) + 1) / 2,
+                    "chance": chance,
+                    "points": np.where(visited, chance, (r["result"].astype(np.float32) + 1) / 2),
+                    "visited": visited,
                 }
                 cut = len(r) - len(r) // 100
                 for name, column in columns.items():
                     column = torch.from_numpy(column)
                     train[name].append(column[:cut].to(device))
                     held[name].append(column[cut:].to(device))
-        for name in self.FIELDS:
+        for name in names:
             setattr(self, name, torch.cat(train.pop(name)))
-        self.validation = {name: torch.cat(held[name]) for name in self.FIELDS}
+        self.validation = {name: torch.cat(held[name]) for name in names}
         self.size = len(self.white)
 
     def batch(self, index):
@@ -184,19 +197,30 @@ def score(selfplay, network, holdout):
     The target is the mean of the game result and the verdict of a search ten
     times deeper than in the training data. The scale of the evaluation is
     fitted first, so only the order and the proportions of the values count.
+
+    Positions from searches are compared with the deep search alone. They have
+    the same weight as those from games, however many there are: in a match a
+    network is asked about nothing but the former, and `game_loss` alone has
+    gone down while the networks got weaker.
     """
     records = np.fromfile(holdout, dtype=RECORD)
+    visited = records["visited"] != 0
     values = evaluations(selfplay, network, holdout).astype(np.float32)
     points = (records["result"] + 1) / 2
-    deep = sigmoid(records["score"] / fit_unit(records["score"], points))
+    deep = sigmoid(records["score"] / fit_unit(records["score"][~visited], points[~visited]))
+    points = np.where(visited, deep, points)
     target = (points + deep) / 2
     unit = fit_unit(values, target)
     chance = sigmoid(values / unit)
+    error = (chance - target) ** 2
+    parts = {name: float(error[part].mean()) for name, part in (("game", ~visited), ("visited", visited)) if part.any()}
     return {
         "study": study(network, records, values, chance, target, points),
-        "loss": float(np.mean((chance - target) ** 2)),
-        "result_loss": float(np.mean((chance - points) ** 2)),
-        "search_loss": float(np.mean((chance - deep) ** 2)),
+        "loss": sum(parts.values()) / len(parts),
+        "game_loss": parts["game"],
+        "visited_loss": parts.get("visited"),
+        "result_loss": float(np.mean((chance - points)[~visited] ** 2)),
+        "search_loss": float(np.mean((chance - deep)[~visited] ** 2)),
         "unit": unit,
     }
 
@@ -214,9 +238,30 @@ def read_network(path):
     return [*arrays, np.frombuffer(raw, "<i4", BUCKETS, at) / (QA * QB)]
 
 
+def bits(boards):
+    return np.unpackbits(np.ascontiguousarray(boards).view(np.uint8).reshape(-1, 4), axis=1).sum(1).astype(int)
+
+
 def piece_counts(records):
-    occupied = np.ascontiguousarray(records["white"] | records["black"])
-    return np.unpackbits(occupied.view(np.uint8).reshape(-1, 4), axis=1).sum(1).astype(int)
+    return bits(records["white"] | records["black"])
+
+
+def piece_balance(records):
+    """Men ahead, with a king as three."""
+    return sum(
+        sign * (bits(records[side]) + 2 * bits(records[side] & records["kings"]))
+        for sign, side in ((1, "white"), (-1, "black"))
+    )
+
+
+def mixture(records):
+    """In words: how uneven positions from games and from searches are."""
+    parts = []
+    for name, part in (("games", records[records["visited"] == 0]), ("searches", records[records["visited"] != 0])):
+        if len(part):
+            uneven, kings = (np.abs(piece_balance(part)) >= 2).mean(), (part["kings"] != 0).mean()
+            parts.append(f"{name}: {len(part)}, {uneven:.0%} uneven, {kings:.0%} with kings")
+    return "; ".join(parts)
 
 
 def features(records):
@@ -238,12 +283,17 @@ def study(network, records, values, chance, target, points, sample=20_000):
     kings = records["kings"] != 0
     balanced = np.abs(target - 0.5) < 0.2
     groups = {f"{a}-{b} pieces": (count >= a) & (count <= b) for a, b in ((2, 6), (7, 12), (13, 18), (19, 24))}
+    visited = records["visited"] != 0
+    if visited.any():
+        uneven = np.abs(piece_balance(records)) >= 2
+        groups |= {"games": ~visited, "searches": visited, "searches, uneven": visited & uneven}
     groups |= {"with kings": kings, "men only": ~kings, "balanced": balanced, "decided": ~balanced}
     found = {
         "loss e-6": {name: float(1e6 * error[g].mean()) for name, g in groups.items() if g.any()},
         "share": {name: float(g.mean()) for name, g in groups.items()},
     }
     # When it expects 70% of the points, does it get them?
+    chance, points = chance[~visited], points[~visited]
     bins = np.minimum((chance * 10).astype(int), 9)
     gaps = {i: (float(chance[bins == i].mean() - points[bins == i].mean()), (bins == i).mean()) for i in np.unique(bins)}
     found["too optimistic by"] = {f"at {10 * i}-{10 * i + 10}%": gap for i, (gap, _) in gaps.items()}

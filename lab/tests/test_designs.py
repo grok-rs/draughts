@@ -185,6 +185,33 @@ def test_engine_file_refuses_large_stack_biases(tmp_path):
                 designs.engine_file(tmp_path / "edited.npz", tmp_path / "edited.bin")
 
 
+def test_engine_file_with_large_weights_by_centre(tmp_path, capsys):
+    """Weights that need more than 8 bits: exact where the sum with the other weight fits, or else clipped."""
+    recipe, group = group_of("centre+deep")
+    steps(recipe, group, 10)
+    group.export([tmp_path / "n.bin"])
+    with np.load(tmp_path / "n.design.npz") as f:
+        plan, arrays = str(f["plan"]), [f[f"arr_{i}"].copy() for i in range(len(f.files) - 1)]
+    names = ["columns", "bias", "output", "output bias", *designs.extras_names(json.loads(plan))]
+    before, more = (arrays[names.index(n)] for n in ("before", "before centre"))
+    found = []
+    for i, x in enumerate((0, 1.5)):  # the same sums, first from weights that fit
+        before[::9], more[::9] = -x, 1 + x
+        before[4::9], more[4::9] = x, -1 - x
+        np.savez(tmp_path / "edited.npz", *arrays, plan=plan)
+        designs.engine_file(tmp_path / "edited.npz", tmp_path / f"{i}.bin")
+        if SELFPLAY.is_file():
+            mixed(512, 5).tofile(tmp_path / "positions")
+            found.append(harness.evaluations(SELFPLAY, tmp_path / f"{i}.bin", tmp_path / "positions"))
+    assert "clipped" not in capsys.readouterr().out
+    assert (tmp_path / "0.bin").read_bytes() != (tmp_path / "1.bin").read_bytes()
+    assert not found or np.array_equal(*found)
+    more[0, 0] = 5
+    np.savez(tmp_path / "edited.npz", *arrays, plan=plan)
+    designs.engine_file(tmp_path / "edited.npz", tmp_path / "edited.bin")
+    assert f"edited.bin: {harness.BUCKETS} of" in capsys.readouterr().out
+
+
 def test_whole_run(tmp_path, monkeypatch, capsys):
     """In miniature, on two processors instead of GPUs. With POSITIONS on real ones."""
     hub, real = tmp_path / "hub", os.environ.get("POSITIONS")
