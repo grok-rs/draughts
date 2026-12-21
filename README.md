@@ -22,10 +22,11 @@ cd ..
 python3 play/play.py
 ```
 
-This uses the hand-written evaluation. A network made by the lab is used if it is at `shashki/nets/champion.bin`, or
-with `--network FILE`. Trained networks are not in this repository.
+The board prefers `shashki/nets/champion4.bin` if installed, then `champion.bin`, then the hand-written
+evaluation. Override with `--network FILE`. Trained networks are not in this repository.
+See [handicap play, proof checks and experiments](play/README.md) and the [IDF audit](proofs/IDF.md).
 
-Optional, for perfect endgames (2.6 GB, takes minutes), in `shashki`:
+Optional, for endgame search under the 30-ply table rule (2.6 GB, takes minutes), in `shashki`:
 
 ```
 target/release/shashki tables build --pieces 6 --out db

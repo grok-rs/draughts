@@ -37,7 +37,7 @@ function story() {
 
 function names() {
   $("which").replaceChildren(...puzzles.map((p, i) => new Option(
-    `${p.id}. ${p.length} moves${solved.has(p.fen) ? " ✓" : ""}${ratings[p.fen] ? " " + "★".repeat(ratings[p.fen]) : ""}`, i, false, i === at)));
+    `${p.id}. ${p.length} moves, ${Object.keys(pieces(p.fen)).length} pieces${solved.has(p.fen) ? " ✓" : ""}${ratings[p.fen] ? " " + "★".repeat(ratings[p.fen]) : ""}`, i, false, i === at)));
   [...$("stars").querySelectorAll("button")].forEach((b, i) => b.classList.toggle("on", i < (ratings[puzzle().fen] || 0)));
 }
 

@@ -1,0 +1,6 @@
+# The portable code of the evaluation becomes vector code with this. Together
+# with opt-level 3 instead of "s" it takes a fifth of the time: 0.43 s instead
+# of 2.2 for three searches of 500,000 nodes in Node 26. A runtime without
+# WebAssembly's vector instructions cannot load the module.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

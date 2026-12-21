@@ -1,0 +1,128 @@
+# Playing and checking positions
+
+From the project root, with Rust 1.100+ and Lean 4.34.1 installed, run
+
+```sh
+(cd shashki && cargo build --release --bins --example survive)
+(cd proofs && lake build Shashki cert)
+python3 play/test_play.py
+python3 play/play.py
+```
+
+The board supports classical play, removing any one engine man, relocating men before play,
+the [IDF 780-entry table](https://idf64.org/tables-of-draw/) and a full editor. White starts
+in classical and handicap games. In flying men select a piece and then an empty destination.
+In the editor choose the piece type first. For example, load `W:Wa1:Bc3` and choose to play White.
+Check survival for the engine. Black can force a win in one reply. For a defensive certificate
+try `W:WKa1:BKh6`. Press Play to follow a checked strategy. The browser check starts from scratch
+and expands up to 40,000 states. A bound reached without success gives **Unresolved**.
+
+Who plays can change at any time: player against computer, player against player, or computer against computer. *Rotate
+board* turns the board around. The game is kept as a tree, so going back and playing another move begins a variation and
+loses nothing; click a move to see its position, or use the arrow keys, Home and End. Looking at a position stops the
+computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
+move. *Delete from here* removes a move and all that follows it.
+
+*Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
+copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5` and captures without the
+squares between. Every move is checked by the engine. `node play/test_notation.mjs` tests the reading and writing.
+
+## Independent checks
+
+```sh
+python3 play/survival.py /tmp/odds-frontiers 25000
+python3 play/survival.py /tmp/odds-frontiers 75000
+```
+
+This searches all 24 setups. The second run adds another 75,000 expansions per unresolved root.
+The checkpoints contain the full queue and graph and can grow large. Only checked survival sets
+get a .cert file. Each row is white, black and king bitboards in decimal plus side (0 white or 1 black).
+Run `proofs/.lake/build/bin/cert W "white black kings side" file.cert` using the numeric root.
+Use B to protect Black. The checker reconstructs every successor. See [proof scope](../proofs/IDF.md).
+
+## Opening data and benchmark
+
+The IDF source is the [January 2024 table](https://idf64.org/wp-content/uploads/2024/01/IDF-Draw-780-positions-01.01.2024.pdf).
+Regenerate with `pdftotext -layout table.pdf table.txt` and `python3 play/openings.py table.txt`.
+Each entry retains its table number, original move or relocation codes and verified resulting FEN.
+A single relocation with no reply leaves Black to move. A dash placeholder consumes the named side's turn.
+A library position is a new start. Opening history does not count toward later repetitions.
+
+Install the private hub's `nets/g0003-a12-v1.bin` as `shashki/nets/champion4.bin`.
+The reference SHA-256 is `31b806e9719542e0e9fa83cf5fb1a174b720d15ffc802c70b6521d2965521d36`.
+Build the six-piece tables as in the root README. Rebuild the book with `python3 play/book.py`.
+It uses 40,000 nodes per reply. At a known position in the first eight plies the browser samples moves
+within ten evaluation points of the best, preferring checked strategy moves. The book contains no match
+frequency claims. Neither book nor certificate assistance is used in the raw network benchmark.
+
+```sh
+python3 play/odds.py results.jsonl --net shashki/nets/champion4.bin
+python3 play/odds.py slow.jsonl --ms 100 --losses results.jsonl
+python3 play/odds.py deep.jsonl --ms 1000 --losses results.jsonl
+```
+
+Use `--no-tables` to disable tables for **both** sides when testing a web
+candidate. The reference stays fixed at champion 4. For example,
+
+```sh
+python3 play/odds.py web-results.jsonl --net shashki/nets/web-champion.bin --no-tables
+```
+
+Each row records a fresh game. The removed square determines which colour the challenger plays.
+The reference divides its move budget among alternatives in the first six plies and uses seeded
+selection. Time-based search varies between runs. The supplied results in [baseline.md](baseline.md)
+describe a specific engine build. An existing output resumes only a matching configuration.
+
+## Isolated research
+
+Run `python lab/handicap.py --games results.jsonl` using the lab environment to prepare and
+validate the private Kaggle script. Add `--submit` to spend GPU quota. It carries a frozen
+copy of recipe 4, the pinned network, engine sources and derived positions. No hub secret is
+included. It generates 1.2M records in a 50/25/15/10 split of standard, handicap, opening and
+defensive continuations, trains eight width-256 seeds, and screens the best against #4 in 600
+ordinary games. This small pilot is a smoke and viability test. Promotion still requires the regular
+lab gate and an independent handicap benchmark. `python lab/strategy.py` queues five separate
+training-only feature experiments on benchmark 2 against recipe 4. They do not change engine inputs.
+
+For a new candidate, run the full IDF suite and the handicap suite separately.
+The IDF suite plays both colours from every numbered position without book moves.
+Each JSONL output can resume with the same engine, network and policy.
+
+```sh
+python3 play/odds.py idf.jsonl --net candidate.bin --idf
+python3 play/odds.py handicap.jsonl --net candidate.bin
+python3 play/defence.py handicap.jsonl decisions.jsonl
+python3 play/defence.py handicap.jsonl endings.jsonl --endings
+```
+
+The two diagnostic commands require new output files. They use champion 4
+as the analyst and only inspect losses. Keep these review games out of training.
+
+## Compact hosted game
+
+The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
+WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
+It searches 25,000, 100,000 or 500,000 nodes per turn. The local proof
+checker and puzzles are excluded. Late-game moves can differ from the
+table-assisted engine. The book and numbered opening library are included.
+
+Install the artifact named in [release.json](wasm/release.json), from the private lab hub, as `shashki/nets/web-champion.bin`.
+The build checks the network and opening book against the release hashes.
+The production lab and the local comparison opponent keep their own weights.
+From the repository root, run
+
+```sh
+rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
+python3 play/wasm/build.py
+node play/wasm/check.mjs
+```
+
+Only the generated directory `play/wasm/target/site` is the Vercel project.
+Use the Other preset with output directory `public`. The function reads
+`private/champion.wasm`, which contains the private network. Keep the build
+directory private. Do not serve it as a static directory or commit the module.
+A deployment should return 404 for /private/champion.wasm and /private/book.json.
+
+Vercel blocks a deployment that carries the details of a commit whose author is not in the team. Until that is settled in
+the account, copy `play/wasm/target/site` with its `.vercel` folder to a place outside the repository and deploy from there,
+first as a preview (`vercel deploy`), then with `--prod`.

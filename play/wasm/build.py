@@ -1,0 +1,46 @@
+"""Produce a self-contained Vercel project with server-only engine assets."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+PLAY = HERE.parent
+OUT = HERE / 'target/site'
+
+
+def build():
+    release = json.loads((HERE/'release.json').read_text())
+    net = PLAY.parent / 'shashki/nets/web-champion.bin'
+    book = HERE/'book.json'
+    for asset, key in [(net,'network_sha256'), (book,'book_sha256')]:
+        if hashlib.sha256(asset.read_bytes()).hexdigest() != release[key]:
+            raise ValueError(f'Unexpected {asset.name} for {release["name"]}')
+    subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
+                    '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True)
+    for folder in ('api','public','private'):
+        (OUT/folder).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(HERE/'target/wasm32-unknown-unknown/release/champion.wasm', OUT/'private/champion.wasm')
+    shutil.copyfile(HERE/'game.mjs', OUT/'api/game.mjs')
+    for folder, asset in [('public','openings'), ('private','book')]:
+        source = book if asset == 'book' else PLAY/'openings.json'
+        data = json.loads(source.read_text())
+        (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
+    for asset in ('style.css','board.js'):
+        shutil.copyfile(PLAY/asset,OUT/'public'/asset)
+    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · No endgame tables')
+    page = page.replace('<a href="/puzzles">Puzzles</a>', '').replace('id="prove"', 'id="prove" hidden')
+    a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
+    page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>
+      <option value="100000" selected>100,000</option><option value="500000">500,000</option>'''+page[b:]
+    page = page.replace('ms:+$("ms").value', 'nodes:+$("ms").value')
+    (OUT/'public/index.html').write_text(page)
+    config = dict(outputDirectory='public', functions={'api/game.mjs':dict(includeFiles='private/**',maxDuration=10)},
+                  rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go']])
+    (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
+    print(OUT)
+
+
+if __name__ == '__main__':
+    build()

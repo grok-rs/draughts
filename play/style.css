@@ -41,3 +41,60 @@ nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight
 #stars { display:flex; align-items:center; gap:2px; color:var(--soft); font-size:14px; }
 aside #stars button { width:auto; border:0; background:none; padding:4px; font-size:22px; line-height:1; color:var(--line); }
 aside #stars button.on { color:var(--mark); }
+
+.match { --page:#e8dcc7; --ink:#272f21; --soft:#484d36; --panel:#e8dcc7; --light:#d4b895;
+  --dark:#606c38; --line:#8b9d83; --mark:#ffc668; color-scheme:light;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='g'%3E%3CfeTurbulence baseFrequency='.83' numOctaves='3'/%3E%3C/filter%3E%3Cpath filter='url(%23g)' opacity='.03' d='M0 0h170v170H0z'/%3E%3C/svg%3E"); }
+.match main {gap:36px; padding-top:4vh}
+.match h1 {font: bold 34px/1.2 Georgia,serif;letter-spacing:-1px}
+.match #board {border-radius:18px; box-shadow:0 5px 0 #604d35,0 14px 32px #45392033}
+.match aside {width:min(335px,92vw); gap:10px}
+.match #setup:not([hidden]), .match #editor:not([hidden]), .match #library:not([hidden]) {display:grid;gap:10px}
+.match aside button,.match select,.match #input {border:1px solid var(--line); border-radius:16px; padding:10px; font:inherit; width:100%; background:var(--page);color:var(--ink)}
+.match #start {background:#364426;color:var(--page);border-color:#364426;font-weight:700}
+.match aside button:hover:enabled {box-shadow:inset 0 0 0 2px #606c38}
+.match #status {min-height:28px;font: bold 18px/1.35 Georgia,serif}
+.match #proof {font-weight:bold}
+.match #list:empty,.match p:empty {display:none}
+.match #list {height:140px}
+.match .p {box-shadow: inset 0 3px 3px #ffffff32,inset 0 -4px 4px #0003,0 3px 4px #21190455}
+.match .p::after {content:"";position:absolute;inset:11%;border:2px solid #af986c80;border-radius:50%}
+.match .sq.d:hover {cursor:pointer; background:#77834f}
+.match .sq.sel:empty,.match .sq.sel:not(:has(.p)) {box-shadow:inset 0 0 0 4px var(--mark)}
+.match .sq i {font-size:clamp(8px,1vw,12px)}
+.match #setup .row > * {min-width:0}
+@media(max-width:760px){.match main{padding-top:12px;gap:18px}.match aside{width:92vw}.match h1{font-size:25px}}
+@media(min-width:761px) {
+  .match main{flex-wrap:nowrap;align-items:center;min-height:96vh}
+  .match #board{flex:none;width:min(680px,calc(100vw - 420px),calc(100vh - 80px));position:sticky;top:24px}
+  .match aside{flex:none}
+}
+.match #setup,.match #library,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
+.match #setup label {min-width:0}
+.match #opening{max-width:100%}
+.match #vary{accent-color:var(--dark)}
+.match .sq.d:focus-visible{outline:3px solid #ffc668;outline-offset:-3px}
+.match .sq i{z-index:1}
+.match #board:has(.sq.sel) .sq.sel .p {transform:translateY(-3%);transition:transform 300ms ease}
+@media(prefers-reduced-motion:reduce){.match #board .sq.sel .p{transition:none!important}}
+
+.match #game:not([hidden]) {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.match .row > label {min-width:0} .match #yours {flex:.6}
+.match #steps button {font-size:20px;line-height:1;padding:8px 0 11px}
+.match #explore[aria-pressed=true] {background:#364426;color:var(--page);border-color:#364426}
+.match #replies:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;max-height:190px;overflow:auto}
+.match #replies p {grid-column:1/-1}
+.match #replies button {display:flex;justify-content:space-between;gap:6px;padding:6px 11px;font-size:14px;font-variant-numeric:tabular-nums}
+.match #replies .seen {border-color:var(--dark);font-weight:700}
+.match #list {height:auto;max-height:210px;gap:1px 6px}
+.match #list button {width:auto;justify-self:start;border:0;background:none;padding:2px 6px;border-radius:6px}
+.match #list button[aria-current] {background:#364426;color:var(--page)}
+.match #list > span {padding:2px 0}
+.match #list .var {grid-column:1/-1;margin-left:14px;padding-left:8px;border-left:2px solid var(--line);font-size:13px}
+.match #list .var button {font-size:13px;padding:1px 4px} .match #list .var span {margin-left:3px}
+.match aside button:focus-visible,.match select:focus-visible {outline:3px solid #364426;outline-offset:2px}
+.match textarea {display:block;width:100%;font:inherit;font-size:14px;padding:8px 11px;border:1px solid var(--line);border-radius:12px;background:var(--page);color:var(--ink);resize:vertical}
+.match #import summary {cursor:pointer;font-size:14px;padding:4px 0}
+.match #import[open] {display:grid;gap:8px} .match #import p {margin:6px 0}
+.match #list .noted::after {content:" ✎";font-size:.8em}
+.match textarea:focus-visible,.match summary:focus-visible {outline:3px solid #364426;outline-offset:2px}

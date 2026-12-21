@@ -1,0 +1,8 @@
+{
+  "name": "Champion #5 \u00b7 Deep network",
+  "source": "https://huggingface.co/datasets/dromix/shashki-lab",
+  "version": 1,
+  "artifact": "nets/g0004-a99-v0.bin",
+  "network_sha256": "b1ae29b0ff3890d62771aab007e907536f181e847b1108b71a48e6aaafb4c001",
+  "book_sha256": "46107408d72eba8f906a7a2ee6f66c74db6a80d2e3c0ad9488dfb735d25bdc26"
+}

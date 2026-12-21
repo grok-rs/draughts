@@ -6,6 +6,8 @@ The engine knows the rules: the page only shows the moves it lists. /puzzles has
 """
 
 import argparse
+import random
+import survival
 import json
 import re
 import subprocess
@@ -20,6 +22,7 @@ SHASHKI = HERE.parent / "shashki"
 PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
 RATINGS = PUZZLES.with_name("ratings.json")
 FILES = {
+    "/openings.json": ("openings.json", "application/json"),
     "/": ("index.html", "text/html"),
     "/puzzles": ("puzzles.html", "text/html"),
     "/board.js": ("board.js", "text/javascript"),
@@ -57,19 +60,25 @@ class Engine:
     def position(self, moves, fen):
         self.send(("position fen " + fen if fen else "position startpos") + (" moves " + " ".join(moves) if moves else ""))
         self.send("isready")
-        self.until("readyok")
+        try:
+            self.until("readyok")
+        except ValueError:
+            self.until("readyok")
+            raise
 
     def state(self, moves, fen):
         with self.lock:
             self.position(moves, fen)
+            self.send("result")
+            outcome = self.until("result ")[-1][7:]
             self.send("d")
             lines = self.until("moves:")
-        return {"fen": lines[-2], "moves": lines[-1].split()[1:]}
+        return {"result": outcome, "fen": lines[-2], "moves": lines[-1].split()[1:]}
 
-    def go(self, moves, fen, ms):
+    def go(self, moves, fen, ms, nodes=None):
         with self.lock:
             self.position(moves, fen)
-            self.send(f"go movetime {ms}")
+            self.send(f"go nodes {nodes}" if nodes else f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
@@ -77,6 +86,18 @@ class Engine:
             words = infos[-1].split()
             answer |= {"depth": int(words[2]), "kind": words[4], "score": int(words[5]), "nodes": int(words[7])}
         return answer
+
+
+def winning_move(engine, fen, moves, side, depth):
+    """Reconstruct the short forcing tree checked by Lean."""
+    state = engine.state(moves, fen)
+    if not state["moves"]:
+        return state["fen"][0] != side
+    if depth <= 0:
+        return False
+    if state["fen"][0] == side:
+        return next((m for m in state["moves"] if winning_move(engine,fen,moves+[m],side,depth-1)), False)
+    return all(winning_move(engine,fen,moves+[m],side,depth-1) for m in state["moves"])
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -111,15 +132,48 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("not a position")
             if not all(isinstance(m, str) and MOVE.fullmatch(m) for m in moves):
                 raise ValueError("not a list of moves")
-            if self.path == "/state":
+            if self.path == "/prove":
+                if moves or not fen or request["side"] not in ("W","B"):
+                    raise ValueError("Check the initial position before playing")
+                canonical = self.server.engine.state([],fen)["fen"]
+                verdict, nodes = survival.solve(canonical,request["side"])
+                if nodes is not None:
+                    self.server.proofs[canonical,request["side"]] = verdict,nodes
+                result = {"verdict": verdict}
+            elif self.path == "/state":
                 result = self.server.engine.state(moves, fen)
             elif self.path == "/go":
-                result = self.server.engine.go(moves, fen, min(max(int(request["ms"]), 10), 60000))
+                result = self.choose(moves,fen,request)
             else:
                 return self.answer(404, "text/plain", b"not found")
             self.answer(200, "application/json", json.dumps(result).encode())
-        except (ValueError, KeyError, TypeError) as error:
+        except (ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             self.answer(400, "application/json", json.dumps({"error": str(error)}).encode())
+
+    def choose(self, moves, fen, request):
+        engine = self.server.engine
+        state = engine.state(moves,fen)
+        if state["result"] != "*":
+            raise ValueError("Game already finished")
+        side = state["fen"][0]
+        if request.get("verified"):
+            root = engine.state([],fen)["fen"]
+            verdict,nodes = self.server.proofs[root,side]
+            if verdict == "Proven survival":
+                for m in state["moves"]:
+                    if survival.key(engine.state(moves+[m],fen)["fen"]) in nodes:
+                        return {"move":m,"source":"Verified defence"}
+                raise ValueError("Outside verified strategy")
+            if verdict == "Proven win":
+                move = winning_move(engine,fen,moves,side,4-len(moves))
+                if not move:
+                    raise ValueError("Outside verified win")
+                return {"move":move,"source":"Verified win"}
+        if request.get("vary") and len(moves)<8:
+            book = [m for m in self.server.book.get(state["fen"],[]) if m in state["moves"]]
+            if book:
+                return {"move":random.choice(book),"source":"Opening book"}
+        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000))
 
     def puzzles(self, request):
         puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []
@@ -140,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8640)
-    p.add_argument("--network", type=Path, default=SHASHKI / "nets/champion.bin")
+    p.add_argument("--network", type=Path, default=SHASHKI / ("nets/champion4.bin" if (SHASHKI / "nets/champion4.bin").exists() else "nets/champion.bin"))
     p.add_argument("--handcrafted", action="store_true", help="without a network")
     p.add_argument("--threads", type=int, default=4)
     p.add_argument("--no-browser", action="store_true")
@@ -159,6 +213,9 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"
+    server.proofs = {}
+    book = HERE / "book.json"
+    server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)

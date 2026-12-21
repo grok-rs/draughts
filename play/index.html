@@ -4,85 +4,444 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Russian draughts</title>
 <link rel="stylesheet" href="/style.css">
+<body class="match">
 <main>
   <div id="board" aria-label="Board"></div>
   <aside>
     <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
-    <div><h1>Russian draughts</h1><p>You play against: {{OPPONENT}}</p></div>
+    <div><h1>Russian draughts</h1><p>Against {{OPPONENT}}</p></div>
     <p id="status" role="status"></p>
-    <p id="score"></p>
     <div class="row">
-      <label>You play<select id="side"><option value="W">White</option><option value="B">Black</option></select></label>
-      <label>Engine thinks<select id="ms"><option value="100">0.1 s</option><option value="1000" selected>1 s</option>
-        <option value="3000">3 s</option><option value="10000">10 s</option></select></label>
+      <label>Players<select id="players"><option value="pc">Player vs computer</option>
+        <option value="pp">Player vs player</option><option value="cc">Computer vs computer</option></select></label>
+      <label id="yours">You play<select id="side"><option value="W">White</option><option value="B">Black</option></select></label>
     </div>
-    <div class="row"><button id="new">New game</button><button id="undo">Take back</button></div>
-    <div id="list"></div>
-    <button id="copy">Copy moves</button>
+    <div id="setup">
+      <label>Starting position<select id="mode">
+        <option>Classical</option><option>Handicap</option><option>Flying men</option>
+        <option>Opening library</option><option>Position editor</option>
+      </select></label>
+      <button id="shuffle" hidden>Random flying men</button>
+      <div id="library" hidden><label>IDF opening<select id="opening"></select></label><button id="random">Random opening</button></div>
+      <div id="editor" hidden>
+        <label>Place<select id="tool"><option value="W">White man</option><option value="B">Black man</option>
+          <option value="WK">White king</option><option value="BK">Black king</option><option value="">Remove piece</option></select></label>
+        <button id="clear">Clear board</button>
+        <label>Position<input id="input" placeholder="W:Wa1:Bc3"></label><button id="load">Load position</button>
+      </div>
+      <label>First move<select id="first"><option value="W">White</option><option value="B">Black</option></select></label>
+      <label><input id="vary" type="checkbox" checked> Vary strong openings</label>
+      <div class="row"><button id="prove">Check survival</button><button id="start">Play</button></div>
+    </div>
+    <p id="proof" aria-live="polite"></p>
+    <p id="score"></p>
+    <label>Engine thinks<select id="ms"><option value="100">0.1 s</option><option value="1000" selected>1 s</option>
+      <option value="3000">3 s</option><option value="10000">10 s</option></select></label>
+    <button id="rotate">Rotate board</button>
+    <div id="game" hidden>
+      <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
+        <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
+      <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
+      <div id="replies" aria-label="Possible moves" hidden></div>
+      <div id="list" aria-label="Moves and variations"></div>
+      <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
+      <label>Note for this position<textarea id="note" rows="2"></textarea></label>
+    </div>
+    <div class="row"><button id="copy">Copy game</button><button id="copyboard">Copy board</button></div>
+    <details id="import"><summary>Import game or board</summary>
+      <label>Paste a copied game, moves or a position<textarea id="paste" rows="5" spellcheck="false"
+        placeholder="1. c3-b4 f6-g5 {a note} (1... b6-a5)"></textarea></label>
+      <p>This replaces the game on the board.</p>
+      <button id="bring">Import</button>
+    </details>
+    <p id="told" role="status"></p>
+    <button id="new">Reset setup</button>
   </aside>
 </main>
 <script src="/board.js"></script>
 <script>
-const $ = id => document.getElementById(id);
-let moves = [], seen = [], fen = "", legal = [], human = "W", busy = false, over = "", game = 0;
-const board = new Board($("board"), text => play(text));
+const $=id=>document.getElementById(id);
+const initial=START;
+const board=new Board($("board"),move=>play(move));
+const mode=()=>$("mode").selectedIndex, human=()=>$("side").value, opponent=()=>human()==="W"?"B":"W";
+const players=()=>$("players").value;
+const computer=color=>players()==="cc"||players()==="pc"&&color!==human();
+const name=color=>color==="W"?"White":"Black", wait=ms=>new Promise(done=>setTimeout(done,ms));
+let layout, selected, removed, root, busy=false, editing=true, below="W";
+let checked=null;     // the side whose strategy was checked from the starting position
+// The game is a tree of {move, parent, children, state, note, comment, next}. `node` is the position on the board, `next`
+// the child visited last, `note` what the engine said and `comment` what the player wrote. Nothing is lost by going back and playing something else: that begins a variation.
+let node=null;
+let auto=true;        // the computer moves by itself; not while somebody looks around
+let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
+let run=0;            // goes up with everything the player does, and what was begun before is then dropped
+const say=t=>$("status").textContent=t;
 
-const turn = () => fen[0];
-function result() {
-  if (!legal.length) return turn() === human ? "You have no moves left. The engine wins." : "You win!";
-  if (+(fen.split(":")[3] || 0) >= 30) return "Draw: 15 moves each by kings only, nothing captured.";
-  const bare = f => f.split(":").slice(0, 3).join(":");
-  if (seen.filter(f => bare(f) === bare(fen)).length >= 3) return "Draw: the same position three times.";
-  return "";
+// Before the game.
+
+function position(){
+  const list=c=>Object.keys(layout).filter(s=>layout[s].color===c).map(s=>(layout[s].king?"K":"")+s).join(",");
+  return $("first").value+":W"+list("W")+":B"+list("B");
 }
-
-function draw() {
-  const mine = !busy && !over && turn() === human;
-  board.show({fen, legal: mine ? legal : [], last: moves.at(-1), below: human});
-  const must = mine && legal[0]?.includes(":");
-  $("status").textContent = over || (busy ? "The engine is thinking…" : must ? "Your move. You must capture." : "Your move.");
-  $("undo").disabled = busy || moves.length < (human === "W" ? 2 : 3);
-  listMoves($("list"), moves);
+function preview(){
+  checked=null; $("proof").textContent="";
+  root=position(); $("input").value=root;
+  board.show({fen:root,below,hint:selected||removed});
+  buttons();
+  const one=players()==="pc"?"engine man":"man";
+  say(["Standard starting position.",removed?"Playing without "+removed+".":"Choose one "+one+" to remove.",
+    selected?"Choose an empty dark square.":"Select a man, then its new square.",
+    "Choose an IDF starting position.","Place pieces on dark squares."][mode()]);
 }
-
-async function refresh() {
-  const state = await ask("/state", {moves});
-  fen = state.fen; legal = state.moves; seen[moves.length] = fen; seen.length = moves.length + 1;
-  over = result();
-}
-
-async function play(text) {
-  const mine = game;
-  busy = true;
-  try {
-    if (text) { moves.push(text); await refresh(); }
-    draw();
-    if (!over && turn() !== human) {
-      const a = await ask("/go", {moves, ms: +$("ms").value});
-      if (mine !== game) return;
-      moves.push(a.move); await refresh();
-      const man = (a.score / 100).toFixed(1);
-      $("score").textContent = a.kind === "win"
-        ? (a.score > 0 ? "The engine has found a forced win." : "The engine sees that you can force a win.")
-        : `Engine's view of its position: ${a.score >= 0 ? "+" : ""}${man} men, looking ${a.depth} half-moves ahead`;
+function edit(s){
+  if(busy)return;
+  if(mode()===1){
+    const original=pieces(initial);
+    if(!original[s]||players()==="pc"&&original[s].color!==opponent())return;
+    layout=original; removed=s; delete layout[s];
+  }else if(mode()===2){
+    if(layout[s])selected=s;
+    else if(selected){
+      if(s[1]===(layout[selected].color==="W"?"8":"1"))return say("A man cannot start on its promotion rank.");
+      layout[s]=layout[selected];delete layout[selected];selected=null;
     }
-    busy = false; draw();
-  } catch (error) {
-    if (mine !== game) return;
-    busy = false; draw(); $("status").textContent = `Problem: ${error.message}. Is play.py still running?`;
+  }else if(mode()===4){
+    const tool=$("tool").value;
+    if(tool){
+      if(tool.length===1&&s[1]===(tool==="W"?"8":"1"))return say("Use a king on the promotion rank.");
+      if(layout[s]?.color!==tool[0]&&Object.values(layout).filter(p=>p.color===tool[0]).length>=12)
+        return say("Remove a piece first. Each side can have up to 12.");
+      layout[s]={color:tool[0],king:tool.length===2};
+    }else delete layout[s];
+  }else return;
+  preview();
+}
+function reset(){
+  if(busy)return;
+  run++; node=null; editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
+  $("setup").hidden=false; $("game").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
+  $("shuffle").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
+  const fen=mode()===3?$("opening").value||initial:initial;
+  layout=pieces(fen); $("first").value=fen[0]; $("score").textContent="";
+  preview();
+}
+function buttons(){
+  document.querySelectorAll("#setup button,#setup select,#new,#players,#side").forEach(el=>el.disabled=busy);
+  $("copy").disabled=busy||editing; $("bring").disabled=busy;
+  $("yours").hidden=players()!=="pc";
+  $("start").disabled=busy||(mode()===1&&!removed);
+  $("prove").disabled=$("start").disabled||players()!=="pc";
+  $("first").disabled=busy||![2,4].includes(mode());
+}
+async function task(fn){
+  if(busy)return;
+  busy=true; buttons();
+  try{await fn();}catch(err){say(err.message);}finally{busy=false;buttons();}
+}
+
+// The game.
+
+function path(n){const moves=[];for(;n.parent;n=n.parent)moves.unshift(n.move);return moves;}
+const turnAt=n=>"WB"[(path(n).length+(root[0]==="B"?1:0))%2];
+const side=()=>node.state.fen[0], over=()=>node.state.result!=="*";
+const child=(n,move,state)=>n.children.find(c=>c.move===move)||{move,parent:n,children:[],state};
+
+async function enter(n,id){
+  n.state??=await ask("/state",{fen:root,moves:path(n)});
+  if(id!==run)return;
+  if(n.parent){
+    if(!n.parent.children.includes(n))n.parent.children.push(n);
+    n.parent.next=n;
+  }
+  node=n; render();
+}
+// Shows a position, then lets the computer move for as long as it is its turn.
+async function show(n){
+  const id=++run;
+  try{
+    await enter(n,id);
+    while(id===run&&auto&&!over()&&computer(side())){
+      const began=performance.now(), a=await think();
+      if(players()==="cc")await wait(700-(performance.now()-began));
+      if(id!==run)return;
+      const next=child(node,a.move);
+      next.note=a.source||"Depth "+a.depth+" · "+(a.kind==="win"?"Decisive search estimate":(a.score/100).toFixed(2)+" men");
+      await enter(next,id);
+    }
+    if(id===run&&exploring&&!over())await evaluate(id);
+  }catch(err){
+    if(id!==run)return;
+    auto=false; if(node)render(); say(err.message);
   }
 }
-
-async function start() {
-  game++; moves = []; seen = []; human = $("side").value; over = ""; $("score").textContent = "";
-  busy = true;
-  await refresh(); play();
+async function think(){
+  const about={fen:root,moves:path(node),ms:+$("ms").value,vary:$("vary").checked};
+  if(checked===side()){
+    try{return await ask("/go",{...about,verified:true});}
+    catch{checked=null;$("proof").textContent="The game has left the checked strategy.";}
+  }
+  return ask("/go",about);
 }
-$("new").onclick = $("side").onchange = start;
-$("undo").onclick = async () => { moves.length -= turn() === human ? 2 : 1;
-  await refresh(); $("score").textContent = ""; draw(); };
-$("copy").onclick = async () => { await navigator.clipboard.writeText(moves.join(" ")); $("copy").textContent = "Copied";
-  setTimeout(() => $("copy").textContent = "Copy moves", 1500); };
-start();
+// What each possible move is worth to the side that makes it.
+async function evaluate(id){
+  const at=node, moves=path(at);
+  at.replies??=at.state.moves.map(move=>({move,text:"…"}));
+  const open=at.replies.filter(r=>r.value===undefined);
+  await wait(open.length?250:0);  // not for every position that is only passed
+  const work=async()=>{
+    for(let r;id===run&&(r=open.shift());){
+      const about={fen:root,moves:[...moves,r.move]};
+      try{
+        r.state=await ask("/state",about);
+        if(r.state.result!=="*"){
+          const won=r.state.result.endsWith("wins");
+          r.value=won?1e5:0; r.text=won?"Wins":"Draw";
+        }else{
+          const a=await ask("/go",{...about,ms:150,nodes:25000});
+          r.value=-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
+        }
+      }catch{r.value=-1e6;r.text="No answer";}
+      if(id===run)replies();
+    }
+  };
+  await Promise.all(Array.from({length:4},work));
+  if(id!==run)return;
+  at.replies.sort((a,b)=>b.value-a.value);
+  replies();
+}
+
+function render(){
+  const {fen,moves,result}=node.state, turn=fen[0], byHand=exploring||!auto||!computer(turn);
+  board.show({fen,legal:over()||!byHand?[]:moves,last:node.move,below});
+  $("score").textContent=node.note||""; $("note").value=node.comment||"";
+  $("begin").disabled=$("back").disabled=$("cut").disabled=!node.parent;
+  $("ahead").disabled=$("end").disabled=!node.children.length;
+  $("undo").disabled=!before();
+  $("pause").textContent=auto||!computer(turn)?"Pause":"Continue";
+  $("pause").disabled=exploring||over()||!computer(turn);
+  $("explore").setAttribute("aria-pressed",exploring);
+  $("explore").textContent=exploring?"Stop exploring":"Explore moves";
+  buttons(); replies(); tree();
+  const must=moves[0]?.includes(":")?" A capture is required.":"";
+  say(over()?(result.endsWith("wins")?result:"Draw · "+result):
+    exploring?name(turn)+" to move."+must:
+    !computer(turn)?(players()==="pc"?"Your move.":name(turn)+" to move.")+must:
+    !auto?"Computer to move. Press Continue, or make its move yourself.":
+    players()==="cc"?name(turn)+" is thinking…":"The computer is thinking…");
+}
+function replies(){
+  const box=$("replies");
+  box.hidden=!exploring||over()||!node.replies;
+  if(box.hidden)return;
+  const title=document.createElement("p");
+  title.textContent="Moves for "+name(side())+", in men"+(node.replies.some(r=>r.value===undefined)?" · evaluating…":", best first");
+  box.replaceChildren(title,...node.replies.map(r=>{
+    const b=document.createElement("button"), worth=document.createElement("span");
+    b.textContent=r.move; worth.textContent=r.text; b.append(worth);
+    if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
+    b.onclick=()=>show(child(node,r.move,r.state));
+    return b;
+  }));
+}
+function tree(){
+  let first=node; while(first.parent)first=first.parent;
+  const late=root[0]==="B"?1:0, make=(tag,text,kind)=>Object.assign(document.createElement(tag),{textContent:text,className:kind||""});
+  const link=n=>{
+    const b=make("button",n.move,"mv");
+    if(n===node)b.setAttribute("aria-current","true");
+    if(n.comment){b.classList.add("noted");b.title=n.comment;}
+    b.onclick=()=>look(n);
+    return b;
+  };
+  // A variation and those inside it, in one flowing text.
+  const text=(start,ply)=>{
+    const box=make("div","","var");
+    for(let n=start,i=ply;n;n=n.children[0],i++){
+      const white=(i+late)%2===0;
+      if(white||n===start)box.append(make("span",((i+late)>>1)+1+(white?".":"…")));
+      box.append(link(n));
+      if(n!==start)for(const other of n.parent.children.slice(1))box.append(text(other,i));
+    }
+    return box;
+  };
+  const cells=[];
+  for(let n=first.children[0],i=0;n;n=n.children[0],i++){
+    const white=(i+late)%2===0, others=n.parent.children.slice(1);
+    if(white||!i||cells.at(-1).className==="var")cells.push(make("span",((i+late)>>1)+1+"."));
+    if(!white&&cells.at(-1).tagName==="SPAN")cells.push(make("div","…"));
+    cells.push(link(n));
+    if(others.length){
+      if(white)cells.push(make("div",""));
+      cells.push(...others.map(o=>text(o,i)));
+    }
+  }
+  $("list").replaceChildren(...cells);
+  const here=$("list").querySelector("[aria-current]");
+  if(here)$("list").scrollTop+=here.getBoundingClientRect().top-$("list").getBoundingClientRect().top-$("list").clientHeight/2;
+  else $("list").scrollTop=0;
+}
+
+function play(move){
+  board.now.legal=[];  // one move at a time
+  if(players()==="pc")auto=!exploring;
+  return show(child(node,move));
+}
+// Looking at a position keeps the computer from moving there.
+function look(n){if(n){auto=false;return show(n);}}
+// Where "Take back" leads: to the last turn of a player, or a single move back.
+function before(){
+  let n=node.parent;
+  if(players()==="pc"&&!exploring)while(n&&computer(turnAt(n)))n=n.parent;
+  return n;
+}
+function last(n){while(n.children.length)n=n.next&&n.children.includes(n.next)?n.next:n.children[0];return n;}
+const following=()=>node.next&&node.children.includes(node.next)?node.next:node.children[0];
+function first(){let n=node;while(n.parent)n=n.parent;return n;}
+
+function begin(){
+  editing=false; exploring=false; board.setup=null; $("told").textContent="";
+  $("setup").hidden=true; $("game").hidden=false; $("new").textContent="New game";
+}
+$("start").onclick=()=>task(async()=>{
+  const state=await ask("/state",{fen:root,moves:[]});
+  auto=true; begin();
+  show({parent:null,children:[],state});
+});
+$("begin").onclick=()=>look(first());
+$("back").onclick=()=>look(node.parent);
+$("ahead").onclick=()=>look(following());
+$("end").onclick=()=>look(last(node));
+$("undo").onclick=()=>look(before());
+$("cut").onclick=()=>{
+  const {parent}=node;
+  if(!parent)return;
+  parent.children.splice(parent.children.indexOf(node),1);
+  look(parent);
+};
+$("pause").onclick=()=>{auto=!auto;show(node);};
+$("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
+$("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
+
+// Copying and importing.
+
+async function copy(text,what){
+  try{await navigator.clipboard.writeText(text);$("told").textContent=what+" copied.";}
+  catch{
+    $("import").open=true;$("paste").value=text;$("paste").select();
+    $("told").textContent="The browser did not allow copying. The text is selected above.";
+  }
+}
+$("copy").onclick=()=>{
+  let end=first();while(end.children.length)end=end.children[0];
+  const how=end.state?.result||"*";
+  copy(writeGame(root,first(),how==="*"?"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1"),"Game");
+};
+$("copyboard").onclick=()=>copy(editing?root:node.state.fen,"Board");
+$("note").oninput=()=>{node.comment=$("note").value;tree();};
+// The computer must not move on while somebody writes about a position.
+$("note").onfocus=()=>{if(auto&&!over()&&computer(side()))look(node);};
+
+// Checks the moves of a game that was read, and gives its tree with the moves as the engine writes them.
+async function check({root,first}){
+  const ends=[], fresh=n=>({parent:null,children:[],comment:n.comment});
+  let exact=true;
+  // Usually the moves are written like the engine's, and then the ends of all lines are enough to ask about.
+  const top=fresh(first);
+  const same=(from,to,moves)=>{
+    if(!from.children.length)ends.push({node:to,moves});
+    for(const n of from.children){
+      const move=n.move.replace(/[x×*]/g,":");
+      if(!/^[a-h][1-8](-[a-h][1-8]|(:[a-h][1-8])+)$/.test(move))exact=false;
+      same(n,add(to,move,n.comment),[...moves,move]);
+    }
+  };
+  const add=(to,move,comment)=>{
+    let next=to.children.find(c=>c.move===move);
+    if(!next)to.children.push(next={move,parent:to,children:[]});
+    if(comment)next.comment=next.comment?next.comment+"\n"+comment:comment;
+    return next;
+  };
+  top.state=await ask("/state",{fen:root,moves:[]});
+  same(first,top,[]);
+  if(exact){
+    try{
+      const work=async()=>{for(let e;(e=ends.shift());)e.node.state=await ask("/state",{fen:root,moves:e.moves});};
+      await Promise.all(Array.from({length:4},work));
+      return top;
+    }catch{}  // something is written in another way, or wrong: go through it move by move
+  }
+  const slow=fresh(first); slow.state=top.state;
+  let count=0;
+  const walk=async(from,to,moves)=>{
+    to.state??=await ask("/state",{fen:root,moves});
+    for(const n of from.children){
+      $("told").textContent="Reading move "+(++count)+"…";
+      const move=to.state.result==="*"&&findMove(n.move,to.state.moves);
+      if(!move){
+        const ply=moves.length+(root[0]==="B"?1:0);
+        throw new Error("Move "+((ply>>1)+1)+(ply%2?"…":".")+" “"+n.move+"” is not possible, or more than one move fits.");
+      }
+      await walk(n,add(to,move,n.comment),[...moves,move]);
+    }
+  };
+  await walk(first,slow,[]);
+  return slow;
+}
+$("bring").onclick=()=>task(async()=>{
+  const told=$("told"), text=$("paste").value;
+  if(!text.trim()){told.textContent="Paste a game or a position first.";return;}
+  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
+  told.textContent="Importing…";
+  try{
+    const game=readGame(text), top=await check(game);
+    root=game.root; checked=null; $("proof").textContent=""; auto=false; node=top;
+    begin();
+    let end=top;while(end.children.length)end=end.children[0];
+    await show(end);
+    $("import").open=false; $("paste").value="";
+    told.textContent=top.children.length?"Game imported.":"Board imported.";
+  }catch(err){told.textContent=err.message;}
+});
+// Who plays can change at any time. The computer then takes over where it has to.
+$("players").onchange=$("side").onchange=e=>{
+  if(e.target===$("side"))below=human();
+  if(editing)return mode()===1?reset():preview();
+  exploring=false; auto=true; show(node);
+};
+document.addEventListener("keydown",e=>{
+  if(editing||e.altKey||e.ctrlKey||e.metaKey||e.target.matches("select,input,textarea,summary"))return;
+  const go={ArrowLeft:()=>node.parent,ArrowRight:following,Home:first,End:()=>last(node)}[e.key];
+  if(!go)return;
+  e.preventDefault(); look(go());
+});
+
+$("prove").onclick=()=>task(async()=>{
+  $("proof").textContent="Checking engine survival…";
+  try{
+    const {verdict}=await ask("/prove",{fen:root,moves:[],side:opponent()});
+    checked=verdict==="Proven win"||verdict==="Proven survival"?opponent():null;
+    $("proof").textContent="Engine · "+verdict;
+  }catch(e){$("proof").textContent="Check unavailable";throw e;}
+});
+$("mode").onchange=$("opening").onchange=$("new").onclick=reset;
+$("first").onchange=preview;
+$("shuffle").onclick=()=>{
+  const options=Array.from($("opening").options).filter(o=>/[a-h][1-8]-[a-h][1-8]/.test(o.text));
+  if(!options.length)return say("Opening library is still loading.");
+  const entry=options[Math.floor(Math.random()*options.length)];
+  layout=pieces(entry.value); $("first").value=entry.value[0]; selected=null;
+  preview(); say("Flying men · "+entry.text);
+};
+$("random").onclick=()=>{$("opening").selectedIndex=Math.floor(Math.random()*$("opening").length);reset();};
+$("clear").onclick=()=>{layout={};preview();};
+$("load").onclick=()=>task(async()=>{
+  const s=await ask("/state",{fen:$("input").value.trim(),moves:[]});
+  layout=pieces(s.fen);$("first").value=s.fen[0];preview();
+});
+reset();
+fetch("/openings.json").then(r=>r.json()).then(rows=>{
+  $("opening").replaceChildren(...rows.map(([id,line,fen])=>new Option(id+" · "+line,fen)));
+  if(mode()===3&&editing)reset();
+});
 </script>
-</html>
+</body></html>
