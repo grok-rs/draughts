@@ -36,6 +36,13 @@ pub trait Evaluator {
         false
     }
 
+    /// Says that scores should fade as the clock of quiet king moves runs,
+    /// so that the search prefers progress to a draw by that rule.
+    #[inline(always)]
+    fn fades(&self) -> bool {
+        false
+    }
+
     /// Says that `evaluate` may soon be asked about `b`. Only a hint.
     #[inline(always)]
     fn prepare<S: Side>(&self, _b: &Board) {}

@@ -53,4 +53,9 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     fn careful<S: Side>(&self, b: &Board) -> bool {
         self.eval.careful::<S>(b)
     }
+
+    #[inline(always)]
+    fn fades(&self) -> bool {
+        self.eval.fades()
+    }
 }

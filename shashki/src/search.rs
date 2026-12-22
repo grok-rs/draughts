@@ -647,7 +647,23 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         if let Some(score) = self.settled::<S>(b, capturing, clock, ply) {
             return score;
         }
-        if capturing { self.exchange::<S>(b, ply, alpha, beta) } else { self.evaluate::<S>(b, ply, None) }
+        if capturing { self.exchange::<S>(b, ply, alpha, beta) } else {
+            let score = self.evaluate::<S>(b, ply, None);
+            self.fade::<S>(b, score, clock)
+        }
+    }
+
+    /// From 14 quiet plies on, an evaluation shrinks by a fifth every 4 plies,
+    /// as `node_key` tells those clocks apart: a won ending is then worth more
+    /// after a capture or a man move than after shuffling kings to the draw.
+    /// An endgame principle measures its progress itself and does not fade.
+    #[inline(always)]
+    fn fade<S: Side>(&self, b: &Board, score: i32, clock: Clock) -> i32 {
+        let quiet = clock.quiet() as i32;
+        if quiet < 14 || !self.memory.eval.fades() || self.memory.eval.careful::<S>(b) {
+            return score;
+        }
+        score * (32 - 4 * (quiet / 4)).max(0) / 20
     }
 
     /// The part of `quiesce` for positions with captures, on its own because
