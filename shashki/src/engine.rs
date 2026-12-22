@@ -357,11 +357,12 @@ mod tests {
         }
     }
 
-    /// Endgame principles change nothing where they do not apply.
+    /// Endgame principles change nothing where they do not apply. Trades in the
+    /// last of the games, an ending, lead to a run to the crown.
     #[test]
     fn endgame_principles_leave_other_positions_alone() {
         let run = |endgame| games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000));
-        assert!(run(true) == run(false));
+        assert!(run(true)[..8] == run(false)[..8]);
     }
 
     /// Three kings catch a lone king within the fifteen-move rule by Petrov's

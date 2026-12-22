@@ -21,6 +21,11 @@ coordinates, and knows nothing about the engine.
 | `Geometry` | One diagonal step is the same bit rotation on every square. The formulas for quiet moves and first jumps of men agree with the rules on **every** board, and so does the shortcut for "can this jump go on?" |
 | `Lines` | King moves and king captures read from the tables are those of the rules, for every occupancy. No two occupancies of a line share a slot, and no lookup leaves its block |
 | `Link` | The rules that the Rust text is proved to follow are those of `Rules.lean`: the same legal moves, the same positions after them, the same start |
+| `Road` | Why a lone king on the main road draws. A piece on a1 or h8 is never taken. While White keeps off the road the lone king walks from corner to corner for ever, and a white piece that steps onto it can be taken at once. No piece on an edge square is ever taken. For every board and any number of pieces |
+| `Crown` | Against a single enemy piece a king is never worse than a man on the same square, draws by a number of moves left aside; with two enemy pieces it can be |
+| `Length` | How long a game can be: captures and moves of men run out |
+| `Endings/Triangle`, `Endings/Corner` | Two wins with proofs short enough to read, checked by the kernel alone: Petrov's triangle c3, f4, c5 within 10 plies (12 boards), and kings on a1, a7, b8 within 16 plies wherever the lone king stands (118 boards) |
+| `Endings/ThreeKings` | Three kings against one, solved. In every position with up to three white kings against a lone king White forces the end within 26 plies, or Black is safe for ever. The rule of the main road: White to move and nobody able to take, White wins unless the lone king has a1-h8 for himself; then White wins within nine plies or never. The solver is written in Lean over `Rules.lean` and proved right in `Endings/Solve`; the one run over 324,977 boards uses `native_decide`, which trusts Lean's compiler besides its kernel. Drawing by a number of moves is left aside |
 | `Arithmetic` | Packed moves and hash entries lose nothing. Network sums fit 16 and 32 bits under the limits the loader checks, also when updates wrap around on the way |
 
 The proofs found one unwritten assumption: the formulas for men are wrong for a man on its own last rank. The rules
@@ -82,6 +87,7 @@ accepts none of the results.
 
 ```
 lake build                                              # checks the Lean proofs, half a minute
+lake build Endings                                      # solves three kings against one, four minutes
 cd compare && cargo run --release 2000000 99 > /tmp/positions.txt && cd ..
 lake exe compare /tmp/positions.txt                     # the rules against the engine
 ```

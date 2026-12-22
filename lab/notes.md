@@ -358,3 +358,27 @@ the new engine: +9.0 ± 2.4 and +4.3 ± 3.5.
 
 Three kings against two (KKK-KK, hard starts, endnet-300-75): 193 of 200 at 100,000 nodes, 50 of 50 at 1.6M, 30 of 30 at 3.2M.
 KMM-KM is what is left: two starts are missed even at 3.2M, W:Wf2,Ke3,f6:BKb8,d8 and W:We1,f6,Kd8:BKh6,h8.
+
+## Crowning in won endings, and what a network adds (2026-12-22)
+
+In endings of three pieces against a lone king the engine won, but late: the score stood still for many moves while the
+men waited. The exam `pace` counts the moves above the shortest win. Two cures, on Kaggle, without tables:
+
+- A rule (`eval/endgame.rs`, `escorted`): while a king of ours keeps the main road and nothing hangs, now and a move later,
+  the rows to go are the score, and a win by method loses 16 points a ply (`score.rs`, `HURRY`), so later is worse.
+- A network (`endnet.py`, shape `end`) whose lessons with up to three pieces against a lone king are the plies to the end.
+  The shape `keep`, champion 5's judgement made at least a win, helped little: 6.0 / 4.4 / 7.2.
+
+| 100,000 nodes, 300 starts each | KMM-K | KKM-K | MMM-K | KKK-K |
+|---|---|---|---|---|
+| before | 6.5 | 4.7 | 7.4 | 0.8 |
+| network `end` | 3.5 | 2.7 | 3.8 | 0.8 |
+| rule | 1.3 | 1.2 | 1.6 | 0.7 |
+| both | 1.3 | 1.1 | 1.6 | 0.7 |
+
+KMM-K at 3.2M nodes, 60 starts: 4.0 before, 2.6 with the rule. Whole games, rule against before: +1.0 +- 1.8 (4,000 at 25,000
+nodes), +1.1 +- 2.5 (1,600 at 100,000). Networks `end` and `keep` against the website's: within 1 Elo, so not used.
+
+KKK, KKM and KMM against king and man, won before / with the rule: 3,006 / 2,993 of 3,150 at 100,000 nodes, 709 / 716 of 720 at 3.2M.
+With `end` 854 of 900 against 872, one more reason to leave it out. Cost: about 2% more work a node in openings and
+middlegames, up to twice in the endings of the rule.

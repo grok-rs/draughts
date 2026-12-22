@@ -16,7 +16,7 @@
 //! the position alone. The bucket is chosen by the high bits of the hash, the
 //! key is taken from the low ones.
 
-use crate::score::{EVAL_LIMIT, MAX_PLY};
+use crate::score::{EVAL_LIMIT, MAX_PLY, is_decisive, per_ply};
 use std::collections::TryReserveError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -276,29 +276,19 @@ impl Table {
     }
 }
 
-/// Decisive scores count plies from the root; in the table they count from the
-/// node, so that they stay true at any other ply.
+/// Decisive scores and wins by method count plies from the root; in the table
+/// they count from the node, so that they stay true at any other ply.
 #[inline(always)]
 fn to_table(score: i32, ply: usize) -> i32 {
     debug_assert!(ply <= MAX_PLY);
-    if score > EVAL_LIMIT {
-        score + ply as i32
-    } else if score < -EVAL_LIMIT {
-        score - ply as i32
-    } else {
-        score
-    }
+    let there = score + per_ply(score) * ply as i32;
+    // A bound can come from another ply; no estimate may look like a proof.
+    if is_decisive(score) { there } else { there.clamp(-EVAL_LIMIT, EVAL_LIMIT) }
 }
 
 #[inline(always)]
 fn from_table(score: i32, ply: usize) -> i32 {
-    if score > EVAL_LIMIT {
-        score - ply as i32
-    } else if score < -EVAL_LIMIT {
-        score + ply as i32
-    } else {
-        score
-    }
+    score - per_ply(score) * ply as i32
 }
 
 #[cfg(test)]
@@ -313,7 +303,7 @@ mod tests {
         for i in 0..2000i32 {
             hash = hash.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ hash >> 29;
             let bound = [Bound::Upper, Bound::Lower, Bound::Exact][i as usize % 3];
-            let entry = Entry { score: i * 13 % 13001 - 6500, depth: i % 128, bound, best: i as usize % 127 };
+            let entry = Entry { score: i * 13 % 12801 - 6400, depth: i % 128, bound, best: i as usize % 127 };
             t.store(hash, 5, entry);
             assert_eq!(t.probe(hash, 5), Some(entry));
             assert_eq!(t.probe(hash ^ 1, 5), None);
@@ -327,6 +317,11 @@ mod tests {
             let entry = Entry { score: sign * (WIN - 20), depth: 3, bound: Bound::Exact, best: 0 };
             t.store(42, 10, entry);
             assert_eq!(t.probe(42, 4).unwrap().score, sign * (WIN - 14));
+            // A win by method loses more than a point a ply, an estimate none.
+            t.store(43, 10, Entry { score: sign * 4000, ..entry });
+            assert_eq!(t.probe(43, 4).unwrap().score, sign * (4000 + 6 * per_ply(4000)));
+            t.store(44, 10, Entry { score: sign * 300, ..entry });
+            assert_eq!(t.probe(44, 4).unwrap().score, sign * 300);
         }
     }
 

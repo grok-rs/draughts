@@ -5,4 +5,7 @@ import Shashki.Lines
 import Shashki.Arithmetic
 import Shashki.Link
 import Shashki.Survival
+import Shashki.Road
+import Shashki.Crown
+import Shashki.Length
 import Shashki.Results

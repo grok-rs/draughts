@@ -12,6 +12,9 @@
 //! 7000 - ply - t         endgame table win, `t` plies (1..=30) to conversion
 //! -6500 ..= 6500         evaluation
 //! ```
+//!
+//! An evaluation above 2500 is a win by method (`eval::endgame`); from there on
+//! it loses [`HURRY`] for every ply from the root, as the wins above lose 1.
 
 pub const MAX_PLY: usize = 128;
 pub const INFINITE: i32 = 8100;
@@ -19,9 +22,22 @@ pub const WIN: i32 = 8000;
 pub const TABLE_WIN: i32 = 7000;
 pub const EVAL_LIMIT: i32 = 6500;
 pub const DRAW: i32 = 0;
+/// Where the wins by method begin: the lowest, less `HURRY` for 60 plies.
+pub const METHOD: i32 = 2500;
+/// Without it a step of the plan is worth the same at every ply the search
+/// sees, so the engine put it off, for longer the deeper it looked.
+const HURRY: i32 = 16;
 
 /// Whether a score is a proven result rather than an estimate.
 #[inline(always)]
 pub const fn is_decisive(score: i32) -> bool {
     score > EVAL_LIMIT || score < -EVAL_LIMIT
+}
+
+/// What a score loses with every ply from the root.
+#[inline(always)]
+pub const fn per_ply(score: i32) -> i32 {
+    let size = score.abs();
+    let loss = if size > EVAL_LIMIT { 1 } else if size > METHOD { HURRY } else { 0 };
+    if score < 0 { -loss } else { loss }
 }

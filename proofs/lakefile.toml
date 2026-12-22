@@ -11,3 +11,8 @@ root = "Compare"
 [[lean_exe]]
 name = "cert"
 root = "Cert"
+
+# Whole endings worked out by a proved solver: `lake build Endings`. Compiled first, or it takes hours.
+[[lean_lib]]
+name = "Endings"
+precompileModules = true

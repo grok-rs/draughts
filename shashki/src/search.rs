@@ -22,7 +22,7 @@ use crate::hash::hash;
 use crate::movegen::{captures, generate, has_capture, has_quiet, quiets};
 use crate::moves::{MAX_MOVES, Move, MoveList};
 use crate::params::Params;
-use crate::score::{DRAW, EVAL_LIMIT, INFINITE, MAX_PLY, TABLE_WIN, WIN, is_decisive};
+use crate::score::{DRAW, EVAL_LIMIT, INFINITE, MAX_PLY, TABLE_WIN, WIN, is_decisive, per_ply};
 use crate::tt::{Bound, Entry, NO_MOVE, Table};
 use core::hint::select_unpredictable;
 use core::mem::MaybeUninit;
@@ -712,14 +712,15 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
     }
 
     /// The evaluation of a position without captures, unless it is known from
-    /// `early`.
+    /// `early`; a win by method is worth less the later it comes.
     #[inline(always)]
     fn evaluate<S: Side>(&mut self, b: &Board, ply: usize, early: Option<i32>) -> i32 {
         self.memory.eval.note::<S>(b);
-        match early {
+        let value = match early {
             Some(value) => value,
             None => self.memory.eval.evaluate::<S>(b, ply),
-        }
+        };
+        value - per_ply(value) * ply as i32
     }
 
     /// The value of a position that needs no search, given that the side to

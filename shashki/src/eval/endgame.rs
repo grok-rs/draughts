@@ -19,6 +19,21 @@
 //! 4. the triangle: the road king on c3 or f6 with a hook; the search sees
 //!    the catch from here.
 //!
+//! Three pieces or more against a lone king, with men and a king: a run to the
+//! crown until three kings stand, then Petrov's triangle. Won by method, below
+//! his first stage, while the lone king cannot stop it:
+//!
+//! 1. a king of ours keeps the main road and nothing hangs, now and a move
+//!    later, whatever the lone king does;
+//! 2. a king and two men only: the king does not stand on the main road ahead
+//!    of its own man, which shuts it in, and the men are not both on one of
+//!    three low lines or under it, where the lone king holds them both.
+//!
+//! With three pieces the way to the end is then 16 plies and 3 for each row the
+//! men have to go, give or take 4, and it hardly matters where the kings stand
+//! (shortest wins computed offline, without those of 9 plies or less). So the
+//! rows are the score.
+//!
 //! Two or more kings against a lone man: won while the man is far from the
 //! crown. Every quiet position of two to four kings against a man is won by
 //! the tables when the man has 3 rows to go (2 if the kings move), and with
@@ -34,11 +49,11 @@
 //!    men so that what is left is won by a principle above.
 
 use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
-use crate::board::{Board, Side};
+use crate::board::{Black, Board, Side, White};
 use crate::eval::Evaluator;
 use crate::movegen::{captures, has_capture, king_reach, quiets};
 use crate::moves::{Move, MoveList};
-use crate::score::EVAL_LIMIT;
+use crate::score::{EVAL_LIMIT, METHOD, per_ply};
 
 /// One square, from its name.
 const fn at(name: &[u8; 2]) -> u32 {
@@ -102,11 +117,21 @@ const CAUGHT: i32 = 6400;
 pub const DRAWN: i32 = 18;
 /// The same for two kings against one.
 const PAIR_DRAWN: i32 = 9;
+/// For every row to go until three kings stand.
+const ROW: i32 = 100;
+/// The low lines, each with what lies under it: a5-e1, e1-h4, and d2-f4.
+const LOW: [u32; 3] = [
+    set(&[b"a5", b"b4", b"c3", b"d2", b"e1", b"a3", b"b2", b"c1", b"a1"]),
+    set(&[b"e1", b"f2", b"g3", b"h4", b"g1", b"h2"]),
+    set(&[b"d2", b"e3", b"f4", b"f2", b"g3"]),
+];
 /// Kings against a man far from the crown: as sure as a caught king, and the
 /// man must move, so the search finds its capture.
 const RUN_DOWN: i32 = CAUGHT;
 /// The shot is there: three plies from such an ending, and less than having it.
 const SHOT: i32 = CAUGHT - 200;
+// Two men have at most 14 rows to go.
+const _: () = assert!(WON - 14 * ROW > METHOD + 60 * per_ply(WON));
 const _: () = assert!(CAUGHT < EVAL_LIMIT && WON + 6 * STEP + 3 * KEY_SQUARE + ROOM * MOST_ROOM < CAUGHT);
 
 /// An evaluator that plays some endings by method.
@@ -151,7 +176,7 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
 
     #[inline(always)]
     fn careful<S: Side>(&self, b: &Board) -> bool {
-        self.on && known(b)
+        self.on && (known(b) || escorted(b))
     }
 }
 
@@ -162,6 +187,14 @@ fn known(b: &Board) -> bool {
     let (white, black) = (b.white.count_ones(), b.black.count_ones());
     let kings = |p: u32| p & !b.kings == 0;
     white.min(black) == 1 && white.max(black) >= 2 && if white == 1 { kings(b.black) } else { kings(b.white) }
+}
+
+/// Men and a king, three pieces or more, against a lone king.
+#[inline(always)]
+fn escorted(b: &Board) -> bool {
+    let (white, black) = (b.white.count_ones(), b.black.count_ones());
+    let (many, lone) = if white == 1 { (b.black, b.white) } else { (b.white, b.black) };
+    white.min(black) == 1 && white.max(black) >= 3 && lone & b.kings != 0 && many & b.kings != 0 && many & !b.kings != 0
 }
 
 /// Three kings or more against a king and one or two men: not always won, as
@@ -274,6 +307,11 @@ pub fn principle<S: Side>(b: &Board) -> Option<i32> {
         recognise::<S>(b)
     } else if hunted(b) {
         shooting::<S>(b)
+    } else if escorted(b) {
+        let strong = b.enemy::<S>().count_ones() == 1;
+        // White is the side with the men.
+        let score = if strong == S::WHITE { run(b, strong) } else { run(&b.flipped(), strong) };
+        if strong { score } else { score.map(|s| -s) }
     } else {
         None
     }
@@ -344,6 +382,67 @@ fn pair<T: Side>(b: &Board, strong_to_move: bool) -> i32 {
     if caught { CAUGHT } else { PAIR_DRAWN }
 }
 
+/// The run of White's men to the crown against a lone king, from White's point
+/// of view: a win by method, or `None` if the lone king may stop it.
+#[inline(never)]
+fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
+    let (kings, men) = (b.white & b.kings, b.white & !b.kings);
+    let reach = king_reach(b.black.trailing_zeros(), b.occupied());
+    let room = Bits(reach).filter(|&to| !has_capture::<White>(&with_king(b, to))).count() as i32;
+    if if strong_to_move { shot::<White>(b) } else { room == 0 } {
+        return Some(CAUGHT);
+    }
+    if kings.count_ones() == 1 && men.count_ones() == 2 {
+        let ahead = |man: u32| Bits(kings & MAIN_ROAD).any(|king| RANK_OF[king as usize] > RANK_OF[man as usize]);
+        if Bits(men & MAIN_ROAD).any(ahead) || LOW.iter().any(|&low| men & !low == 0) {
+            return None;
+        }
+    }
+    if !if strong_to_move { keeps(b, true) } else { lasts(b, true) } {
+        return None;
+    }
+    // The rows of the two men that lead.
+    let (first, second) = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).fold((7, 7), |(first, second), rows| {
+        if rows < first { (rows, first) } else { (first, second.min(rows)) }
+    });
+    let (stage, key) = progress(kings, b.black);
+    let plan = match kings.count_ones() {
+        1 => -ROW * (first + second),
+        2 => -ROW * first,
+        _ => STEP * stage + key,
+    };
+    Some(WON + plan + ROOM * (MOST_ROOM - room).max(0))
+}
+
+/// The board with Black's lone king on another square.
+fn with_king(b: &Board, to: u32) -> Board {
+    Board { white: b.white, black: 1 << to, kings: b.white & b.kings | 1 << to }
+}
+
+/// Whether White, to move, has a quiet move that leaves a king of it on the
+/// main road and nothing hanging, and if `again`, for one round more.
+fn keeps(b: &Board, again: bool) -> bool {
+    let firm = |b: &Board| b.white & b.kings & MAIN_ROAD != 0 && !has_capture::<Black>(b);
+    // It hardly ever has no such move then.
+    if !again && firm(b) {
+        return true;
+    }
+    let mut list = MoveList::new();
+    quiets::<White>(b, &mut list);
+    list.iter().any(|&m| {
+        let after = b.make::<White>(m);
+        firm(&after) && (!again || lasts(&after, false))
+    })
+}
+
+/// The same with the lone king to move.
+fn lasts(b: &Board, again: bool) -> bool {
+    Bits(king_reach(b.black.trailing_zeros(), b.occupied())).all(|to| {
+        let after = with_king(b, to);
+        has_capture::<White>(&after) || keeps(&after, again)
+    })
+}
+
 /// Petrov's triangle for the side `T` with the kings, from its point of view.
 fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (kings, lone) = (b.own::<T>(), b.enemy::<T>());
@@ -383,7 +482,7 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{Black, Position, White};
+    use crate::board::Position;
 
     #[test]
     fn masks() {
@@ -492,5 +591,36 @@ mod tests {
         assert_eq!(score("B:WKb2,Kc3,Kd4:BKa1,a5"), None);
         // The same as the first without the king on a5.
         assert_eq!(score("W:WKb2,Kd2,Kd6:BKa5,a7"), None);
+    }
+
+    #[test]
+    fn the_men_run_while_the_road_is_ours() {
+        let score = |fen: &str| {
+            let p: Position = fen.parse().unwrap();
+            let f = p.board.flipped();
+            let (ours, theirs) = if p.side == crate::Color::White {
+                (principle::<White>(&p.board), principle::<Black>(&f))
+            } else {
+                (principle::<Black>(&p.board).map(|s| -s), principle::<White>(&f).map(|s| -s))
+            };
+            assert_eq!(ours, theirs, "{fen}");
+            ours
+        };
+        // A won ending in which the score did not move for 15 moves: every row
+        // gone is a step up, and so is each crown.
+        let way = [
+            "B:Wh2,Ka1,a3:BKf8", "B:Wg3,Ka1,a3:BKf8", "B:Wg3,Ka1,a5:BKf8", "B:Wg3,Ka1,b6:BKf8", "B:Wg3,Ka1,a7:BKf8",
+            "B:Wg3,Ka1,Kb8:BKf8", "B:Wh4,Ka1,Kb8:BKf8", "B:Wh6,Ka1,Kb8:BKc1", "B:Wg7,Ka1,Kb8:BKc1", "B:WKh8,Ka1,Kb8:BKc1",
+        ];
+        for (fen, next) in way.iter().zip(&way[1..]) {
+            let (before, after) = (score(fen).unwrap(), score(next).unwrap());
+            assert!(METHOD < before && before < after && after < CAUGHT, "{fen} {before}, {next} {after}");
+        }
+        assert!(score(way[8]).unwrap() < WON && WON <= score(way[9]).unwrap());
+        // Drawn by the tables: both men held on e1-h4, the king shut in by its
+        // man, the road lost, a man lost.
+        for fen in ["B:WKa1,g1,h2:BKd8", "B:Wf6,Kh8,d2:BKf8", "B:WKb8,a3,f4:BKa1", "B:WKg7,c5,d4:BKc1"] {
+            assert_eq!(score(fen), None, "{fen}");
+        }
     }
 }

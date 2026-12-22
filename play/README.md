@@ -141,7 +141,8 @@ checker is excluded. Late-game moves can differ from the
 table-assisted engine. Three or more kings against a lone king are played by
 principle instead (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
 triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
-roads a3-f8 and c1-h6 in turn. Such scores show as "Wins by method". The book and numbered opening library are included.
+roads a3-f8 and c1-h6 in turn. Three pieces or more with men and a king run to the
+crown first, while a king of theirs keeps the main road. Such scores show as "Wins by method". The book and numbered opening library are included.
 
 Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is champion 5
 after a fine-tuning on endings (`lab/endnet.py`) and is not published yet. Champion 5 itself is

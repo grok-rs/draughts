@@ -56,10 +56,15 @@ FINISHER = dict(FULL, teacher=1200, share=0.95, lr=3e-4, seconds=5000, shapes=[(
                 exam=[(25_000, 100)], men=[(100, 25_000), (100, 100_000), (60, 400_000)], match=[])
 FINISHER_SMOKE = dict(SMOKE, teacher=120, share=0.95, lr=3e-4, shapes=[(600, 200)], men=[(4, 5000), (4, 20_000)], match=[])
 # For a GPU of Colab with compute units, where processors are few and paid for: training and exams; the matches go to
-# Kaggle. A repeat of the best shape with another seed, and one still lower. The test measures steps per second.
-COLAB = dict(FULL, shapes=[(300, 75), (200, 50)], seed=172, exam=[(25_000, 100)], men=[(100, 25_000), (50, 100_000)],
-             match=[], hours=2.5)
-COLAB_SMOKE = dict(COLAB, teacher=10, games=2, seconds=90, shapes=[(300, 75)], exam=[(5000, 12)], men=(10, 5000), hours=0.3)
+# Kaggle. The first run there: (300, 75) with another seed, and (200, 50).
+# The second: labels that keep progress, see `progress`. The distance of the tables ends at the next capture or man move,
+# so a win with a man to push is one ply from its goal and three kings are many: the students lost the order that
+# champion 5 had. Median score of won positions against a lone king, champion 5 and endnet-300-75: MMM 19 and 196,
+# KMM 180 and 252, KKM 486 and 271, KKK 658 and 238.
+COLAB = dict(FULL, shapes=['end', 'keep'], seed=172, exam=[(25_000, 100)], men=[(100, 25_000), (50, 100_000)],
+             pace=[(100_000, 100)], match=[], hours=2.5)
+COLAB_SMOKE = dict(COLAB, teacher=10, games=2, seconds=60, shapes=['end', 'keep'], exam=[(5000, 12)], men=(10, 5000),
+                   pace=[(5000, 10)], hours=0.3)
 SITENET = 'shashki-sitenet'
 # The men exam's endings: those that the local calibration found hard, or the 4-piece ones of a smoke run.
 MEN = {4: 'KKM-K,KMM-K,KKK-K,KM-KM', 5: 'KKM-K,KMM-K,KKM-KM,KMM-KM,KKK-KM'}
@@ -96,6 +101,57 @@ def reshape(scores, high, low):
     t = np.array([near.get(int(x), 30) for x in size])
     new = low + (30 - t) * (high - low) / 29
     return np.where(scores == 0, 0, np.sign(scores) * new)
+
+
+def progress(records, way, own, plies):
+    """Scores of teacher boards that rise with every step to the win. `own`: champion 5's values, `plies`: `pace --label`.
+
+    `keep`: a won board is worth what champion 5 says, at least 100. Only what it has wrong is corrected.
+    `end`: up to three pieces against a lone king by the plies to the end of the game, 400 to 100 over 60 plies. Other
+    wins with a man of the winner: champion 5's value from 0 to 1000 brought to 75 to 300 (against a lone king 100 to
+    400), so that its order stays. Without one the next capture is the goal, and the distance of the tables is right: 300 to 75.
+    """
+    import numpy as np
+    sign = np.sign(records['score']).astype(int)
+    value = sign * own.astype(int)
+    if way == 'keep':
+        return sign * np.clip(value, 100, 1500)
+    count = lambda x: np.bitwise_count(x.astype(np.uint32)).astype(int)
+    winner = np.where(sign > 0, records['white'], records['black'])
+    loser = np.where(sign > 0, records['black'], records['white'])
+    lone = (count(loser) == 1) & (loser & records['kings'] != 0)
+    near = np.clip(value, 0, 1000) / 1000
+    men = (winner & ~records['kings']) != 0
+    size = np.where(men, 75 + near * 225, np.abs(reshape(records['score'], 300, 75)))
+    size = np.where(lone, 100 + near * 300, size)
+    if (plies * sign < 0).any():
+        raise ValueError('the tables and the shortest wins disagree')
+    size = np.where(plies != 0, np.maximum(400 - (np.abs(plies.astype(int)) - 1) * 300 / 59, 100), size)
+    return sign * size
+
+
+def progress_examples(path, way, selfplay, pace, reference):
+    import torch
+    import numpy as np
+    import harness
+    records = np.fromfile(path, dtype=harness.RECORD)
+    out = Path(path).with_suffix('.plies')
+    subprocess.run([str(pace), '--label', str(path), str(out)], check=True)
+    scores = progress(records, way, harness.evaluations(selfplay, reference, path), np.fromfile(out, np.int8))
+    fields = [torch.from_numpy(records[k].astype(np.int32)) for k in ('white', 'black', 'kings')]
+    return fields, torch.sigmoid(torch.from_numpy(scores.astype(np.float32))/100)
+
+
+def ladder(selfplay, network, held):
+    """Median value of held-out wins of three pieces against a lone king, by number of kings: it should rise."""
+    import numpy as np
+    import harness
+    r = np.fromfile(held, dtype=harness.RECORD)
+    values = harness.evaluations(selfplay, network, held)
+    count = lambda x: np.bitwise_count(x.astype(np.uint32))
+    won = (r['result'] == 1) & (count(r['white']) == 3) & (count(r['black']) == 1) & (r['black'] & r['kings'] != 0)
+    kings = count(r['white'] & r['kings'])
+    return {'K'*k+'M'*(3-k): float(np.median(values[won & (kings == k)])) for k in range(4) if (won & (kings == k)).any()}
 
 
 def examples(path, high, low):
@@ -255,22 +311,34 @@ def run(smoke, finisher=False, colab=False, seconds=None):
             text = subprocess.run(list(map(str, command)), check=True, capture_output=True, text=True).stdout
             report['men'][str(seed) if len(levels) == 1 else f'{nodes}/{seed}'] = text
             print(f'men {name} {nodes} nodes seed {seed}: {text.strip().splitlines()[-1]}', flush=True)
+        for nodes, positions in plan.get('pace', []):
+            report['ladder'] = ladder(programs.selfplay, path, held)
+            print(f'ladder {name}: {report["ladder"]}', flush=True)
+            command = [work/'target/release/pace', '--material', 'KMM-K,KKM-K,MMM-K', '--positions', positions, '--nodes', nodes,
+                       '--network', path, '--threads', min(4, threads), '--seed', 1]
+            text = subprocess.run(list(map(str, command)), check=True, capture_output=True, text=True).stdout
+            report.setdefault('pace', {})[str(nodes)] = text
+            print(f'pace {name} {nodes} nodes:\n{text}', flush=True)
         return report
 
     result['champion 5'] = examine('champion 5', reference)
     save()
     result['students'] = []
-    for turn, (high, low) in enumerate(plan['shapes']):
+    for turn, shape in enumerate(plan['shapes']):
+        name = shape if isinstance(shape, str) else '{}-{}'.format(*shape)
         if hours() > plan['hours']:
-            print('no time for shape', high, low, flush=True)
+            print('no time for shape', name, flush=True)
             break
-        exact = examples(train, high, low)
+        if isinstance(shape, str):
+            exact = progress_examples(train, shape, programs.selfplay, work/'target/release/pace', reference)
+        else:
+            exact = examples(train, *shape)
         recipe, group = student(reference, plan['lr'], device, plan.get('seed', 71))
         if turn == 0:
             result['start_is_champion'] = digest(export(group, work/'start.bin')) == PIN
         teach(recipe, group, exact, data, plan['seconds'], plan['share'], device)
-        net = export(group, out/f'endnet-{high}-{low}.bin')
-        report = dict(shape=[high, low], sha256=digest(net), **examine(f'{high}-{low}', net), match={})
+        net = export(group, out/f'endnet-{name}.bin')
+        report = dict(shape=shape, sha256=digest(net), **examine(name, net), match={})
         result['students'].append(report)
         save()
         # As on the website: fixed nodes, 4 MiB hash, no tables.
@@ -279,7 +347,7 @@ def run(smoke, finisher=False, colab=False, seconds=None):
             pairs = netmatch.play(programs, net, reference, how, games_, 4100 + turn)
             elo, error = stats.elo(pairs)
             report['match'][str(nodes)] = dict(pairs=pairs, elo=elo, error=error)
-            print(f'{60*hours():.0f} min: {high}-{low} against champion 5 at {nodes} nodes: {elo:+.1f} ± {error:.1f}', flush=True)
+            print(f'{60*hours():.0f} min: {name} against champion 5 at {nodes} nodes: {elo:+.1f} ± {error:.1f}', flush=True)
             save()
     print(json.dumps(result, indent=1), flush=True)
 
