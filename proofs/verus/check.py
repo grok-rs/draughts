@@ -5,7 +5,7 @@
     check.py --text     compare the text only
     check.py --bugs     plant bugs into the engine's functions and see that Verus rejects each
 
-The files `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs` and `movegen.rs` hold functions of the engine word for word,
+The files `game.rs`, `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs` and `movegen.rs` hold functions of the engine word for word,
 with proof text between them. Marks tell the two apart:
 
     //@{ ... //@}       lines of proof text
@@ -226,6 +226,15 @@ BUGS = [
     ("movegen.rs", "if captured.count_ones() >= 4 && self.list", "if captured.count_ones() >= 5 && self.list", "a capture of four pieces is listed twice"),
     ("movegen.rs", "return list.len() as u64 + counted as u64;", "return list.len() as u64;", "single jumps are not counted"),
     ("movegen.rs", "let mut n = l.count_ones() + r.count_ones();", "let mut n = l.count_ones() + l.count_ones();", "a wrong count of quiet moves"),
+    ("game.rs", "if seen >= 3 {", "if seen >= 2 {", "a position seen twice is a draw"),
+    ("game.rs", "material(&history[n - 2 - unchanged])", "material(&history[n - 1 - unchanged])", "the unchanged count starts at the last position"),
+    ("game.rs", "if p.quiet_plies >= DRAW_PLIES {", "if p.quiet_plies > DRAW_PLIES {", "one king move too many"),
+    ("game.rs", "moves_in(history, mover, true) >= 5", "moves_in(history, mover, true) >= 4", "four moves in the five-move ending"),
+    ("game.rs", "if history[n - 1 - k].side == side {", "if history[n - 1 - k].side != side {", "the lone king's moves are counted"),
+    ("game.rs", "wk >= 3 && b == 1 && bk == 1", "wk >= 2 && b == 1 && bk == 1", "two kings count as three"),
+    ("game.rs", "lone_limit(w, b, wk, bk, p.board.black & MAIN_ROAD != 0)", "lone_limit(w, b, wk, bk, p.board.white & MAIN_ROAD != 0)", "the long diagonal is looked for on the wrong side"),
+    ("game.rs", "if three_kings(&p, mover) && moves_in", "if limit(&p, mover) != 5 && three_kings(&p, mover) && moves_in", "no 15-move count while the lone king is on the long diagonal"),
+    ("game.rs", "if !legal_moves(p, &mut replies) {\n        return false;", "if !legal_moves(p, &mut replies) {\n        return true;", "a lone king that need not take counts as caught"),
 ]
 
 

@@ -15,11 +15,11 @@ Neither is an assertion that a position is reachable from the standard start.
 | 5.1–5.9 including 5.4.1–17 | Illegal actions are rejected by generated move lists and parsing. Undo is a practice tool | No arbiter, penalties, acceptance of irregular moves or tournament correction procedure |
 | 6.1.2–3 | No legal move loses, including elimination. Lean hasLost and Results.blocked, Rust result | Resignation, refusal and agreement in 6.1.1/4, 6.2 and 7.2.1 are player or arbiter actions |
 | 7.2.2 | Continue until an objective termination condition | No general decision procedure for dead positions |
-| 7.2.3 | Count identical pieces, crowns and side three times, ignoring clocks. Lean third, Rust history tests | Search can independently evaluate a cycle conservatively |
-| 7.2.4 | Count the stronger side's turns with at least three kings against one king | Counter reconstruction tested separately from threshold proofs |
-| 7.2.5 | Thirty consecutive plies of kings only with no capture. Lean fifteenPairs, Position.make and tests | Earlier table format represents only this clock |
-| 7.2.6 | With kings on both sides, 60 plies for four/five pieces, 120 for six/seven. Capture or promotion resets. Verus unchanged_limit, Lean reset | Assumes a move for each player per full move |
-| 7.2.7–8 | Five moves for the stronger side in the listed endings. Long diagonal a1–h8 for three vs one. Verus lone_limit, Lean fiveMoves | Every forced capture allowing immediate recapture of the lone king counts as a winning position. Lean takes this observation as input. More distant wins may still require an arbiter. The five-move window restarts if the relation breaks |
+| 7.2.3 | Count identical pieces, crowns and side three times, ignoring clocks. Lean third, Verus verdict | Search can independently evaluate a cycle conservatively |
+| 7.2.4 | Count the stronger side's turns with at least three kings against one king, on the long diagonal too. Verus verdict | Three kings and a man count as three kings |
+| 7.2.5 | Thirty consecutive plies of kings only with no capture. Lean fifteenPairs, Verus verdict and fifteen_moves_of_kings | Earlier table format represents only this clock |
+| 7.2.6 | With kings on both sides, 60 plies for four/five pieces, 120 for six/seven. Capture or promotion resets. Verus verdict, Lean reset | Assumes a move for each player per full move |
+| 7.2.7–8 | Five moves for the stronger side in the listed endings. Long diagonal a1–h8 for three vs one. Verus verdict, Lean fiveMoves | Every forced capture allowing immediate recapture of the lone king counts as a winning position. Lean takes this observation as input. More distant wins may still require an arbiter. The five-move window restarts if the relation breaks |
 | 7.2.9–10 | Regulation draw classification | Special sudden-death clock and obvious-win exceptions excluded |
 | 8.1–8.5 | Algebraic coordinates, hyphens, colons, intermediate capture landings. Rust notation tests. Abbreviated IDF table tokens are expanded by the importer | Permissive input grammar, no proof of parsing |
 | 9 | Records moves and captures | No automatic annotation of move quality |

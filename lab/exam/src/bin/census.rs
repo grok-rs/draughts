@@ -58,7 +58,7 @@ fn main() {
                     claimed += 1;
                     if (s_won(said.unwrap()) && k != 0) || (!s_won(said.unwrap()) && k != 2) {
                         wrong += 1;
-                        if wrong <= 3 {
+                        if wrong <= 3 || std::env::var_os("CENSUS_WRONG").is_some() {
                             println!("    principle wrong: {p}");
                         }
                     }

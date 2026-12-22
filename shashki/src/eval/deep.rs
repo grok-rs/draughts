@@ -187,6 +187,10 @@ cfg_select! {
     all(target_arch = "x86_64", target_feature = "avx2") => {
         use avx2::{Tail, finish, layer};
     }
+    all(target_arch = "wasm32", target_feature = "simd128") => {
+        use portable::{Tail, finish};
+        use wasm::layer;
+    }
     _ => {
         use portable::{Tail, finish, layer};
     }
@@ -196,7 +200,11 @@ cfg_select! {
 /// `finish` is all that comes after the first layer.
 #[cfg_attr(all(target_arch = "x86_64", target_feature = "avx2"), allow(dead_code))]
 mod portable {
-    use super::{Aligned, Group, LAYERS, ONE, Q_WEIGHT, Small, Sums, UNITS};
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+    use super::Group;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    use super::wasm::layer;
+    use super::{Aligned, LAYERS, ONE, Q_WEIGHT, Small, Sums, UNITS};
 
     pub type Tail = Small;
 
@@ -246,11 +254,63 @@ mod portable {
         x.iter().zip(ends).map(|(&x, &w)| x as i32 * w as i32).sum()
     }
 
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
     #[inline(always)]
     pub fn layer(inputs: &[u8], weights: &[Group], sums: &mut Sums) {
         for (four, group) in inputs.as_chunks::<4>().0.iter().zip(weights) {
             for (sum, w) in sums.0.iter_mut().zip(&group.0) {
                 *sum += four.iter().zip(w).map(|(&x, &w)| x as i32 * w as i32).sum::<i32>();
+            }
+        }
+    }
+}
+
+/// The website's engine runs in WebAssembly, whose compiler makes no dot
+/// products of the portable code.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm {
+    use super::{Group, Sums, UNITS};
+    use core::arch::wasm32::*;
+
+    /// Vectors of sums.
+    const VECTORS: usize = UNITS / 4;
+
+    /// `sum + x * w`, four products for each of four sums. Inputs are at most
+    /// 127, so two products fit 16 bits, and the relaxed instruction gives the
+    /// same on every machine.
+    #[inline(always)]
+    fn dot(sum: v128, x: v128, w: v128) -> v128 {
+        cfg_select! {
+            target_feature = "relaxed-simd" => { i32x4_relaxed_dot_i8x16_i7x16_add(w, x, sum) }
+            _ => {
+                let (a, b) = (i16x8_extmul_low_i8x16(x, w), i16x8_extmul_high_i8x16(x, w));
+                let pairs = i16x8_add(
+                    i16x8_shuffle::<0, 2, 4, 6, 8, 10, 12, 14>(a, b),
+                    i16x8_shuffle::<1, 3, 5, 7, 9, 11, 13, 15>(a, b),
+                );
+                i32x4_add(sum, i32x4_extadd_pairwise_i16x8(pairs))
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub fn layer(inputs: &[u8], weights: &[Group], sums: &mut Sums) {
+        let fours = inputs.as_chunks::<4>().0;
+        assert!(fours.len() == weights.len());
+        // SAFETY: the vectors are inside `sums` and the groups, and any bytes
+        // are one.
+        unsafe {
+            let to = sums.0.as_mut_ptr().cast::<v128>();
+            let mut all: [v128; VECTORS] = core::array::from_fn(|v| v128_load(to.add(v)));
+            for (four, group) in fours.iter().zip(weights) {
+                let x = i32x4_splat(i32::from_le_bytes(*four));
+                let w = group.0.as_ptr().cast::<v128>();
+                for (v, sum) in all.iter_mut().enumerate() {
+                    *sum = dot(*sum, x, v128_load(w.add(v)));
+                }
+            }
+            for (v, sum) in all.into_iter().enumerate() {
+                v128_store(to.add(v), sum);
             }
         }
     }

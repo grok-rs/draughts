@@ -314,6 +314,8 @@ pub const RANK_8: u32 = /*@*/0x00208208/*@*//*+rank_mask(7)*/;
 /// Squares with all four diagonal neighbours: the only ones where a piece can
 /// be captured.
 pub const INNER: u32 = !(FILE_A | FILE_H | RANK_1 | RANK_8);
+/// The long diagonal a1-h8.
+pub const MAIN_ROAD: u32 = 0xF000_000F;
 
 /// Twelve white men on ranks 1-3.
 pub const WHITE_START: u32 = /*@*/0x71C70C10/*@*//*+rank_mask(0) | rank_mask(1) | rank_mask(2)*/;

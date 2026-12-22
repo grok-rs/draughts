@@ -8,6 +8,9 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Quiet king plies after which the game is drawn (15 moves by each side).
+pub const DRAW_PLIES: u32 = 30;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u8)]
 pub enum Color {

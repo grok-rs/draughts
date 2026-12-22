@@ -27,7 +27,7 @@ PUBLIC = 'https://huggingface.co/dromix/shashki/resolve/c25bd74ef21573f7744563a7
 FULL = [(25_000, 4000), (100_000, 1600)]
 SMOKE = [(5_000, 16)]
 # The engine of the website as it is: its sources from git, built beside the new one.
-LIVE = 'ea6192a'
+LIVE = '5c7bf76'
 
 
 def run(smoke, live, student=None):

@@ -84,8 +84,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     let tables = Tables::open(dir)?;
     let scale: usize = scale.parse()?;
-    if !(1..=100).contains(&scale) || !(2..=6).contains(&most) || tables.max_pieces() < most {
-        return Err("need tables up to --pieces (2 to 6, default 6) and a percentage from 1 to 100".into());
+    if !(1..=3000).contains(&scale) || !(2..=6).contains(&most) || tables.max_pieces() < most {
+        return Err("need tables up to --pieces (2 to 6, default 6) and a percentage from 1 to 3000".into());
     }
     let mut rng = Rng(seed.parse()?);
     let mut train = BufWriter::new(File::create_new(train)?);
@@ -94,7 +94,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         let n = size * scale / 100;
         let mut seen = HashSet::with_capacity(n);
         let mut counts = [0usize; 3];
-        for _ in 0..100 * n {
+        for _ in 0..(100 * n).min(400_000_000) {
             let board = rng.board(pieces);
             if has_capture::<White>(&board)
                 || !has_quiet::<White>(&board)
@@ -128,10 +128,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 break;
             }
         }
-        if seen.len() != n {
+        // Above 100% the few boards of a small number of pieces run out: then nearly all of them are here.
+        if seen.len() != n && scale <= 100 {
             return Err("sampling budget exhausted".into());
         }
-        println!("{pieces} pieces: {n} unique boards, loss/draw/win {counts:?}");
+        println!("{pieces} pieces: {} unique boards, loss/draw/win {counts:?}", seen.len());
     }
     train.flush()?;
     held.flush()?;

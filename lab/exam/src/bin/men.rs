@@ -5,6 +5,7 @@
 //!     men --tables DIR [--material KM-K,KKM-KM,...] [--positions N] [--nodes N]
 //!         [--network PATH|none] [--endgame on|off] [--seed S] [--threads T]
 //!         [--min-plies P]   starts whose next capture or man move is P plies away at best
+//!         [--starts FILE]   these starts instead, one FEN a line, reported as one material
 //!
 //! A material is White's pieces, a dash, Black's: K a king, M a man. White
 //! starts, to move, in a quiet position that the tables call won. Reported:
@@ -156,6 +157,7 @@ fn main() {
     let mut a = std::env::args().skip(1);
     let (mut dir, mut materials, mut positions, mut nodes, mut network, mut endgame, mut seed, mut threads, mut least) =
         (String::new(), "KM-K,KKM-K,KMM-K,KKM-KM,KMM-KM,KKK-KM".to_string(), 60, 25_000u64, None, true, 1u64, 4usize, 1u32);
+    let mut given: Option<Vec<Position>> = None;
     while let Some(flag) = a.next() {
         let v = a.next().unwrap_or_default();
         match flag.as_str() {
@@ -167,6 +169,11 @@ fn main() {
             "--endgame" => endgame = v == "on",
             "--seed" => seed = v.parse().unwrap(),
             "--min-plies" => least = v.parse().unwrap(),
+            "--starts" => {
+                let text = std::fs::read_to_string(&v).expect("starts");
+                given = Some(text.split_whitespace().map(|f| f.parse().expect("FEN")).collect());
+                materials = "given".to_string();
+            }
             "--threads" => threads = v.parse::<usize>().unwrap().clamp(1, 4),
             _ => panic!("unknown flag {flag}"),
         }
@@ -179,7 +186,10 @@ fn main() {
     let mut games = 0;
     for material in materials.split(',') {
         let mut rng = Rng(seed ^ material.bytes().fold(0, |h, c| h * 31 + c as u64));
-        let starts: Vec<Position> = (0..positions).map_while(|_| sample(&mut rng, material, &rank, &tables, least)).collect();
+        let starts: Vec<Position> = match &given {
+            Some(list) => list.clone(),
+            None => (0..positions).map_while(|_| sample(&mut rng, material, &rank, &tables, least)).collect(),
+        };
         let next = AtomicUsize::new(0);
         let results = std::sync::Mutex::new(Vec::new());
         std::thread::scope(|s| {

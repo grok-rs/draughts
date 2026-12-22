@@ -26,13 +26,18 @@
 //! and draw. This is what the catch of a king leaves against a king and a man.
 //!
 //! Three or more kings against a king and one or two men: not always won, so
-//! the network judges it, and Petrov's roads guide the kings to the catch.
+//! the network judges it, and two principles guide the kings:
+//!
+//! 1. push the king off its lines: every diagonal it can still go to safely
+//!    counts for it, and every safe square on them;
+//! 2. the shot: give a king so that they must take, and take the king or the
+//!    men so that what is left is won by a principle above.
 
 use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
 use crate::board::{Board, Side};
 use crate::eval::Evaluator;
 use crate::movegen::{captures, has_capture, king_reach, quiets};
-use crate::moves::MoveList;
+use crate::moves::{Move, MoveList};
 use crate::score::EVAL_LIMIT;
 
 /// One square, from its name.
@@ -56,6 +61,23 @@ pub const TRIPLE_C1H6: u32 = set(&[b"c1", b"d2", b"e3", b"f4", b"g5", b"h6"]);
 pub const KOSYAK: u32 = set(&[
     b"a5", b"b6", b"c7", b"d8", b"e1", b"f2", b"g3", b"h4", b"b4", b"c3", b"d2", b"e7", b"f6", b"g5",
 ]);
+/// All diagonals of two squares or more: the five roads, the four sides of the
+/// kosyak, the short sides of the triple roads and the two at the corners.
+const LINES: [u32; 13] = [
+    MAIN_ROAD,
+    DOUBLE_A7G1,
+    DOUBLE_B8H2,
+    TRIPLE_A3F8,
+    TRIPLE_C1H6,
+    set(&[b"a5", b"b6", b"c7", b"d8"]),
+    set(&[b"e1", b"f2", b"g3", b"h4"]),
+    set(&[b"a5", b"b4", b"c3", b"d2", b"e1"]),
+    set(&[b"d8", b"e7", b"f6", b"g5", b"h4"]),
+    set(&[b"a3", b"b2", b"c1"]),
+    set(&[b"f8", b"g7", b"h6"]),
+    set(&[b"a7", b"b8"]),
+    set(&[b"g1", b"h2"]),
+];
 /// The only squares off the five roads.
 pub const CORNERS: u32 = set(&[b"a5", b"d8", b"e1", b"h4"]);
 /// Where a double road crosses a triple road.
@@ -83,6 +105,8 @@ const PAIR_DRAWN: i32 = 9;
 /// Kings against a man far from the crown: as sure as a caught king, and the
 /// man must move, so the search finds its capture.
 const RUN_DOWN: i32 = CAUGHT;
+/// The shot is there: three plies from such an ending, and less than having it.
+const SHOT: i32 = CAUGHT - 200;
 const _: () = assert!(CAUGHT < EVAL_LIMIT && WON + 6 * STEP + 3 * KEY_SQUARE + ROOM * MOST_ROOM < CAUGHT);
 
 /// An evaluator that plays some endings by method.
@@ -142,7 +166,7 @@ fn known(b: &Board) -> bool {
 
 /// Three kings or more against a king and one or two men: not always won, as
 /// a man can run to the crown or shield its king, so the network judges it,
-/// and Petrov's method shows the way to the catch.
+/// and the guide shows the way to the catch.
 #[inline(always)]
 fn hunted(b: &Board) -> bool {
     let kings = |p: u32| p & !b.kings == 0 && p.count_ones() >= 3;
@@ -156,13 +180,11 @@ fn guide<S: Side>(b: &Board) -> i32 {
     if b.own::<S>() & !b.kings == 0 { guidance::<S>(b) } else { -guidance::<S::Opp>(b) }
 }
 
-/// For the side `T` with the kings: its progress on Petrov's roads, against
-/// the enemy king alone, the men left where they stand.
+/// For the side `T` with the kings: how far the enemy king is pushed off its
+/// lines, the men left where they stand.
 fn guidance<T: Side>(b: &Board) -> i32 {
     let (kings, enemy) = (b.own::<T>(), b.enemy::<T>());
     let lone = enemy & b.kings;
-    let from = lone.trailing_zeros();
-    let occ = b.occupied();
     let safe = |to: u32| {
         let here = 1 << to;
         let after = if T::WHITE {
@@ -172,16 +194,57 @@ fn guidance<T: Side>(b: &Board) -> i32 {
         };
         !has_capture::<T>(&after)
     };
-    let room = Bits(king_reach(from, occ)).filter(|&to| safe(to)).count() as i32;
-    let (stage, key) = progress(kings, lone);
-    GUIDE_STEP * stage + key / 3 + GUIDE_ROOM * (MOST_ROOM - room).max(0)
+    let free = Bits(king_reach(lone.trailing_zeros(), b.occupied())).filter(|&to| safe(to)).fold(0, |m, to| m | 1u32 << to);
+    let lines = LINES.iter().filter(|&&line| line & free != 0).count() as i32;
+    let room = free.count_ones() as i32;
+    GUIDE - GUIDE_LINE * lines + GUIDE_ROOM * (MOST_ROOM - room).max(0)
 }
 
-/// A stage of the guide, and a square of room the enemy king has lost: in
-/// the men exam (three kings against king and man, 400 hard starts, 25k
-/// nodes) no guide won 60%, this one 67%; double stages or no room did worse.
-const GUIDE_STEP: i32 = 30;
+/// A line the enemy king has lost, and a square of room. In the men exam (three
+/// kings against king and man, hard starts, 25k nodes) no guide won 60%,
+/// Petrov's roads and the room 65%, the lines and the room 75%, and with the
+/// shot 87%; roads on top of that did worse.
+const GUIDE_LINE: i32 = 32;
 const GUIDE_ROOM: i32 = 4;
+/// Keeps a won ending above a drawn one however many lines are left.
+const GUIDE: i32 = 120;
+
+/// The shot in a `hunted` ending, for the side to move `S`: it has one, or it
+/// has the lone king and every move of it loses at once.
+#[inline(never)]
+fn shooting<S: Side>(b: &Board) -> Option<i32> {
+    let mut list = MoveList::new();
+    quiets::<S>(b, &mut list);
+    if b.own::<S>() & !b.kings == 0 && b.own::<S>().count_ones() >= 3 {
+        let hit = |&m: &Move| {
+            let after = b.make::<S>(m);
+            if !has_capture::<S::Opp>(&after) {
+                return false;
+            }
+            let mut replies = MoveList::new();
+            captures::<S::Opp>(&after, &mut replies);
+            replies.iter().all(|&r| takes_and_wins::<S>(&after.make::<S::Opp>(r)))
+        };
+        list.iter().any(hit).then_some(SHOT)
+    } else {
+        list.iter().all(|&m| takes_and_wins::<S::Opp>(&b.make::<S>(m))).then_some(-SHOT)
+    }
+}
+
+/// Whether `T` can take so that nothing is left, or an ending won by principle
+/// in which nothing of ours hangs.
+fn takes_and_wins<T: Side>(b: &Board) -> bool {
+    if !has_capture::<T>(b) {
+        return false;
+    }
+    let mut list = MoveList::new();
+    captures::<T>(b, &mut list);
+    list.iter().any(|&m| {
+        let left = b.make::<T>(m);
+        left.enemy::<T>() == 0
+            || known(&left) && !has_capture::<T::Opp>(&left) && recognise::<T::Opp>(&left).is_some_and(|score| score <= -WON)
+    })
+}
 
 /// The stage on Petrov's roads, and the bonus for key squares: the main road
 /// ours and not the lone king's, then the double roads, the triple roads, the
@@ -207,7 +270,13 @@ fn progress(kings: u32, lone: u32) -> (i32, i32) {
 /// material.
 #[inline(always)]
 pub fn principle<S: Side>(b: &Board) -> Option<i32> {
-    if known(b) { recognise::<S>(b) } else { None }
+    if known(b) {
+        recognise::<S>(b)
+    } else if hunted(b) {
+        shooting::<S>(b)
+    } else {
+        None
+    }
 }
 
 #[inline(never)]
@@ -381,17 +450,47 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_points_to_the_kings() {
+    fn every_line_is_a_diagonal() {
+        // Every square is on two lines, but a1 and h8 on one.
+        for (sq, rank) in RANK_OF.iter().enumerate() {
+            let lines = LINES.iter().filter(|&&l| l & 1 << sq != 0).count();
+            assert_eq!(lines, if MAIN_ROAD & 1 << sq != 0 && [0, 7].contains(rank) { 1 } else { 2 }, "{sq}");
+        }
+    }
+
+    #[test]
+    fn the_guide_pushes_the_king_off_its_lines() {
         let guided = |fen: &str| {
             let p: Position = fen.parse().unwrap();
             assert!(hunted(&p.board), "{fen}");
-            (guide::<White>(&p.board), guide::<Black>(&p.board), guide::<White>(&p.board.flipped()))
+            assert_eq!(guide::<Black>(&p.board), -guide::<White>(&p.board), "{fen}");
+            assert_eq!(guide::<Black>(&p.board.flipped()), guide::<White>(&p.board), "{fen}");
+            guide::<White>(&p.board)
         };
-        // White's kings hold the main road and both double roads: a guide for White, against it for Black.
-        let (white, black, flipped) = guided("W:WKc3,Kc5,Kf4:BKa5,a7");
-        assert!(white > 0 && black == -white && flipped == black, "{white} {black} {flipped}");
-        // The road not ours: no stage, the room alone.
-        let (white, _, _) = guided("W:WKb2,Kc1,Kd2:BKe5,h8");
-        assert!((0..=GUIDE_ROOM * MOST_ROOM).contains(&white), "{white}");
+        // From W:WKa3,Kd6,Ke3:BKa5,a7: the black king is kept in the corner d8, or it is let out to e1.
+        let held = guided("B:WKb2,Ka5,Kd6:BKd8,a7");
+        let loose = guided("B:WKe3,Ke5,Ke7:BKe1,a7");
+        assert!(held > loose, "{held} {loose}");
+    }
+
+    #[test]
+    fn the_shot_is_seen() {
+        let score = |fen: &str| {
+            let p: Position = fen.parse().unwrap();
+            let f = p.board.flipped();
+            let (ours, theirs) = if p.side == crate::Color::White {
+                (principle::<White>(&p.board), principle::<Black>(&f))
+            } else {
+                (principle::<Black>(&p.board), principle::<White>(&f))
+            };
+            assert_eq!(ours, theirs, "{fen}");
+            ours
+        };
+        // 1. d6-c7! d8:b6 2. a5:c7, and the man alone is run down.
+        assert_eq!(score("W:WKb2,Ka5,Kd6:BKd8,a7"), Some(SHOT));
+        // The man b4 can be taken, but then the king takes b2.
+        assert_eq!(score("B:WKb2,Kc3,Kd4:BKa1,a5"), None);
+        // The same as the first without the king on a5.
+        assert_eq!(score("W:WKb2,Kd2,Kd6:BKa5,a7"), None);
     }
 }

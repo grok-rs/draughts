@@ -2,6 +2,7 @@
 
     python endnet.py --submit --smoke     every step in miniature, about five minutes on a GPU session
     python endnet.py --submit             one private GPU session, about six hours
+    python endnet.py --submit --finisher [--smoke]   a network for endings alone, about four hours (see FINISHER)
     python endnet.py --run [--smoke]      what the session does; refuses to run anywhere but on Kaggle
 
 The labels of champion 5 say only win, draw or loss, and its evaluation sees no clock, so a win in 5 plies and a win in
@@ -33,7 +34,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 NAME = 'shashki-endnet'
-NET = HERE.parent/'shashki/nets/web-champion.bin'
+NET = HERE.parent/'shashki/nets/champion5.bin'
 PIN = 'b1ae29b0ff3890d62771aab007e907536f181e847b1108b71a48e6aaafb4c001'  # champion 5, play/wasm/release.json
 # Public, and too large to travel in the script: Kaggle refuses a script of 2.5 MB.
 PUBLIC = 'https://huggingface.co/dromix/shashki/resolve/c25bd74ef21573f7744563a7959c9edc615076cc/champion5.bin'
@@ -48,6 +49,17 @@ FULL = dict(pieces=5, teacher=100, positions=3_000_000, nodes=5000, seconds=2400
             match=[(25_000, 2000)], hours=7.0)
 SMOKE = dict(pieces=4, teacher=1, positions=20_000, nodes=300, seconds=30, lr=1e-4, share=0.25,
              shapes=[(600, 150)], games=1, exam=[(5000, 12)], men=(4, 5000), match=[(5000, 20)], hours=0.5)
+# A network that plays only when at most `pieces` are left, so nothing else is asked of it: twelve times the teacher
+# boards and nearly the whole batch. The engine must win what is won, so it is judged at rising numbers of nodes, not in
+# a match. The students of the first runs saw 1.9M boards; king and two men against king and man stayed at 85 to 97%.
+FINISHER = dict(FULL, teacher=1200, share=0.95, lr=3e-4, seconds=5000, shapes=[(600, 200), (400, 100)], games=3,
+                exam=[(25_000, 100)], men=[(100, 25_000), (100, 100_000), (60, 400_000)], match=[])
+FINISHER_SMOKE = dict(SMOKE, teacher=120, share=0.95, lr=3e-4, shapes=[(600, 200)], men=[(4, 5000), (4, 20_000)], match=[])
+# For a GPU of Colab with compute units, where processors are few and paid for: training and exams; the matches go to
+# Kaggle. A repeat of the best shape with another seed, and one still lower. The test measures steps per second.
+COLAB = dict(FULL, shapes=[(300, 75), (200, 50)], seed=172, exam=[(25_000, 100)], men=[(100, 25_000), (50, 100_000)],
+             match=[], hours=2.5)
+COLAB_SMOKE = dict(COLAB, teacher=10, games=2, seconds=90, shapes=[(300, 75)], exam=[(5000, 12)], men=(10, 5000), hours=0.3)
 SITENET = 'shashki-sitenet'
 # The men exam's endings: those that the local calibration found hard, or the 4-piece ones of a smoke run.
 MEN = {4: 'KKM-K,KMM-K,KKK-K,KM-KM', 5: 'KKM-K,KMM-K,KKM-KM,KMM-KM,KKK-KM'}
@@ -57,7 +69,7 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def student(path, lr, device):
+def student(path, lr, device, seed=71):
     """A design group of one member that starts as the engine file at `path`."""
     import torch
     import designs
@@ -68,7 +80,7 @@ def student(path, lr, device):
     harness.Clock = clock  # load_recipe counts steps instead; here the time counts
     settings = dict(recipe.SETTINGS, **designs.SETTINGS, HIDDEN=plan['width'], DESIGN='centre+deep',
                     LR=lr, LR_END=lr/10, EMA=.05)
-    group = recipe.Group([(71, settings)], device)
+    group = recipe.Group([(seed, settings)], device)
     with torch.no_grad():
         for w, average, values in zip(group.weights, group.average, weights, strict=True):
             w[0].copy_(torch.as_tensor(values))
@@ -159,8 +171,16 @@ def exam(binary, network, nodes, positions, endgame, threads):
     return dict(x.split('=', 1) for x in line.removeprefix('result: ').split())
 
 
-def run(smoke):
-    if not os.environ.get('KAGGLE_KERNEL_RUN_TYPE') and not Path('/kaggle/working').is_dir():
+def plans(smoke, finisher, colab=False):
+    if colab:
+        return COLAB_SMOKE if smoke else COLAB
+    return (FINISHER_SMOKE if smoke else FINISHER) if finisher else (SMOKE if smoke else FULL)
+
+
+def run(smoke, finisher=False, colab=False, seconds=None):
+    if colab and 'COLAB_RELEASE_TAG' not in os.environ:
+        raise RuntimeError('Run on Colab')
+    if not colab and not os.environ.get('KAGGLE_KERNEL_RUN_TYPE') and not Path('/kaggle/working').is_dir():
         raise RuntimeError('Run on Kaggle')
     import torch
     import numpy as np
@@ -168,10 +188,13 @@ def run(smoke):
     import harness
     import netmatch
     import stats
-    plan = SMOKE if smoke else FULL
+    plan = plans(smoke, finisher, colab)
+    if seconds:
+        plan = dict(plan, seconds=seconds)
     began = time.monotonic()
     hours = lambda: (time.monotonic()-began)/3600
-    out = Path('/kaggle/working')
+    out, given = (Path('/content/out'), '/content/input') if colab else (Path('/kaggle/working'), '/kaggle/input')
+    out.mkdir(exist_ok=True)
     reference = HERE/'web-champion.bin'
     if not reference.exists():
         import urllib.request
@@ -179,7 +202,7 @@ def run(smoke):
     if digest(reference) != PIN:
         raise ValueError('not champion 5')
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    torch.manual_seed(719)
+    torch.manual_seed(plan.get('seed', 719))
     threads = engine.cpus()
     work = Path(tempfile.mkdtemp())
     programs = engine.Programs(work)
@@ -198,7 +221,7 @@ def run(smoke):
     subprocess.run(list(map(str, [programs.selfplay, 'teacher', programs.tables, train, held, 38191, plan['teacher'],
                                   '--distance', '--pieces', plan['pieces']])), check=True)
     if plan['games']:
-        sources = sorted(Path('/kaggle/input').rglob('games-*.bin'))[:plan['games']]
+        sources = sorted(Path(given).rglob('games-*.bin'))[:plan['games']]
         if len(sources) < plan['games']:
             raise FileNotFoundError(f'{plan["games"]} game files of {SITENET}, found {len(sources)}')
         result['games'] = {p.name: p.stat().st_size for p in sources}
@@ -225,13 +248,13 @@ def run(smoke):
                 found = exam(examiner, path, nodes, positions, endgame, threads)
                 report['exam'].append(dict(found, endgame=endgame))
                 print(f'exam {name} endgame {"on" if endgame else "off"} {nodes} nodes: {found["hard_won"]} won', flush=True)
-        positions, nodes = plan['men']
-        for seed in (2, 3):
+        levels = plan['men'] if isinstance(plan['men'], list) else [plan['men']]
+        for seed, (positions, nodes) in [(seed, level) for level in levels for seed in (2, 3)]:
             command = [men, '--tables', programs.tables, '--material', MEN[plan['pieces']], '--positions', positions, '--min-plies', 7,
                        '--nodes', nodes, '--network', path, '--endgame', 'on', '--threads', min(4, threads), '--seed', seed]
             text = subprocess.run(list(map(str, command)), check=True, capture_output=True, text=True).stdout
-            report['men'][str(seed)] = text
-            print(f'men {name} seed {seed}: {text.strip().splitlines()[-1]}', flush=True)
+            report['men'][str(seed) if len(levels) == 1 else f'{nodes}/{seed}'] = text
+            print(f'men {name} {nodes} nodes seed {seed}: {text.strip().splitlines()[-1]}', flush=True)
         return report
 
     result['champion 5'] = examine('champion 5', reference)
@@ -242,7 +265,7 @@ def run(smoke):
             print('no time for shape', high, low, flush=True)
             break
         exact = examples(train, high, low)
-        recipe, group = student(reference, plan['lr'], device)
+        recipe, group = student(reference, plan['lr'], device, plan.get('seed', 71))
         if turn == 0:
             result['start_is_champion'] = digest(export(group, work/'start.bin')) == PIN
         teach(recipe, group, exact, data, plan['seconds'], plan['share'], device)
@@ -280,18 +303,18 @@ def bundle():
     return blob.getvalue()
 
 
-def submit(smoke):
+def submit(smoke, finisher=False):
     import lab
-    plan = SMOKE if smoke else FULL
+    plan = plans(smoke, finisher)
     owner = json.loads(lab.SETTINGS.read_text())['hub'].split('/')[0]
     code = 'BUNDLE = '+repr(base64.b64encode(bundle()))+'\n'+f"""
 import base64, io, subprocess, sys, tarfile, tempfile
 source = tempfile.mkdtemp()
 with tarfile.open(fileobj=io.BytesIO(base64.b64decode(BUNDLE)), mode='r:gz') as tar:
     tar.extractall(source, filter='data')
-subprocess.run([sys.executable, '-u', source+'/lab/endnet.py', '--run'{", '--smoke'" if smoke else ""}], check=True)
+subprocess.run([sys.executable, '-u', source+'/lab/endnet.py', '--run'{", '--smoke'" if smoke else ""}{", '--finisher'" if finisher else ""}], check=True)
 """
-    name = NAME+('-smoke' if smoke else '')
+    name = ('shashki-finisher' if finisher else NAME)+('-smoke' if smoke else '')
     meta = dict(id=owner+'/'+name, title=name, code_file='run.py', language='python',
                 kernel_type='script', is_private=True, enable_internet=True, enable_gpu=True,
                 machine_shape='NvidiaTeslaT4', kernel_sources=[owner+'/'+SITENET] if plan['games'] else [])
@@ -306,6 +329,15 @@ if __name__ == '__main__':
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--run', action='store_true')
     action.add_argument('--submit', action='store_true')
+    action.add_argument('--bundle', type=Path, help='write the sources to this file, for Colab')
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--finisher', action='store_true')
+    parser.add_argument('--colab', action='store_true', help='with --run: on Colab, with compute units')
+    parser.add_argument('--seconds', type=int, help='with --run: training time of a student')
     args = parser.parse_args()
-    run(args.smoke) if args.run else submit(args.smoke)
+    if args.bundle:
+        args.bundle.write_bytes(bundle())
+    elif args.run:
+        run(args.smoke, args.finisher, args.colab, args.seconds)
+    else:
+        submit(args.smoke, args.finisher)

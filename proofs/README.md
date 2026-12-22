@@ -39,6 +39,13 @@ For every board without two pieces on one square or a man on its own last rank, 
 - The tables hold the right entries, with `pext` and with multipliers alike. The unchecked read in `line_entry` stays
   within the table, and `MoveList` never reads memory it has not written.
 - None of these functions overflows, reads outside an array or runs forever.
+- `verdict` in `game.rs` gives a draw exactly when the rules 7.2.3 to 7.2.8 say so, read from the history of the game,
+  and gives the right reason. `game.rs` states the rules the way an arbiter counts: the same position three times;
+  15 moves each of kings that take nothing; 30 or 60 moves with the same pieces and kings on both sides; five moves of
+  the stronger side in the endings of 7.2.7 and 7.2.8, counted from the first position of the ending; fifteen moves with
+  three kings or more against a lone king, wherever that king stands. A forced recapture saves the five-move ending,
+  see `IDF.md`. `fifteen_moves_of_kings` proves that `quiet_plies` reaches 30 just when the last 30 plies were king moves
+  without captures, in a game started with a fresh clock.
 
 The files `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs` and `movegen.rs` in `verus/` hold the engine's functions
 word for word, with proof text in marked places. `check.py` takes the marked text out and compares the rest with
@@ -49,7 +56,7 @@ Verus cannot read Lean, so `rules.rs` states the rules a second time. `to_lean.p
 `Shashki/VerusRules.lean`, and `Shashki/Link.lean` proves that both say the same for all positions with at most twelve
 pieces a side, which `is_valid` also makes sure of and moves keep. Together: the engine's Rust text follows `Rules.lean`.
 
-`check.py --bugs` plants 23 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
+`check.py --bugs` plants 32 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
 accepts none of the results.
 
 ## What is taken on trust
@@ -68,8 +75,7 @@ accepts none of the results.
 
 - That 256 places are enough for all captures. Rust checks the index, so a longer list would stop the program, not
   corrupt it. The most a search for such positions found is 68. For quiet moves the bound is proved in Lean.
-- Full draw adjudication. Lean Results proves selected counter and terminal properties. Verus checks the
-  Rust material thresholds. Reconstructing all counters from the game history remains outside these proofs.
+- The wording of `draw` and `result`, which only turn the proved verdict into words.
 - Search, evaluation and endgame tables, with the `unsafe` code they contain. Proofs cannot say how strong a program is.
 
 ## Run

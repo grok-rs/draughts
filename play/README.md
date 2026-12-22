@@ -135,15 +135,18 @@ as the analyst and only inspect losses. Keep these review games out of training.
 
 The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
-It searches 25,000, 100,000 or 500,000 nodes per turn. The local proof
+It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a position with few pieces gets
+more: 3.2 million nodes with up to five, 1.6 million with six or seven. The local proof
 checker is excluded. Late-game moves can differ from the
 table-assisted engine. Three or more kings against a lone king are played by
 principle instead (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
 triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
 roads a3-f8 and c1-h6 in turn. Such scores show as "Wins by method". The book and numbered opening library are included.
 
-Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. Champion 5 is
-[champion5.bin](https://huggingface.co/dromix/shashki/blob/main/champion5.bin) on Hugging Face.
+Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is champion 5
+after a fine-tuning on endings (`lab/endnet.py`) and is not published yet. Champion 5 itself is
+[champion5.bin](https://huggingface.co/dromix/shashki/blob/main/champion5.bin) on Hugging Face; to build with it, put its
+hash into release.json.
 The build checks the network and opening book against the release hashes.
 The production lab and the local comparison opponent keep their own weights.
 From the repository root, run
@@ -162,4 +165,4 @@ A deployment should return 404 for /private/champion.wasm and /private/book.json
 
 Vercel blocks a deployment that carries the details of a commit whose author is not in the team. Until that is settled in
 the account, copy `play/wasm/target/site` with its `.vercel` folder to a place outside the repository and deploy from there,
-first as a preview (`vercel deploy`), then with `--prod`.
+with `--prod`.

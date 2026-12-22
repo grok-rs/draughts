@@ -29,6 +29,21 @@ pub extern "C" fn run(len: usize, nodes: u32) -> usize {
     })
 }
 
+/// The size of the search for `p`. With few pieces a search is quick, and a won
+/// ending has to be won. `lab/exam`, `men`, against a perfect defender, with the
+/// network endnet-300-75: king and two men against king and man fail in 6 of 100
+/// games at 100,000 nodes; three pieces against king and man in 2 of 175 at
+/// 3,200,000. Small searches stay small, for they rate every move of a game.
+fn enough(p: &Position, nodes: u32) -> u64 {
+    let least = match p.board.occupied().count_ones() {
+        _ if nodes < 100_000 => 0,
+        ..=5 => 3_200_000,
+        6..=7 => 1_600_000,
+        _ => 0,
+    };
+    nodes.max(least) as u64
+}
+
 fn solve(request: &str, nodes: u32) -> Option<String> {
     let mut lines = request.lines();
     let start: Position = lines.next()?.parse().ok()?;
@@ -68,7 +83,7 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     })
     .ok()?;
     engine.set_position(start, &moves);
-    let info = engine.go(&Limits::nodes(nodes as u64), |_| {});
+    let info = engine.go(&Limits::nodes(enough(&p, nodes)), |_| {});
     let kind = if score::is_decisive(info.score) {
         "win"
     } else if info.score.abs() >= shashki::eval::endgame::WON {

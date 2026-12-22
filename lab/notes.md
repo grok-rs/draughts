@@ -274,3 +274,87 @@ Petrov's progress is added to the network's value as a guide (30 a stage, 4 a sq
 The census also found that the Petrov principle calls won 896 of 87,664 positions of three kings against one with
 the kings to move that the tables call drawn (two kings side by side on the main road, the lone king in a corner
 of the kosyak): to be looked at.
+
+The 944 positions of three kings against one (0.6%) where Petrov's score says won and the tables say drawn are
+tactics: the lone king is about to take a king (often two at once) and leaves two kings against one. A static
+score cannot see that, one more ply of search does; play is not affected. `census` with CENSUS_WRONG=1 lists them.
+
+The 400-100 student against champion 5 as on the website, Endgame on both (`sitecheck.py --student`):
+25,000 nodes, 4,000 games: +6.9 ± 2.5 Elo (pairs 0, 67, 1788, 143, 2); 100,000 nodes, 1,600 games: −0.0 ± 3.7.
+A clear gain at the website's fast level, none at 100k, where the search finds the endings itself.
+
+### Three kings against king and man on a3, a5, a7: how long the catch takes · 22 December 2026
+
+`catch` (lab/exam) plays every quiet position out by the tables: White the quickest win (they count the 15-move
+clock), Black the longest defence, until Black's king is taken. White has the kings, Black's man stands on the square.
+
+| man | to move | positions | won | moves to take the king: mean, median, 90%, longest | a king given up first |
+|---|---|---|---|---|---|
+| a3 | White | 76,308 | 81.5% | 5.3, 6, 8, 14 | 96% |
+| a3 | Black | 59,237 | 53.8% | 6.5, 7, 8, 14 | 97% |
+| a5 | White | 76,300 | 85.6% | 4.5, 4, 7, 18 | 94% |
+| a5 | Black | 59,215 | 63.7% | 5.7, 6, 8, 18 | 93% |
+| a7 | White | 76,348 | 86.3% | 5.3, 5, 9, 18 | 84% |
+| a7 | Black | 64,467 | 61.8% | 7.0, 7, 9, 17 | 76% |
+
+Over 15 moves only where the defender moves its man (that resets the clock) or the man is taken first and a hunt of
+three kings against one follows. The same with White's man on a3, a5, a7 (Black's man on h6, h4, h2 by symmetry),
+kings to move: 88.1%, 83.9% and 18.3% won, longest 18, 17 and 10 moves; on a7 the man is one step from the crown.
+
+## Three kings against king and man: lines and the shot (2026-12-22)
+
+The engine kept the win in W:WKa3,Kd6,Ke3:BKa5,a7 for eight moves and never came nearer: the count ran out, it gave a king
+for the man and drew (670 of 702 failures ended so). A player's principle fixed it: push the king off its lines. Men exam,
+KKK-KM, hard starts (at least 7 plies), 25k nodes, champion 5; the forms were chosen on seed 9:
+
+| Guide | won of 1000, seed 9 |
+|---|---|
+| Petrov's roads and room (before) | 645 |
+| territory (squares reachable in any number of moves) | 633–638 |
+| frozen man / safe edge squares / the guide times 3 | 594–645 / 670–701 / 536 |
+| the shot alone | 656 |
+| lines, weight 25 | 780 |
+| lines and the shot | 820 |
+| lines, room and the shot, without Petrov's roads (chosen) | 872 |
+
+Unseen starts: 654 → 873 (seed 21), 646 → 856 (seed 33, before the quiet-end fix below); at 100k nodes 209 → 247 of 250;
+the 30 lost starts 0 → 25. A line weight of 60 without a constant collapsed to 343: won endings scored below drawn ones.
+
+The census found the first form of the shot unsound (72,989 wrong claims in KKK-KM): it must end in a quiet position. Now 0 of
+189,391 wrong with the kings to move, 16 of 102,164 with the other side to move.
+
+endnet run 3 (teacher plus the table-free sitenet games), 25k nodes against champion 5, 2,000 games each: 400-100 +6.3 ± 3.7,
+300-75 +13.4 ± 4.0. With the new guide, men exam of 2,000 hard starts in five materials (seed 21): champion 5 1,706, 300-75
+1,858. Matches on Kaggle: sitecheck-live v2 (new engine against 5c7bf76), sitecheck-student v2 (300-75 against champion 5).
+
+## Winning every won ending: how much search, and a faster web engine (2026-12-22)
+
+The exam `men` on hard starts (the next capture or man move at least 7 plies away), new engine, no tables, perfect
+defender. Endings to 5 pieces where the win slips are only those with a king and a man, or two kings, on the weak
+side; in all others 100,000 nodes won 200 of 200 from any won start, but for KMM-M (199) and MMM-KM (198), and the
+long wins of KKM-K, KMM-K, KKMM-K, KMMM-K were won 60 of 60.
+
+| Network | Nodes | Endings | Won |
+|---|---|---|---|
+| champion 5 | 1.6M | KKM-KM, KMM-KM | 189 of 200 |
+| endnet-300-75 | 1.6M | KKK-KM, KKM-KM, KMM-KM | 298 of 300 |
+| endnet-300-75 | 3.2M | the same | 173 of 175; both misses in KMM-KM (seed 64, 23 of 25) |
+
+What is missed is not a trade but what stands after it: with one winning move, 4 or 5 plies from a trade, champion 5 and
+the student both see the trade and rate the ending behind it as the drawn one beside it (+100 against +140). That is the
+network's task: `endnet.py --finisher` trains one for endings alone. The one KKK-KM start missed at 1.6M was a search cut
+short in its 16th iteration; it is won at 0.4M, 3.2M and 6.4M.
+
+The website's engine was up to ten times slower than the native one on the same tree: WebAssembly's compiler makes no dot
+products of the portable first layer. With `wasm::layer` (deep.rs) and relaxed SIMD: start position, 500,000 nodes,
+2112 -> 395 ms; KMM-KM 1028 -> 240 ms; without the relaxed instruction 947 and 506. The same moves, depths and scores as
+before and as the native engine in 97 of 97 positions at 60,000 nodes. Vercel runs Node 26, which has the instruction.
+Prepared, not released: at 100,000 nodes or more the site searches 3.2M with up to 5 pieces and 1.6M with 6 or 7, about
+a second a move here.
+
+Matches on Kaggle under the site's conditions, 4,000 games at 25,000 and 1,600 at 100,000 nodes (2026-12-22): the new engine
+against the live one (5c7bf76), both with champion 5: +0.6 ± 2.0 and +3.0 ± 2.9. endnet-300-75 against champion 5, both with
+the new engine: +9.0 ± 2.4 and +4.3 ± 3.5.
+
+Three kings against two (KKK-KK, hard starts, endnet-300-75): 193 of 200 at 100,000 nodes, 50 of 50 at 1.6M, 30 of 30 at 3.2M.
+KMM-KM is what is left: two starts are missed even at 3.2M, W:Wf2,Ke3,f6:BKb8,d8 and W:We1,f6,Kd8:BKh6,h8.
