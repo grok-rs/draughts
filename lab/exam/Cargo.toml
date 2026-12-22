@@ -1,0 +1,21 @@
+[package]
+name = "exam"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Endgame exams and checks: the engine without tables against perfect defence (three kings against one; endings with men), and censuses of endings by the tables"
+license = "MIT"
+publish = false
+
+[dependencies]
+shashki = { path = "../../shashki" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+debug = "line-tables-only"

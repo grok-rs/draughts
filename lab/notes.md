@@ -148,3 +148,129 @@ A shared score unit fitted on every eighth game record was 75.96. For
 7–9 pieces, predicted score exceeded actual points by 13.6, 14.9 and 8.1
 percentage points in the 60–70%, 70–80% and 80–90% bins respectively.
 Test a stage-specific scale on separate games before changing targets.
+
+## Endgames by principle and the endgame exams · 22 December 2026
+
+The website plays without tables, so endings must be played by method. Two exams, in `lab/exam`, use exact
+knowledge only as the examiner and the defender; the engine never sees it.
+
+- `exam`: three kings against a lone king, exact distance to the catch, perfect defence, the game rules.
+- `men`: won endings with men up to five pieces, the defender plays by the tables, `--min-plies` keeps starts whose
+  next capture or man move is that far away at best.
+
+Three kings against one, starts needing five or more moves, 25,000 nodes (hand-written evaluation; the network is
+never asked once the principle applies):
+
+| | won |
+|---|---|
+| network, no principles | 8 of 500 |
+| Petrov's stages (`eval/endgame.rs`) | 788 of 800 |
+| + 30 for each king on a key square c5 d6 e3 f4 | 798 of 800, 10.9 moves against 11.3 (optimum 9.6) |
+| the same at 5,000 nodes | 555 of 800 against 467 |
+
+Counting the triple roads before both double roads are held lost (730 of 800): Petrov's order matters. The key-square
+bonus of 15 is worse at 5,000 nodes, 60 the same as 30.
+
+Endings with men, hard starts (7+ plies), website network, 25,000 nodes, 100 starts each: KKM-K 90, KMM-K 94,
+KKM-KM 79, KMM-KM 60, KKK-KM 65; 388 of 500 with the principles on, 364 off; the hand-written evaluation 64 of 150.
+The weak ones are the targets of the distance-labelled training (`endnet.py`, running on Kaggle).
+
+### The clock of quiet king moves · 22 December 2026
+
+Hypothesis: in won endings with men the engine shuffles kings until "15 king moves each without capture" draws,
+because the network does not see that clock. Failures of KKK-KM all looked so: the defender keeps its man at home.
+Change (with the Endgame option only): from 14 quiet plies on, a leaf evaluation shrinks by a fifth every 4 plies,
+the steps in which `node_key` tells clocks apart; principle scores do not fade, they measure progress themselves.
+
+| men exam, 500 hard starts, 25,000 nodes | seed 2 | seed 3 | seed 4 |
+|---|---|---|---|
+| no fading | 388 | 386 | 392 |
+| fading | 405 | 409 | 409 |
+
+Three kings against one unchanged (798 of 800). Fading principle scores too cost 51 of 800 there. Gains are in KKM-K
+(90 to 98) and KMM-K (94 to 98); KMM-KM and KKK-KM stay near 60 to 66 of 100: they need a plan, not a clock.
+
+### endnet, first full run · 22 December 2026
+
+Champion 5 fine-tuned 40 minutes on a T4: 1.9M teacher boards of 2 to 5 pieces labelled by distance (900 at one ply
+from conversion down to 300 at 30), a quarter of each batch, beside 2.7M ordinary positions of champion 5.
+
+| | champion 5 | student |
+|---|---|---|
+| held-out MSE, all teacher boards | 0.0258 | 0.0097 |
+| rank order of wins by distance | 0.192 | 0.158 |
+| 3K-v-1K exam, 25k nodes, principles off / on | 2 / 299 of 300 | 7 / 299 of 300 |
+| men exam 5 pieces (local), seeds 2 and 3 | 405, 409 of 500 | 444, 433 of 500 |
+| men exam 6 pieces, outside the teacher (local) | 139 of 205 | 160 of 205 |
+| match as on the website, 25k nodes, 1,000 pairs | | +2.3 ± 3.8 Elo |
+| match, 100k nodes, 500 pairs | | +3.1 ± 4.7 Elo |
+
+The student knows which endings are won (MSE, men exams, even on 6 pieces it never saw) and costs nothing elsewhere,
+but it did not learn that a nearer win is worth more. Hypothesis: labels of 99.99% to 95% expected points are nearly
+flat after the sigmoid. Next: one student per label shape, (600, 150) and (400, 100), with the men exam on Kaggle.
+
+### Site check: the Endgame option in whole games · 22 December 2026
+
+`sitecheck.py`, Kaggle CPU: champion 5 with Endgame on (principles with the key-square bonus, and the fading of scores
+under the quiet-move clock) against itself with Endgame off, as on the website (4 MiB hash, no tables, fixed nodes).
+
+| nodes | games | pairs (0 to 2 points) | Elo, on against off |
+|---|---|---|---|
+| 25,000 | 4,000 | 1, 37, 1798, 164, 0 | +10.9 ± 2.4 |
+| 100,000 | 1,600 | 0, 9, 728, 63, 0 | +11.7 ± 3.5 |
+
+Not a cost but a gain, clear at both speeds: games reach these endings often. Against the website as it is
+(principles without the bonus and without fading) the gain is smaller and not measured.
+
+Where the endnet student helps, 150 hard starts each, seed 7: KMM-KM 90 to 131 (champion 5 gave away men in won
+endings; the student does not), KKK-KM 101 to 98 (no change). Three kings against king and man is a matter of
+method, as three kings against one was: the next principle to write.
+
+Against the engine now on the website (commit ea6192a, Endgame on both sides), `sitecheck.py --live`:
+25,000 nodes, 4,000 games: +3.1 ± 2.1 Elo (pairs 1, 57, 1847, 95, 0); 100,000 nodes, 1,600 games: +1.3 ± 2.9.
+So most of the +11 came from the principles already deployed; the bonus and the fading add a few Elo at fast play,
+within the noise at 100k. Not a cost anywhere.
+
+### endnet, second run: the shape of the labels · 22 December 2026
+
+| student | order of wins | 3K exam, principles off, 25k / 100k | men exam, seeds 2 and 3 | match, 25k, 1,000 pairs |
+|---|---|---|---|---|
+| champion 5 | 0.192 | 2 / 4 | 405, 409 | |
+| 900-300 (first run) | 0.158 | 7 / 27 | 444, 433 (local) | +2.3 ± 3.8 |
+| 600-150 | 0.159 | 18 / 36 | 441, 446 | +4.0 ± 3.7 |
+| 400-100 | 0.122 | 19 / 42 | 440, 442 | +7.8 ± 3.6 |
+
+Lower labels gave more wins without principles and more Elo, though the static order of wins did not improve: the
+search uses the differences, the rank correlation of single evaluations misses that. The 400-100 student is now
+playing champion 5 on Kaggle as on the website, Endgame on both (`sitecheck.py --student`). Third run: the same
+fine-tuning on the 63M table-free positions of the sitenet run instead of 2.7M played with tables, shapes 400-100
+and 300-75.
+
+The sitenet run (a plain width-256 network trained from zero on those 63M positions, CPU): against champion 5
+−13.4 ± 3.9 Elo at 25k nodes, −1.9 ± 4.0 at 100k. Its games are kept in the kernel output for later training.
+
+### Kings against a lone man, and the hunt for a king with men · 22 December 2026
+
+The tables' own play (`MEN_PERFECT=1`) wins 984 of 1,000 men-exam starts within the rules (all 200 of KKK-KM in
+9.5 moves): the exam is fair. The engine won 60% of KKK-KM. In every failure the strong side kept the win for a
+while without shortening it, then the 15-move rule came near and it gave a king for the man (two kings against
+one: drawn). The tables win by a catch: a few moves to hem the king in, then a king offered that the lone king
+must take, and the recapture takes it. What the catch leaves, kings against a lone man, the network did not value.
+
+`census` (lab/exam) counts every quiet position of a material by the tables. Two kings against a man: won in all
+positions where the man has 3 rows to go (2 if the kings move); three or four kings: 2 rows (1 if the kings move).
+That is now a principle, scored as a caught king: 0 errors in 1.2 million positions. In KKK-KM (and with two men)
+Petrov's progress is added to the network's value as a guide (30 a stage, 4 a square of room).
+
+| KKK-KM, 200 hard starts, 25k nodes | seed 9 | seed 10 |
+|---|---|---|
+| before | 120 | |
+| guide alone | 125 | |
+| lone-man principle, no guide | 121 | |
+| lone-man principle and guide | 137 | 132 |
+| the same with careful search | 122 | 120 |
+| with the 400-100 student | 125 | |
+
+The census also found that the Petrov principle calls won 896 of 87,664 positions of three kings against one with
+the kings to move that the tables call drawn (two kings side by side on the main road, the lone king in a corner
+of the kosyak): to be looked at.

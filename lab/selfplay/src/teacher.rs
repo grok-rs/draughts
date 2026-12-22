@@ -1,5 +1,9 @@
 //! Sample unique, nonterminal quiet boards, with White representing the mover.
 //! Targets are exact for the table's 30-ply clock from zero, without history.
+//!
+//! With `--distance` the score says how near a win or loss is as well: the
+//! fewer plies to the next capture or man move, the larger. A network that
+//! learns it prefers the shortest way of converting a won ending.
 use crate::sample::Sample;
 use shashki::bitboard::{RANK_1, RANK_8};
 use shashki::board::White;
@@ -44,6 +48,18 @@ impl Rng {
     }
 }
 
+/// Score of a distance-labelled board, in the engine's units: `sigmoid(score
+/// / 100)` expected points. 900 for a win one ply from conversion, falling
+/// evenly to 300 at the 30-ply limit; a loss is the negative, a draw 0.
+fn distance_score(outcome: Outcome) -> i16 {
+    let near = |t: u32| 300 + (30 - t.clamp(1, 30) as i16) * 600 / 29;
+    match outcome {
+        Outcome::Win(t) => near(t),
+        Outcome::Draw => 0,
+        Outcome::Loss(t) => -near(t),
+    }
+}
+
 fn label(outcome: Outcome) -> i8 {
     match outcome {
         Outcome::Win(_) => 1,
@@ -53,18 +69,28 @@ fn label(outcome: Outcome) -> i8 {
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
-    let [dir, train, held, seed, scale] = args else {
-        return Err("usage: teacher TABLES TRAIN HELD SEED PERCENT".into());
+    const USAGE: &str = "usage: teacher TABLES TRAIN HELD SEED PERCENT [--distance] [--pieces N]";
+    let [dir, train, held, seed, scale, options @ ..] = args else {
+        return Err(USAGE.into());
     };
+    let (mut distance, mut most) = (false, 6);
+    let mut options = options.iter();
+    while let Some(option) = options.next() {
+        match option.as_str() {
+            "--distance" => distance = true,
+            "--pieces" => most = options.next().ok_or(USAGE)?.parse()?,
+            _ => return Err(USAGE.into()),
+        }
+    }
     let tables = Tables::open(dir)?;
     let scale: usize = scale.parse()?;
-    if !(1..=100).contains(&scale) || tables.max_pieces() < 6 {
-        return Err("need 2-6 piece tables and a percentage from 1 to 100".into());
+    if !(1..=100).contains(&scale) || !(2..=6).contains(&most) || tables.max_pieces() < most {
+        return Err("need tables up to --pieces (2 to 6, default 6) and a percentage from 1 to 100".into());
     }
     let mut rng = Rng(seed.parse()?);
     let mut train = BufWriter::new(File::create_new(train)?);
     let mut held = BufWriter::new(File::create_new(held)?);
-    for (pieces, size) in (2..=6).zip([1200, 50000, 650000, 1300000, 2000000]) {
+    for (pieces, size) in (2..=most).zip([1200, 50000, 650000, 1300000, 2000000]) {
         let n = size * scale / 100;
         let mut seen = HashSet::with_capacity(n);
         let mut counts = [0usize; 3];
@@ -81,13 +107,15 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 side: Color::White,
                 quiet_plies: 0,
             };
-            let result = label(tables.outcome(&p).ok_or("uncovered board")?);
+            let outcome = tables.outcome(&p).ok_or("uncovered board")?;
+            let result = label(outcome);
             counts[(result + 1) as usize] += 1;
-            // The trainer reads result directly. No fitted score or game outcome.
+            // The trainer reads result directly, and with `--distance` also
+            // the score. No fitted score or game outcome.
             let sample = Sample {
                 board,
                 result,
-                score: 0,
+                score: if distance { distance_score(outcome) } else { 0 },
                 visited: false,
             };
             let file = if seen.len() % 20 == 1 {
@@ -132,5 +160,17 @@ mod tests {
             ],
             [-1, 0, 1]
         );
+    }
+
+    #[test]
+    fn nearer_wins_score_higher() {
+        assert_eq!(distance_score(Outcome::Win(1)), 900);
+        assert_eq!(distance_score(Outcome::Win(30)), 300);
+        assert_eq!(distance_score(Outcome::Draw), 0);
+        for t in 1..30 {
+            assert!(distance_score(Outcome::Win(t)) > distance_score(Outcome::Win(t + 1)));
+            assert_eq!(distance_score(Outcome::Loss(t)), -distance_score(Outcome::Win(t)));
+        }
+        assert_eq!(distance_score(Outcome::Win(40)), 300);
     }
 }

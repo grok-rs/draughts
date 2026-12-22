@@ -453,6 +453,61 @@ def engine_file(path, out):
     Path(out).write_bytes(header.ljust(64, b"\0") + b"".join(x.tobytes() for x in parts))
 
 
+def read_engine_file(path):
+    """The inverse of `engine_file`: the plan and the weights, in floats and in the order of `export`, of an engine file
+    of a deep network (SHNN0002). Writing them again with `engine_file` gives the same bytes."""
+    raw = Path(path).read_bytes()
+    if raw[:8] != b"SHNN0002":
+        raise ValueError(f"{path} is not a deep network")
+    inputs, width, buckets, cases = (int(x) for x in np.frombuffer(raw, "<u4", 4, 8))
+    if inputs != harness.INPUTS or buckets != BUCKETS or cases not in (1, HELD):
+        raise ValueError(f"{path}: unexpected header {inputs, width, buckets, cases}")
+    centre = int(cases == HELD)
+    plan = {**DESIGNS["deeper"], "width": width, "centre": centre}
+    units, stack, both = plan["units"], plan["stack"], 2 * width
+    at = 64
+
+    def take(kind, shape, scale):
+        nonlocal at
+        count = int(np.prod(shape))
+        values = np.frombuffer(raw, kind, count, at).reshape(shape)
+        at += values.nbytes
+        return values.astype(np.float64) / scale
+
+    order = np.argsort(CENTRE)
+    case = sum((np.arange(HELD) >> int(i) & 1) << bit for bit, i in enumerate(order))  # ours -> the engine's
+    q = harness.QA * harness.QB
+    w = {"columns": take("<i2", (inputs, width), harness.QA), "bias": take("<i2", (1, width), harness.QA)}
+    w["output"] = take("<i2", (BUCKETS, both), harness.QB).T
+    if centre:
+        w["centre"] = take("<i2", (HELD, both), harness.QB)[case].T
+    w["output bias"] = take("<i4", (1, BUCKETS), q)
+    if centre:
+        w["centre bias"] = take("<i4", (HELD,), q)[case][None]
+    # `by_set` turned (2 * width, sets * units) into (sets, 2 * width, units).
+    from_sets = lambda x: x.transpose(1, 0, 2).reshape(both, -1)
+    w["before"] = from_sets(take("i1", (BUCKETS, both, units), Q_WEIGHT))
+    if centre:
+        w["before centre"] = from_sets(take("i1", (HELD, both, units), Q_WEIGHT)[case])
+    w["before bias"] = take("<i4", (1, BUCKETS * units), Q_IN * Q_WEIGHT)
+    w["after"] = take("i1", (1, BUCKETS * units), Q_LAST)
+    for i in range(1, stack):
+        w[f"stack {i}"] = take("i1", (BUCKETS * 2 * units, units), Q_WEIGHT)
+    w["stack bias"] = take("<i2", (1, stack * BUCKETS * 2 * units), Q_IN)
+    w["end"] = take("i1", (1, stack * BUCKETS * 2 * units), Q_LAST)
+    if at != len(raw):
+        raise ValueError(f"{path}: {len(raw) - at} bytes left over")
+    names = ["columns", "bias", "output", "output bias", *extras_names(plan)]
+    return plan, [w[n] for n in names]
+
+
+def from_engine_file(path, out):
+    """`read_engine_file` saved as `export` saves a network, for `engine_file` or to train on."""
+    plan, weights = read_engine_file(path)
+    np.savez(out, *weights, plan=json.dumps(plan))
+    return plan
+
+
 def judge(path, holdout):
     """Losses as the lab counts them, for rounded weights, and the loss without rounding."""
     records = np.fromfile(holdout, harness.RECORD)
