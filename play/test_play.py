@@ -44,6 +44,12 @@ class PlayTests(unittest.TestCase):
             self.assertTrue(book[fen])
             self.assertLessEqual(set(book[fen]),set(state['moves']))
 
+    def test_line_after_a_move(self):
+        answer = self.engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 0, 25000)
+        self.assertEqual((answer['kind'], answer['score'], answer['tables']), ('win', -6, False))
+        self.assertEqual(len(answer['pv']), 6)
+        self.assertEqual(answer['pv'][0], answer['move'])
+
     def test_short_win_and_loss(self):
         fen='W:Wa1:Bc3'
         self.assertEqual(solve(fen,'W')[0],'Proven loss')

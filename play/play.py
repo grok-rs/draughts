@@ -49,6 +49,7 @@ WRITTEN = re.compile(r"#[1-9]\d{0,2}|[a-h][1-8]?([a-h][1-8]){1,12}")
 class Engine:
     def __init__(self, options):
         self.lock = threading.Lock()
+        self.tables = "Tables" in options
         self.process = subprocess.Popen(
             [SHASHKI / "target/release/shashki"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
         )
@@ -99,6 +100,8 @@ class Engine:
         if infos:
             words = infos[-1].split()
             answer |= {"depth": int(words[2]), "kind": words[4], "score": int(words[5]), "nodes": int(words[7])}
+            # The line after the move, and whether a win may be counted to the tables: the page says so beside the plies.
+            answer |= {"pv": words[words.index("pv") + 1:] if "pv" in words else [], "tables": self.tables}
         return answer
 
 
