@@ -47,23 +47,41 @@ def main():
     def go():
         for d in('state','temp'): shutil.rmtree(T/d,ignore_errors=True)
         run('git','clone','-q','--depth','1','-b','stats','file://'+str(T/'hub'),T/'state'); (T/'temp').mkdir()
-        env={**os.environ,'PATH':f"{T/'bin'}:{os.environ['PATH']}",'STATE_DIR':str(T/'state'),'RUNNER_TEMP':str(T/'temp'),'PYTHONDONTWRITEBYTECODE':'1'}; codes=[]
+        env={**os.environ,'PATH':f"{T/'bin'}:{os.environ['PATH']}",'STATE_DIR':str(T/'state'),'RUNNER_TEMP':str(T/'temp'),'COLAB_STATUS':'file://'+str(T/'colab.json'),'PYTHONDONTWRITEBYTECODE':'1'}; codes=[]
         for c in(['collect.py','once'],['publish.py']): x=subprocess.run([sys.executable,'-u',D/c[0],*c[1:]],env=env,capture_output=True,text=True); codes.append(x.returncode); last=(x.stdout+x.stderr).strip(); assert 'Traceback' not in last,last
         return codes
-    hub=lambda f:json.loads(run('git','-C',T/'hub','show','stats:'+f)); finish=lambda:set_(jobs={j:'COMPLETE' for j in see()['jobs']})
+    hub=lambda f:json.loads(run('git','-C',T/'hub','show','stats:'+f)); page=lambda:run('git','-C',T/'hub','show','stats:README.md'); finish=lambda:set_(jobs={j:'COMPLETE' for j in see()['jobs']})
     def ok(what,x): print('ok  ' if x else 'BAD ',what); assert x
     ok('Kaggle is full: nothing starts, no alarm',go()==[0,0] and see()['pushed']==0)
     set_(others=2); ok('three free places: three jobs',go()==[0,0] and see()['pushed']==3 and len(hub('state.json'))==3); ok('nothing new: nothing started twice',go()==[0,0] and see()['pushed']==3)
     before=hub('growth.json')['total']; finish(); set_(mode='log late',others=5); go(); ok('a report that comes late does not lose the job',all(x['state']=='running' for x in hub('state.json').values()))
     set_(mode='broken'); ok('a damaged shard is refused, with one alarm',go()==[0,1] and not see()['sets'] and hub('growth.json')['total']==before+36000); ok('the same alarm only once a day',go()==[0,0] and not see()['sets'])
-    set_(mode='cut'); go(); ok('an upload that is cut off publishes nothing',not see()['sets']); set_(mode='good'); go(); ok('the next machine does it again',len(see()['sets'])==1 and hub('parts.json')['1']['state']=='public' and 'Part 1]' in see()['index']); go(); ok('nothing is published twice',len(see()['sets'])==1)
+    ok('the page names the problem','Needs attention: publishing' in page() and hub('status.json')['problems'])
+    set_(mode='cut'); go(); ok('an upload that is cut off publishes nothing',not see()['sets']); set_(mode='good'); go(); ok('the next machine does it again',len(see()['sets'])==1 and hub('parts.json')['1']['state']=='public' and 'Part 1]' in see()['index']); ok('the problem is over on the page','No problems.' in page() and '[Part 1]' in page()); go(); ok('nothing is published twice',len(see()['sets'])==1)
     old=hub('growth.json')['total']; set_(colab={'dromix/russian-draughts-self-play-positions-colab-001':dict(positions=777,searches=600,games=9,bytes=2800,shards=1)}); go(); go(); ok('a part from Colab is counted once and listed',hub('growth.json')['total']==old+777 and '| [Colab part 1]' in see()['index'] and len(see()['sets'])==1)
     set_(others=0)
     for _ in range(2): go(); finish()
     go(); ok('ten more finished jobs make part 2',len(see()['sets'])==2 and len(hub('parts.json')['2']['jobs'])>=10 and '| [Part 2]' in see()['index'])
     n=see()['pushed']; s=hub('state.json'); j=max(s,key=int); s.pop(j); run('git','clone','-q',T/'hub',T/'e'); (T/'e/state.json').write_text(json.dumps(s)); g[2]=T/'e'; run(*g,'commit','-qam','x'); run(*g,'push','-q'); go(); ok('a job missing from the state is found again',see()['pushed']==n and j in hub('state.json'))
     ok('one commit on the branch',run('git','-C',T/'hub','rev-list','--count','stats').strip()=='1')
-    f=hub('state.json')
-    set_(mode='no login',others=0); shutil.rmtree(T/'e'); run('git','clone','-q',T/'hub',T/'e'); (T/'e/problem.txt').write_text('0 x\n'); [x.update(state='done',total=total,end=x.get('end',1.8e9)) for x in f.values()]; (T/'e/state.json').write_text(json.dumps(f)); run(*g,'commit','-qam','x'); run(*g,'push','-q'); ok('a login that no longer works raises the alarm',go()[0]==1)
+    def put(files):
+        shutil.rmtree(T/'e',ignore_errors=True); run('git','clone','-q',T/'hub',T/'e')
+        for a,b in files.items(): (T/'e'/a).write_text(json.dumps(b))
+        run(*g,'add','-A'); run(*g,'commit','-qm','x'); run(*g,'push','-q')
+    import time; now=time.time(); quiet=lambda:{k:dict(mail=0,what=None) for k in('jobs','publishing','colab')}; full=lambda k,**x:dict(dict(state='done',start=now-9e4,hours=11,end=now-5e4+k,total=total),**x)
+    f={str(k):full(k) for k in range(1,4)}
+    for k in(4,5,6): f[str(k)]=full(k,state='failed',total=None,why='ERROR')
+    set_(jobs={},others=0); put({'state.json':f,'health.json':quiet(),'parts.json':{'1':dict(state='public',jobs=['1','2','3'],positions=1)},'shown':2}); n=see()['pushed']; ok('three failures: one job is tried, with an alarm',go()[0]==1 and see()['pushed']==n+1); ok('not a second one beside it',go()[0]==0 and see()['pushed']==n+1)
+    finish(); go(); ok('it worked: all five places are used again',see()['pushed']==n+6 and 'No problems.' in page())
+    f=hub('state.json'); f['4'].update(end=now-60); f['5'].update(end=now-50); f['6'].update(end=now-40); f={k:f[k] for k in '123456'}; set_(jobs={}); put({'state.json':f,'health.json':quiet()}); n=see()['pushed']; go(); ok('fresh failures: nothing is tried for six hours',see()['pushed']==n)
+    f={str(k):full(k) for k in range(1,4)}; f['4']=dict(state='running',start=now-15*3600,hours=11); set_(jobs={},others=5); put({'state.json':f,'health.json':quiet()}); go(); ok('a job Kaggle lost gives its place back',hub('state.json')['4']['why']=='lost')
+    set_(jobs={'dromix/shashki-big-00004':'COMPLETE'}); go(); ok('and counts if it turns up again',hub('state.json')['4']['state']=='done')
+    set_(mode='broken',sets={},jobs={}); put({'state.json':{k:f[k] for k in '123'},'parts.json':{},'health.json':quiet()}); old=None
+    for _ in range(3): go(); old=old or hub('growth.json')['total']
+    ok('a job that stays damaged is left out after three tries',hub('state.json')['1']['state']=='refused' and hub('growth.json')['total']==old-total['positions'])
+    for _ in range(6): go()
+    ok('a part of only damaged jobs is given up',not hub('parts.json') and not see()['sets'])
+    set_(mode='good'); (T/'colab.json').write_text(json.dumps(dict(updated=now,units=55,problem='no machine for a day',machines=[dict(name='Colab 50001',state='playing',start=now,hours=11,positions=5)]))); ok('a problem on Colab raises the alarm and shows',go()[0]==1 and 'Colab 50001' in page() and 'no machine for a day' in page()); (T/'colab.json').unlink()
+    set_(mode='no login',others=0,jobs={}); put({'health.json':quiet()}); ok('a login that no longer works raises the alarm',go()[0]==1)
     shutil.rmtree(T); print('all fine')
 if __name__=='__main__': main()

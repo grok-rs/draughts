@@ -1,5 +1,6 @@
 """growth.py [publish]: the count of collected positions and its chart, for the README and the website; kept in the one commit of the branch `stats`."""
 import datetime,json,os,subprocess,sys,time
+import status
 from pathlib import Path
 D=Path(__file__).resolve().parent; OUT=Path(os.environ.get('STATE_DIR',D/'state'))  # a checkout of the branch `stats`
 COLORS=dict(light=dict(paper='#ffffff',ink='#191919',soft='#666666',grid='#e7e7e7',axis='#9a9a9a',line='#257de0'),dark=dict(paper='#0d1117',ink='#efefef',soft='#a3a3a3',grid='#262c36',axis='#6b7280',line='#338ced'))
@@ -25,7 +26,7 @@ def chart(d,theme):
 def write(state): 
     OUT.mkdir(exist_ok=True); d=data(state,time.time()); (OUT/'growth.json').write_text(json.dumps(d,separators=(',',':'))+'\n')
     for t in COLORS: (OUT/f'growth-{t}.svg').write_text(chart(d,t))
-    (OUT/'README.md').write_text('The count of positions collected from self-play and the state of the collection, written by `collect/` of the branch `main`. The project is in the branch `main`.\n'); return d
+    status.write(state,OUT,d['label']); return d
 def git(*c): r=subprocess.run(['git',*c],cwd=OUT,capture_output=True,text=True,timeout=120); assert r.returncode==0,(r.stdout+r.stderr)[-300:]; return r.stdout
 def publish(state):
     """One commit, replaced each time, on a branch of its own: `main` is never touched."""
