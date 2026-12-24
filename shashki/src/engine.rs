@@ -1,10 +1,11 @@
 //! The public face of the engine.
 
-use crate::board::{Board, Position};
+use crate::board::{Black, Board, Color, Position, White};
 use crate::egdb::Tables;
 use crate::eval::Evaluator;
 use crate::eval::cached::Cached;
-use crate::eval::endgame::Endgame;
+use crate::eval::endgame::{Endgame, gate, triangle, weaker};
+use crate::eval::ends::{Ends, Scale};
 use crate::eval::hce::Handcrafted;
 use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
@@ -84,6 +85,22 @@ pub struct Options {
     pub tables: Option<Arc<Tables>>,
     /// Shared like the tables; `None` uses the hand-written evaluation.
     pub network: Option<Arc<Network>>,
+    /// A second network, for endings of at most `end_pieces` pieces: it takes
+    /// the place of `network` and of the principles there, and says how long a
+    /// win takes (`eval::ends`).
+    pub end_network: Option<Arc<Network>>,
+    /// Without `end_network` it means nothing.
+    pub end_pieces: u32,
+    /// How the output of `end_network` is to be read.
+    pub end_scale: Scale,
+    /// With `end_network` and `endgame`: a side that has three kings against a
+    /// lone king to move at the root plays by Petrov's triangle, not by the
+    /// network. That takes a ply longer than a good network does, and wins where
+    /// a poor one lets the lone king go.
+    pub end_triangle: bool,
+    /// With `end_network`: it is asked only in searches of the weaker side of an
+    /// ending of at most 6 pieces.
+    pub end_weaker: bool,
     /// Numbers of the search.
     pub params: Params,
     /// Endgame principles (`eval::endgame`) before the evaluation, such as
@@ -94,7 +111,19 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { threads: 1, hash_kb: 64 << 10, tables: None, network: None, params: Params::default(), endgame: false }
+        Options {
+            threads: 1,
+            hash_kb: 64 << 10,
+            tables: None,
+            network: None,
+            end_network: None,
+            end_pieces: 5,
+            end_scale: Scale::default(),
+            end_triangle: true,
+            end_weaker: false,
+            params: Params::default(),
+            endgame: false,
+        }
     }
 }
 
@@ -150,6 +179,16 @@ pub struct Engine {
     position: Position,
     /// Boards of the game before `position`.
     game: Vec<Board>,
+    endgame: bool,
+    /// Whether the game had reached the key set-up of an ending, `gate`, at the
+    /// last search.
+    reached: bool,
+    /// What decides whether the network for endings is asked: `end_triangle`
+    /// and `end_weaker`. `None` without such a network.
+    ends: Option<(bool, bool)>,
+    /// Whether the last search was one of the weaker side of an ending, and
+    /// whether it asked the network for endings.
+    mode: (bool, bool),
 }
 
 impl core::fmt::Debug for Engine {
@@ -168,7 +207,13 @@ impl Engine {
     /// it. Without, for tests, the engine must search the same.
     fn with_cache(options: &Options, cache: bool) -> Result<Engine, TryReserveError> {
         fn memories<E>(options: &Options, eval: impl Fn() -> E) -> Vec<Memory<Visited<Endgame<E>>>> {
-            let memory = |_| Memory::new(evaluator(Endgame::new(eval(), options.endgame)), options.params.clone());
+            let memory = |_| {
+                let mut eval = Endgame::new(eval(), options.endgame);
+                if let Some(network) = &options.end_network {
+                    eval = eval.with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle).for_weaker(options.end_weaker);
+                }
+                Memory::new(evaluator(eval), options.params.clone())
+            };
             (0..options.threads.max(1)).map(memory).collect()
         }
         let threads = match &options.network {
@@ -184,6 +229,10 @@ impl Engine {
             threads,
             position: Position::START,
             game: Vec::new(),
+            endgame: options.endgame,
+            reached: false,
+            ends: options.end_network.as_ref().map(|_| (options.end_triangle && options.endgame, options.end_weaker)),
+            mode: (false, false),
         })
     }
 
@@ -228,10 +277,33 @@ impl Engine {
         self.table.permille_used()
     }
 
+    /// Whether a side has, or had since the last capture or move of a man, the
+    /// key set-up of an ending.
+    fn gated(&self) -> bool {
+        let quiet = self.game.iter().rev().take(self.position.quiet_plies as usize);
+        quiet.chain([&self.position.board]).any(|b| gate::<White>(b) || gate::<Black>(b))
+    }
+
     /// Searches the current position. `report` is called after every
     /// completed depth.
     pub fn go(&mut self, limits: &Limits, report: impl FnMut(&Info)) -> Info {
         self.table.next_age();
+        // The set-up counts as won until it is reached. Then the table must
+        // forget those scores.
+        let reached = self.endgame && self.gated();
+        // So it must when the other network is asked, as their scores do not
+        // compare, and when the search begins to look at every move.
+        let board = &self.position.board;
+        let (three, weak) = match self.position.side {
+            Color::White => (triangle::<White>(board), weaker::<White>(board)),
+            Color::Black => (triangle::<Black>(board), weaker::<Black>(board)),
+        };
+        let asked = self.ends.is_some_and(|(by_triangle, for_weaker)| !(by_triangle && three || for_weaker && !weak));
+        let mode = (self.endgame && weak, asked);
+        if reached && !self.reached || mode != self.mode {
+            self.table.clear();
+        }
+        (self.reached, self.mode) = (reached, mode);
         let job = Job {
             table: &self.table,
             tables: self.tables.as_deref(),
@@ -357,6 +429,24 @@ mod tests {
         }
     }
 
+    /// The weaker side of a lost ending does not step into a shot. The moves
+    /// named here lose in 7 plies or 5, the best in 27 or more (solved exactly,
+    /// offline); with its usual shortcuts the search played them.
+    #[test]
+    fn the_weaker_side_sees_the_shots() {
+        for (fen, losing) in [
+            ("B:Wb2,Kc3,Ke3:BKh4", ["h4-e1", "h4-f2", "h4-f6", "h4-g5"]),
+            ("B:Wb2,Kc3,Kc5:BKg3", ["g3-e1", "g3-d6", "g3-e5", "g3-f2"]),
+            ("B:WKc1,b4,Kd4:BKd8", ["d8-a5", "d8-e7", "d8-b6", "d8-f6"]),
+        ] {
+            let mut engine = Engine::new(&Options { endgame: true, hash_kb: 4 << 10, ..Default::default() }).unwrap();
+            engine.set_position(fen.parse().unwrap(), &[]);
+            let best = engine.go(&Limits::nodes(100_000), |_| {}).best().unwrap();
+            let played = engine.position().move_text(best);
+            assert!(!losing.contains(&played.as_str()), "{fen}: {played}");
+        }
+    }
+
     /// Endgame principles change nothing where they do not apply. Trades in the
     /// last of the games, an ending, lead to a run to the crown.
     #[test]
@@ -385,6 +475,40 @@ mod tests {
         }
     }
 
+    /// The score after a short search with endgame principles or without.
+    fn score(fen: &str, moves: &[&str], endgame: bool) -> i32 {
+        let mut engine = Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap();
+        let start: Position = fen.parse().unwrap();
+        let (mut position, mut played) = (start, vec![]);
+        for text in moves {
+            let m = position.parse_move(text).unwrap();
+            position = position.make(m);
+            played.push(m);
+        }
+        engine.set_position(start, &played);
+        engine.go(&Limits::nodes(2_000), |_| {}).score
+    }
+
+    /// The king is given on f6, and the one that takes it is locked in on g7.
+    #[test]
+    fn a_locked_king_ends_the_search() {
+        let press = "W:WKf4,Kh4,Ke7:BKa1,h8";
+        assert!(score(press, &[], true) > 6000);
+        assert!(score(press, &[], false) < 6000);
+    }
+
+    /// The key set-up against a man on a3 counts as won before the game has
+    /// reached it, and not from then on.
+    #[test]
+    fn a_goal_counts_until_it_is_reached() {
+        let before = "W:WKe5,Kg1,c3:BKh6,a3";
+        assert!((2400..=2500).contains(&score(before, &[], true)), "{}", score(before, &[], true));
+        assert!(score(before, &[], false) < 2000);
+        for line in [&["g1-f2"][..], &["g1-f2", "h6-c1"], &["g1-f2", "h6-c1", "f2-g1", "c1-h6"]] {
+            assert!(score(before, line, true).abs() < 2000, "{line:?}: {}", score(before, line, true));
+        }
+    }
+
     /// A table beyond the caches is searched in another order, see `Searcher`,
     /// with the same results. Also the same boards are evaluated, so `note` is
     /// called once for each.
@@ -392,15 +516,183 @@ mod tests {
     fn a_far_table_makes_no_difference() {
         let plain = Arc::new(Network::from_bytes(&random_file(&mut 5, 128)).unwrap());
         let deep = Arc::new(Network::from_bytes(&random_deep_file(&mut 6, 128, 1)).unwrap());
-        for network in [None, Some(plain), Some(deep)] {
+        let ends = [(None, false), (Some(deep.clone()), true)];
+        for (network, (end_network, endgame)) in [None, Some(plain), Some(deep)].into_iter().flat_map(|n| ends.clone().map(|e| (n.clone(), e))) {
             let deep = network.as_ref().is_some_and(|n| n.is_deep());
             let run = |far| {
-                let options = Options { network: network.clone(), hash_kb: 4 << 10, ..Default::default() };
+                let (network, end_network) = (network.clone(), end_network.clone());
+                let options = Options { network, end_network, endgame, end_pieces: 6, hash_kb: 4 << 10, ..Default::default() };
                 let mut engine = Engine::new(&options).unwrap();
                 engine.table.pretend_far(far);
                 games(&mut engine, &Limits::nodes(20_000))
             };
-            assert!(run(true) == run(false), "network {}, deep {deep}", network.is_some());
+            assert!(run(true) == run(false), "network {}, deep {deep}, endings {endgame}", network.is_some());
         }
+    }
+
+    /// A network that says `output` about every board.
+    fn constant(output: i32) -> Arc<Network> {
+        use crate::eval::nnue::{BUCKETS, QA, QB, SCALE};
+        let mut bytes = random_file(&mut 1, 128);
+        let biases = bytes.len() - 64;
+        bytes[64..biases].fill(0);
+        for i in 0..BUCKETS {
+            // Rounded up, as the division rounds down.
+            let bias = (output * QA * QB + SCALE - 1) / SCALE;
+            bytes[biases + 4 * i..][..4].copy_from_slice(&bias.to_le_bytes());
+        }
+        Arc::new(Network::from_bytes(&bytes).unwrap())
+    }
+
+    /// With few pieces the second network is asked instead of the first and of
+    /// the principles, and the plies of the search are added to its length.
+    #[test]
+    fn the_network_for_endings_says_how_long_they_last() {
+        let options = Options { hash_kb: 1 << 10, network: Some(constant(50)), endgame: true, ..Default::default() };
+        let score = |options: &Options, fen: &str, depth: u32| {
+            let mut engine = Engine::new(options).unwrap();
+            engine.set_position(fen.parse().unwrap(), &[]);
+            engine.go(&Limits::depth(depth), |_| {}).score
+        };
+        let with = |end_pieces| Options { end_network: Some(constant(1300)), end_pieces, ..options.clone() };
+        // Men who do not meet within four plies: thirty plies, and those of the
+        // search. Whoever moves then has won.
+        let men = "W:Wa1,c1,e1:Bf8,h8";
+        for depth in 1..=4 {
+            let sign = if depth % 2 == 0 { 1 } else { -1 };
+            let here = score(&with(5), men, depth);
+            assert_eq!((here.signum(), crate::eval::ends::plies(here)), (sign, Some(30 + depth)), "{here}");
+            // Another scale: 1300 are 80 plies then.
+            let scale = Scale { base: 1200, step: 5, cap: 100, sure: 1100 };
+            let other = score(&Options { end_scale: scale, ..with(5) }, men, depth);
+            assert_eq!(crate::eval::ends::plies(other), Some(80 + depth));
+            // Too many pieces for it, or no such network.
+            assert_eq!(score(&with(4), men, depth), sign * 50);
+            assert_eq!(score(&options, men, depth), sign * 50);
+        }
+        // The clock of quiet moves takes nothing away before it has run out.
+        let first = Options { network: Some(constant(-50)), ..options.clone() };
+        let both = Options { end_network: Some(constant(-1300)), ..first.clone() };
+        for (options, fades) in [(first, true), (both, false)] {
+            let at = |quiet: u32| score(&options, &format!("W:WKa1,Kc1:BKf8,h6:{quiet}"), 1);
+            assert_eq!(at(22) != at(0), fades);
+        }
+        // What the principles know at once about a locked king and about the way
+        // to a win is not asked either.
+        for on in [false, true] {
+            let mut eval = Endgame::new(Handcrafted, true);
+            if on {
+                eval = eval.with_ends(Ends::new(constant(1300), Scale::default()), 5, true);
+            }
+            let locked: Position = "W:WKf4,Ke7:BKg7,h8".parse().unwrap();
+            assert_eq!(eval.proved::<White>(&locked.board).is_none(), on);
+            let gate: Position = "B:WKe5,Kf2,c3:BKh8,a3".parse().unwrap();
+            assert_eq!(eval.goal::<White>(&gate.board), !on);
+        }
+        // Three kings, for which there is a principle.
+        let kings: Position = "W:WKa1,Kc1,Kg1:BKa5".parse().unwrap();
+        let mut eval = Endgame::new(Handcrafted, true);
+        let principle = eval.evaluate::<White>(&kings.board, 0);
+        assert!(principle != Scale::default().read(1300));
+        eval = eval.with_ends(Ends::new(constant(1300), Scale::default()), 5, true);
+        assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
+        // It stays if the side with the kings begins the search with them.
+        eval.begin::<White>(&kings.board);
+        assert_eq!(eval.evaluate::<White>(&kings.board, 0), principle);
+        eval.begin::<Black>(&kings.board);
+        assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
+        eval.begin::<White>(&kings.board);
+        eval.begin::<White>(&men.parse::<Position>().unwrap().board);
+        assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
+    }
+
+    /// With `end_weaker` the network for endings is asked by the weaker side of
+    /// an ending alone: the stronger searches as without it, a new mode in the
+    /// same game starts with an empty table.
+    #[test]
+    fn only_the_weaker_side_asks_the_network_for_endings() {
+        let plain = Options { hash_kb: 1 << 10, network: Some(constant(50)), endgame: true, ..Default::default() };
+        let with = Options { end_network: Some(constant(1300)), end_weaker: true, ..plain.clone() };
+        let run = |options: &Options, fens: &[&str]| {
+            let mut engine = Engine::new(options).unwrap();
+            let searches = fens.iter().map(|fen| {
+                engine.set_position(fen.parse().unwrap(), &[]);
+                let info = engine.go(&Limits::depth(6), |_| {});
+                (info.score, info.nodes, info.best())
+            });
+            searches.collect::<Vec<_>>()
+        };
+        // White has two kings and a man, Black a king and a man.
+        let (stronger, weaker) = ("W:WKa1,Kc1,c3:BKh8,h6", "B:WKa1,Kc1,c3:BKh8,h6");
+        assert_eq!(run(&with, &[stronger]), run(&plain, &[stronger]));
+        assert_ne!(run(&with, &[weaker]), run(&plain, &[weaker]));
+        // Seven pieces, equal pieces: nobody asks it.
+        for fen in ["B:WKa1,Kc1,c3,e1,g1:BKh8,h6", "W:WKa1,c3:BKh8,h6"] {
+            assert_eq!(run(&with, &[fen]), run(&plain, &[fen]), "{fen}");
+        }
+        assert_eq!(run(&with, &[stronger, weaker])[1], run(&with, &[weaker])[0]);
+        assert_eq!(run(&with, &[weaker, stronger])[1], run(&with, &[stronger])[0]);
+    }
+
+    /// `pace` spends about the nodes of the limit, never more than twice and a
+    /// tenth, and leaves small endings and other limits as they are.
+    #[test]
+    fn pace_keeps_to_its_limits() {
+        let run = |pace, fen: &str, limits: Limits| {
+            let mut options = Options { hash_kb: 4 << 10, ..Default::default() };
+            assert!(options.params.set("pace", pace));
+            let mut engine = Engine::new(&options).unwrap();
+            engine.set_position(fen.parse().unwrap(), &[]);
+            engine.go(&limits, |_| {}).nodes
+        };
+        let small = "W:Wa1,c1,Kc3:BKh8,h6,f8,b8";
+        assert_eq!(run(1, small, Limits::nodes(50_000)), run(0, small, Limits::nodes(50_000)));
+        let start = Position::START.to_string();
+        assert_eq!(run(1, &start, Limits::depth(8)), run(0, &start, Limits::depth(8)));
+        let nodes = run(1, &start, Limits::nodes(50_000));
+        assert!((10_000..=111_000).contains(&nodes), "{nodes}");
+    }
+
+    /// Three kings against a lone king win by Petrov's triangle, whatever the
+    /// network for endings says, also right after a search with it. That is
+    /// not so on request, and not for the lone king.
+    #[test]
+    fn the_triangle_needs_no_network() {
+        let hunt = "W:WKh8,Ka1,Kd2:BKd8";
+        let run = |end_network: Option<Arc<Network>>, end_triangle, before: &str, fen: &str| {
+            let options = Options { hash_kb: 1 << 10, end_network, end_triangle, endgame: true, ..Default::default() };
+            let mut engine = Engine::new(&options).unwrap();
+            if !before.is_empty() {
+                engine.set_position(before.parse().unwrap(), &[]);
+                engine.go(&Limits::nodes(5_000), |_| {});
+                engine.threads = Engine::new(&options).unwrap().threads;
+            }
+            engine.set_position(fen.parse().unwrap(), &[]);
+            let info = engine.go(&Limits::nodes(20_000), |_| {});
+            (info.nodes, info.score, info.pv)
+        };
+        let wrong = Some(constant(-1300));
+        let expected = run(None, true, "", hunt);
+        assert_eq!(run(wrong.clone(), true, "", hunt), expected);
+        assert_eq!(run(wrong.clone(), true, "W:WKh8,Ka1,Kd2:BKd8,h4", hunt), expected);
+        assert!(run(wrong.clone(), false, "", hunt) != expected);
+        let flight = "B:WKh8,Ka1,Kd2:BKd8";
+        assert!(run(wrong, true, "", flight) != run(None, true, "", flight));
+    }
+
+    /// With more pieces than it is for, and too many to get there, a network
+    /// for endings changes nothing.
+    #[test]
+    fn a_network_for_endings_leaves_other_positions_alone() {
+        let end_network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 9, 128, 1)).unwrap()));
+        let network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 4, 128, 1)).unwrap()));
+        let run = |end_network| {
+            let options = Options { network: network.clone(), end_network, end_pieces: 3, endgame: true, hash_kb: 4 << 10, ..Default::default() };
+            games(&mut Engine::new(&options).unwrap(), &Limits::nodes(5_000))
+        };
+        let (with, without) = (run(end_network), run(None));
+        assert!(with[..4] == without[..4]);
+        // The last game has eight pieces, and soon fewer.
+        assert!(with[8..] != without[8..]);
     }
 }

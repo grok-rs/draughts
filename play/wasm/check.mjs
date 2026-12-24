@@ -4,7 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','index.html','openings.json','puzzles.html','puzzles.json',
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
   'rvb.js','style.css','women.json']);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
@@ -106,7 +106,7 @@ collection.forEach(wins);
 const {start,search,prove,best,output,memory} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync('public/composer.wasm'))).exports;
 start(4,4);
 let size = 0;
-for (let i=0; i<20 && !size; i++) { search(5000); for (let k=0; k<10 && prove(); k++); size = best(); }
+for (let i=0; i<100 && !size; i++) { search(5000); for (let k=0; k<10 && prove(); k++); size = best(); }
 const made = JSON.parse(Buffer.from(memory.buffer,output(),size).toString());
 wins(made);
 assert.ok(made.length>=4);

@@ -39,6 +39,7 @@ mod tt;
 pub use board::{Board, Color, Position};
 pub use egdb::Tables;
 pub use engine::{Engine, Info, Limits, Options};
+pub use eval::ends::Scale;
 pub use eval::nnue::{Network, NetworkError};
 pub use moves::Move;
 pub use notation::ParseError;

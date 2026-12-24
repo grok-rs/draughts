@@ -26,7 +26,7 @@ def test_distance_targets(tmp_path):
     rows["score"] = [-900, 0, 300]
     rows["white"] = [1, 2, 4]
     rows.tofile(tmp_path / "teacher")
-    fields, target = endnet.examples(tmp_path / "teacher")
+    fields, target = endnet.examples(tmp_path / "teacher", 900, 300)
     assert fields[0].tolist() == [1, 2, 4]
     assert torch.allclose(target, torch.sigmoid(torch.tensor([-9.0, 0.0, 3.0])))
 

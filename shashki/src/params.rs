@@ -68,6 +68,16 @@ params! {
     /// the depth, up to the maximum.
     history_slope: 8, 1..=64, 2;
     history_max: 1200, 100..=8000, 150;
+    /// 1: where the network for endings says how long a win takes
+    /// (`Options::end_network`), the table keeps every number of quiet plies
+    /// apart. It saves plies in long searches and none in short ones.
+    end_clock: 1, 0..=1, 1;
+    /// 1: a search limited by nodes, with more than 7 pieces, gives its nodes to
+    /// the moves that need them (`search::Pace`).
+    pace: 0, 0..=1, 1;
+    /// With at most so many pieces on the board the estimate prunes less.
+    /// 24 is always.
+    soft_pieces: 0, 0..=24, 4;
 }
 
 #[cfg(test)]

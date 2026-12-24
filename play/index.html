@@ -629,5 +629,8 @@ for(const [name,file] of [["idf","/openings.json"],["women","/women.json"]])fetc
   if($("table").value===name)fill($("opening"),rows);
   if(editing&&(mode()===3||mode()===2))reset();
 });
+// A game that another page sends here to be looked at.
+const sent=/^#game=(.+)/.exec(location.hash);
+if(sent){history.replaceState(null,"","/");bring(async()=>readText(decodeURIComponent(sent[1])));}
 </script>
 </body></html>

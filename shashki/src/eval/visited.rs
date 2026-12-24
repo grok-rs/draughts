@@ -55,6 +55,31 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     }
 
     #[inline(always)]
+    fn stubborn<S: Side>(&self, root: &Board) -> bool {
+        self.eval.stubborn::<S>(root)
+    }
+
+    #[inline(always)]
+    fn proved<S: Side>(&self, b: &Board) -> Option<i32> {
+        self.eval.proved::<S>(b)
+    }
+
+    #[inline(always)]
+    fn goal<S: Side>(&self, b: &Board) -> bool {
+        self.eval.goal::<S>(b)
+    }
+
+    #[inline(always)]
+    fn begin<S: Side>(&mut self, root: &Board) {
+        self.eval.begin::<S>(root);
+    }
+
+    #[inline(always)]
+    fn measured(&self, b: &Board) -> bool {
+        self.eval.measured(b)
+    }
+
+    #[inline(always)]
     fn fades(&self) -> bool {
         self.eval.fades()
     }

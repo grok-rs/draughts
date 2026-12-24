@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play online: Russian draughts</title>
+<meta name="description" content="Play Russian draughts with a friend or with whoever is online, watch games, or try our bots. Free, no sign-up.">
+<meta name="theme-color" content="#e8dcc7">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Russian draughts online">
+<meta property="og:description" content="Open the link to play or to watch. Free, no sign-up, on a phone or a computer.">
+<meta property="og:image" content="https://shashki-champion-4.vercel.app/online.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/online.css">
+<body class="match online">
+<main tabindex="-1"></main>
+
+<template id="t-lobby">
+  <aside>
+    <nav><a href="/">Play</a><a href="/online" aria-current="page">Online</a><a href="/puzzles">Puzzles</a></nav>
+    <div><h1>Play online</h1><p id="now" hidden><button type="button" class="jump" value="people"></button> · <button type="button" class="jump" value="live"></button></p></div>
+    <form id="quick">
+      <label>Your name<input id="name" maxlength="20" autocomplete="nickname" spellcheck="false" enterkeyhint="go" placeholder="Guest"></label>
+      <fieldset id="pace"><legend>Minutes each + seconds per move</legend><div>
+        <label><input type="radio" name="pace" value="3+2">3+2</label><label><input type="radio" name="pace" value="5+3">5+3</label>
+        <label><input type="radio" name="pace" value="10+5" checked>10+5</label><label><input type="radio" name="pace" value="15+10">15+10</label>
+        <label><input type="radio" name="pace" value="">No clock</label>
+      </div></fieldset>
+      <button class="first">Play now</button>
+      <p id="hint"><span></span><button type="button" class="jump" value="open" hidden>See open rooms</button></p>
+    </form>
+    <details id="create" name="how"><summary>Create a room</summary><form>
+      <label>Who can join<select name="private"><option value="1">Only people with the link</option><option value="">Everybody</option></select></label>
+      <div class="row"><label>You play<select name="side"><option value="random">Either side</option><option value="W">White</option><option value="B">Black</option></select></label>
+        <label>Time<select name="clock"><option>3+2</option><option>5+3</option><option selected>10+5</option><option>15+10</option><option value="">No clock</option></select></label></div>
+      <label>Start<select name="start"><option value="classic">Classical</option><option value="random">Random opening</option><option value="pick">Choose an opening…</option></select></label>
+      <label hidden>Opening<select name="opening"></select></label>
+      <button class="first">Create the room</button>
+    </form></details>
+    <details id="bot" name="how"><summary>Play a bot</summary><form>
+      <label>Bot<select name="bot"></select></label>
+      <p class="about"></p>
+      <div class="row"><label>You play<select name="side"><option value="random">Either side</option><option value="W">White</option><option value="B">Black</option></select></label>
+        <label>Time<select name="clock"><option value="">No clock</option><option>3+2</option><option>5+3</option><option>10+5</option><option>15+10</option></select></label></div>
+      <label>Start<select name="start"><option value="classic">Classical</option><option value="random">Random opening</option></select></label>
+      <button class="first">Play this bot</button>
+    </form></details>
+    <details id="show" name="how"><summary>Watch two bots</summary><form>
+      <div class="row"><label>White<select name="white"></select></label><label>Black<select name="black"></select></label></div>
+      <button class="first">Start their game</button>
+    </form></details>
+  </aside>
+  <section id="stage">
+    <h2>On the board now</h2>
+    <div id="board" inert></div>
+    <div class="line"><div id="shown"></div><a class="go" id="watch" hidden>Watch</a></div>
+  </section>
+  <div id="halls">
+    <section><h2>Games now</h2><ul class="list" id="live"></ul></section>
+    <section><h2>Open rooms</h2><ul class="list" id="open"></ul></section>
+    <section><h2>Players online</h2><ul class="list" id="people"></ul></section>
+  </div>
+  <section id="figures">
+    <h2>Statistics</h2><p id="totals"></p>
+    <div><h3>Best players</h3><ol class="list" id="best"></ol></div>
+    <div><h3>Last games</h3><ul class="list" id="recent"></ul></div>
+    <div id="you"><h3>Your results</h3><p id="mine"></p>
+      <div id="private" hidden><h3>Your last private games</h3><ul class="list" id="past"></ul></div>
+      <details><summary>Delete my data</summary><p>This removes your name, rating and results. In finished games your name becomes “Deleted player”. Nobody can bring it back.</p>
+        <button id="forget">Yes, delete my data</button></details></div>
+  </section>
+</template>
+
+<template id="t-room">
+  <section id="table">
+    <div class="seat" id="above"></div>
+    <div id="board" aria-label="Board"></div>
+    <div class="seat" id="under"></div>
+  </section>
+  <aside>
+    <nav><a href="/">Play</a><a href="/online">Online</a><a href="/puzzles">Puzzles</a></nav>
+    <h1 class="unseen" id="title">Room</h1>
+    <div><p id="status">Opening the room…</p><p id="about"></p><p class="unseen" id="aloud" role="status"></p></div>
+    <div id="waiting" hidden>
+      <p id="how"></p>
+      <input id="link" readonly aria-label="Link to this room">
+      <div class="row"><button class="first" id="copylink">Copy link</button><button id="share" hidden>Send…</button></div>
+      <div class="row"><button id="instead">Play a bot</button><button id="cancel">Close the room</button></div>
+    </div>
+    <form id="invite" hidden>
+      <p id="absent" hidden></p>
+      <label>Your name<input id="name" maxlength="20" autocomplete="nickname" spellcheck="false" enterkeyhint="go" placeholder="Guest"></label>
+      <button class="first">Join the game</button>
+    </form>
+    <div id="deal" hidden><p id="note"></p><div class="row"><button id="yes"></button><button id="no"></button></div></div>
+    <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
+      <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Newest position">»</button></div>
+    <div id="list" aria-label="Moves"></div>
+    <div class="row"><button id="invitelink">Copy link</button><button id="rotate">Rotate board</button></div>
+    <label><input id="sound" type="checkbox"> Sound when it is my turn</label>
+    <div class="row" id="after" hidden><button id="copy">Copy game</button><a class="button" id="analyse">Analyse</a></div>
+  </aside>
+</template>
+
+<template id="t-notice">
+  <aside>
+    <nav><a href="/">Play</a><a href="/online">Online</a><a href="/puzzles">Puzzles</a></nav>
+    <h1 id="title"></h1><p id="text"></p><div class="row" id="ways"></div>
+  </aside>
+</template>
+
+<dialog id="card" aria-labelledby="cardname">
+  <h2 id="cardname"></h2><p id="cardabout"></p>
+  <h3>Games</h3><ul class="list" id="cardgames"></ul>
+  <button class="first" id="shut">Close</button>
+</dialog>
+
+<div id="notes">
+  <p id="net" role="status"></p><p id="told" role="status"></p>
+  <div id="mygame" hidden><span role="status"></span><a class="go"></a></div>
+</div>
+<script src="/board.js"></script>
+<script src="/online.js"></script>
+</body></html>

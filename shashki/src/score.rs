@@ -13,8 +13,9 @@
 //! -6500 ..= 6500         evaluation
 //! ```
 //!
-//! An evaluation above 2500 is a win by method (`eval::endgame`); from there on
-//! it loses [`HURRY`] for every ply from the root, as the wins above lose 1.
+//! An evaluation above 2500 is a win by method (`eval::endgame`) or one whose
+//! length a network has measured (`eval::ends`); from there on it loses
+//! [`HURRY`] for every ply from the root, as the wins above lose 1.
 
 pub const MAX_PLY: usize = 128;
 pub const INFINITE: i32 = 8100;
@@ -26,7 +27,7 @@ pub const DRAW: i32 = 0;
 pub const METHOD: i32 = 2500;
 /// Without it a step of the plan is worth the same at every ply the search
 /// sees, so the engine put it off, for longer the deeper it looked.
-const HURRY: i32 = 16;
+pub const HURRY: i32 = 16;
 
 /// Whether a score is a proven result rather than an estimate.
 #[inline(always)]

@@ -1,9 +1,86 @@
 //! Stateless single-threaded WebAssembly entry point for a private Node function.
 //! Requests contain a FEN and zero or more legal moves, separated by newlines.
-use shashki::{Engine, Limits, Network, Options, Position, game, score};
+use shashki::board::{Black, White};
+use shashki::eval::endgame::weaker;
+use shashki::params::Params;
+use shashki::{Color, Engine, Info, Limits, Move, Network, Options, Position, Scale, game, score};
 use std::cell::RefCell;
 
 const NET: &[u8] = include_bytes!("../../../shashki/nets/web-champion.bin");
+/// For the weaker side of an ending: it says how long the other needs to win.
+const ENDINGS: &[u8] = include_bytes!("../../../shashki/nets/web-endings.bin");
+
+/// Somebody to play against. How much a bot may search is written here and
+/// nowhere else, so no request can ask for more.
+struct Bot {
+    /// `None` is the hand-written evaluation.
+    net: Option<&'static [u8]>,
+    nodes: u64,
+    style: Style,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Plain,
+    /// Endgames by principle. They were written after champion 5, so the bots
+    /// before it play without.
+    Principles,
+    /// Also what champion 6 brought: more nodes for a move that is in doubt, and
+    /// a network of its own for lost endings.
+    Champion6,
+}
+
+/// The weakest first, in the order of bots.mjs.
+const BOTS: [Bot; 9] = [
+    Bot {
+        net: None,
+        nodes: 60,
+        style: Style::Plain,
+    },
+    Bot {
+        net: None,
+        nodes: 600,
+        style: Style::Plain,
+    },
+    Bot {
+        net: None,
+        nodes: 25_000,
+        style: Style::Plain,
+    },
+    Bot {
+        net: Some(include_bytes!("../../../shashki/nets/bots/champion1.bin")),
+        nodes: 25_000,
+        style: Style::Plain,
+    },
+    Bot {
+        net: Some(include_bytes!("../../../shashki/nets/bots/champion2.bin")),
+        nodes: 25_000,
+        style: Style::Plain,
+    },
+    Bot {
+        net: Some(include_bytes!("../../../shashki/nets/bots/champion3.bin")),
+        nodes: 25_000,
+        style: Style::Plain,
+    },
+    Bot {
+        net: Some(include_bytes!("../../../shashki/nets/bots/champion4.bin")),
+        nodes: 25_000,
+        style: Style::Plain,
+    },
+    Bot {
+        net: Some(include_bytes!(
+            "../../../shashki/nets/bots/champion5-plus.bin"
+        )),
+        nodes: 100_000,
+        style: Style::Principles,
+    },
+    Bot {
+        net: Some(NET),
+        nodes: 100_000,
+        style: Style::Champion6,
+    },
+];
+
 const SIZE: usize = 32768;
 thread_local! {
     static INPUT: RefCell<[u8;SIZE]> = const { RefCell::new([0;SIZE]) };
@@ -22,7 +99,32 @@ pub extern "C" fn output() -> *const u8 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn run(len: usize, nodes: u32) -> usize {
-    let result = INPUT.with_borrow(|buf| solve(std::str::from_utf8(buf.get(..len)?).ok()?, nodes));
+    answer(len, |request| solve(request, nodes))
+}
+
+/// The move of a bot by its number in `BOTS`, the depth and the nodes it took.
+#[unsafe(no_mangle)]
+pub extern "C" fn think(len: usize, bot: usize) -> usize {
+    answer(len, |request| {
+        let bot = BOTS.get(bot)?;
+        let (history, moves) = replay(request)?;
+        if game::result(&history).is_some() {
+            return None;
+        }
+        let info = search(history[0], &moves, bot.net, bot.style, bot.nodes)?;
+        Some(format!(
+            "{}\n{}\n{}",
+            history.last()?.move_text(info.best()?),
+            info.depth,
+            info.nodes
+        ))
+    })
+}
+
+/// Writes what `work` makes of the request to the output. The length, 0 if
+/// there is no answer.
+fn answer(len: usize, work: impl FnOnce(&str) -> Option<String>) -> usize {
+    let result = INPUT.with_borrow(|buf| work(std::str::from_utf8(buf.get(..len)?).ok()?));
     OUTPUT.with_borrow_mut(|out| {
         *out = result.unwrap_or_default();
         out.len()
@@ -44,7 +146,8 @@ fn enough(p: &Position, nodes: u32) -> u64 {
     nodes.max(least) as u64
 }
 
-fn solve(request: &str, nodes: u32) -> Option<String> {
+/// All positions of the game in a request, and its moves.
+fn replay(request: &str) -> Option<(Vec<Position>, Vec<Move>)> {
     let mut lines = request.lines();
     let start: Position = lines.next()?.parse().ok()?;
     let mut history = vec![start];
@@ -59,6 +162,57 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
         p = p.make(m);
         history.push(p);
     }
+    Some((history, moves))
+}
+
+fn search(
+    start: Position,
+    moves: &[Move],
+    net: Option<&[u8]>,
+    style: Style,
+    nodes: u64,
+) -> Option<Info> {
+    let mut params = Params::default();
+    let mut end_network = None;
+    if style == Style::Champion6 {
+        params.set("pace", 1);
+        params.set("soft_pieces", 24);
+        // Only the weaker side asks it, so the others need not wait for it.
+        let p = moves.iter().fold(start, |p, &m| p.make(m));
+        let weak = match p.side {
+            Color::White => weaker::<White>(&p.board),
+            Color::Black => weaker::<Black>(&p.board),
+        };
+        if weak {
+            end_network = Some(Network::from_bytes(ENDINGS).ok()?.into());
+        }
+    }
+    let network = match net {
+        Some(bytes) => Some(Network::from_bytes(bytes).ok()?.into()),
+        None => None,
+    };
+    let mut engine = Engine::new(&Options {
+        network,
+        end_network,
+        end_scale: Scale {
+            cap: 110,
+            ..Scale::default()
+        },
+        end_weaker: true,
+        params,
+        threads: 1,
+        hash_kb: 4096,
+        endgame: style != Style::Plain,
+        ..Options::default()
+    })
+    .ok()?;
+    engine.set_position(start, moves);
+    Some(engine.go(&Limits::nodes(nodes), |_| {}))
+}
+
+fn solve(request: &str, nodes: u32) -> Option<String> {
+    let (history, moves) = replay(request)?;
+    let (start, p) = (history[0], *history.last()?);
     let result = game::result(&history).unwrap_or("*");
     if nodes == 0 {
         let legal = p
@@ -72,18 +226,14 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     if result != "*" || nodes > 500_000 {
         return None;
     }
-    let mut engine = Engine::new(&Options {
-        network: Some(Network::from_bytes(NET).ok()?.into()),
-        threads: 1,
-        hash_kb: 4096,
-        tables: None,
-        // Endgames by principle, such as Petrov's triangle, instead of tables.
-        endgame: true,
-        ..Options::default()
-    })
-    .ok()?;
-    engine.set_position(start, &moves);
-    let info = engine.go(&Limits::nodes(enough(&p, nodes)), |_| {});
+    // Endgames by principle, such as Petrov's triangle, instead of tables.
+    let info = search(
+        start,
+        &moves,
+        Some(NET),
+        Style::Champion6,
+        enough(&p, nodes),
+    )?;
     let kind = if score::is_decisive(info.score) {
         "win"
     } else if info.score.abs() >= shashki::eval::endgame::WON {

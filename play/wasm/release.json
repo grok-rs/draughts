@@ -1,8 +1,16 @@
 {
-  "name": "Champion #5+ \u00b7 Deep network, taught endings",
-  "source": "lab/endnet.py, run 3: champion 5 (nets/g0004-a99-v0.bin of the lab) fine-tuned on endings",
-  "version": 1,
-  "artifact": "endnet-300-75.bin",
-  "network_sha256": "43a2be03ef01df19948848ec2e81ae7cea39885d4e79076c0ffbc54bc5bce355",
-  "book_sha256": "46107408d72eba8f906a7a2ee6f66c74db6a80d2e3c0ad9488dfb735d25bdc26"
+  "name": "Champion #6",
+  "source": "lab/endnet.py and the training on lost endings of 2026-12-23 (network B); a second network for the weaker side of endings",
+  "version": 2,
+  "artifact": "lost-b.bin",
+  "network_sha256": "006633b9e1639f8106e3e7d5a4ca03232f85d7f1c3e4e54694167f8f0eeaec89",
+  "book_sha256": "46107408d72eba8f906a7a2ee6f66c74db6a80d2e3c0ad9488dfb735d25bdc26",
+  "bots_sha256": {
+    "champion1.bin": "c426f89f40640de2f40695cb53c49fb62e241c7597312e2101b88bc80b4f4775",
+    "champion2.bin": "ebec344d757928285a1cb2f3576b52f3b3314e18c940224fac7aea23097ef578",
+    "champion3.bin": "5c0ab4082109b5cfc869ebfed4f24efeb6c58c6c414c814555589c8225ae93e0",
+    "champion4.bin": "31b806e9719542e0e9fa83cf5fb1a174b720d15ffc802c70b6521d2965521d36",
+    "champion5-plus.bin": "43a2be03ef01df19948848ec2e81ae7cea39885d4e79076c0ffbc54bc5bce355"
+  },
+  "endings_sha256": "5e5a06b7842cdeb04f2543518130062e77d9be7bfc2af8b27229832cd690e824"
 }

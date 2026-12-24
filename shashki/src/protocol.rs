@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! uci | isready | ucinewgame | quit
-//! setoption name <Hash|Threads|Tables|EvalFile> value <v>
+//! setoption name <Hash|Threads|Tables|EvalFile|Endgame> value <v>
+//! setoption name <EndFile|EndPieces|EndBase|EndStep|EndCap|EndSure|EndTriangle|EndWeaker> value <v>
 //! position <startpos | fen <FEN>> [moves c3-d4 b6:d4 ...]
 //! go [depth n] [nodes n] [movetime ms] [wtime ms btime ms winc ms binc ms] [infinite]
 //! stop
@@ -17,10 +18,11 @@
 use shashki::board::{Color, Position};
 use shashki::egdb::Tables;
 use shashki::engine::{Engine, Info, Limits, Options};
+use shashki::eval::ends::Scale;
 use shashki::eval::nnue::Network;
 use shashki::moves::Move;
 use shashki::perft::perft;
-use shashki::score::{TABLE_WIN, WIN, is_decisive};
+use shashki::score::{EVAL_LIMIT, TABLE_WIN, WIN, is_decisive};
 use std::error::Error;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
@@ -135,6 +137,14 @@ impl Session {
                 say("option name Tables type string default <empty>");
                 say("option name EvalFile type string default <empty>");
                 say("option name Endgame type check default false");
+                say("option name EndFile type string default <empty>");
+                say("option name EndPieces type spin default 5 min 1 max 24");
+                let Scale { base, step, cap, sure } = Scale::default();
+                for (name, default) in [("EndBase", base), ("EndStep", step), ("EndCap", cap), ("EndSure", sure)] {
+                    say(&format!("option name {name} type spin default {default} min 1 max {EVAL_LIMIT}"));
+                }
+                say("option name EndTriangle type check default true");
+                say("option name EndWeaker type check default false");
                 say("uciok");
             }
             "isready" => {
@@ -203,19 +213,27 @@ impl Session {
         let name = args[..value_at].iter().filter(|&&a| a != "name").copied().collect::<Vec<_>>().join(" ");
         let value = args[value_at + 1..].join(" ");
         let number = || value.parse::<usize>().map_err(|_| format!("bad value for {name}: {value}"));
+        let scale = || number().map(|n| n.clamp(1, EVAL_LIMIT as usize) as i32);
+        let check = || match value.to_ascii_lowercase().as_str() {
+            "true" | "1" | "on" => Ok(true),
+            "false" | "0" | "off" => Ok(false),
+            _ => Err(format!("bad value for {name}: {value}")),
+        };
         let path = || (!value.is_empty() && value != "<empty>").then_some(&value);
         match name.to_ascii_lowercase().as_str() {
             "hash" => self.options.hash_kb = number()?.clamp(1, 1 << 20) << 10,
             "threads" => self.options.threads = number()?.clamp(1, 256),
             "tables" => self.options.tables = path().map(Tables::open).transpose()?.map(Arc::new),
             "evalfile" => self.options.network = path().map(Network::load).transpose()?.map(Arc::new),
-            "endgame" => {
-                self.options.endgame = match value.to_ascii_lowercase().as_str() {
-                    "true" | "1" | "on" => true,
-                    "false" | "0" | "off" => false,
-                    _ => return Err(format!("bad value for {name}: {value}").into()),
-                }
-            }
+            "endfile" => self.options.end_network = path().map(Network::load).transpose()?.map(Arc::new),
+            "endpieces" => self.options.end_pieces = number()?.clamp(1, 24) as u32,
+            "endbase" => self.options.end_scale.base = scale()?,
+            "endstep" => self.options.end_scale.step = scale()?,
+            "endcap" => self.options.end_scale.cap = scale()?,
+            "endsure" => self.options.end_scale.sure = scale()?,
+            "endgame" => self.options.endgame = check()?,
+            "endweaker" => self.options.end_weaker = check()?,
+            "endtriangle" => self.options.end_triangle = check()?,
             other => {
                 // Not listed by `uci`, see `shashki::params`.
                 if !value.parse().is_ok_and(|number| self.options.params.set(other, number)) {

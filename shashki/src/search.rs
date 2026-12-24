@@ -14,6 +14,12 @@
 //!
 //! Pruning has to be tested with long searches too. Skipping late quiet moves
 //! by their number won 6 Elo at 5,000 nodes a move and nothing at 50,000.
+//!
+//! The weaker side of an ending takes none of these shortcuts (`stubborn`). It
+//! loses to shots that give pieces away, and those look bad to every estimate:
+//! a win in 9 plies was still unseen after 15 plies of depth. With a network
+//! that knows how long an ending lasts it does reduce late moves: the depth is
+//! then worth more, 0.3 to 1.2 plies a game.
 
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
 use crate::egdb::{Outcome, Tables, decode};
@@ -37,6 +43,11 @@ const CHECK_INTERVAL: u64 = 1024;
 const STOP_INTERVAL: u64 = 1024;
 /// Longest material-balance clock: 60 turns for each player.
 const GAME_TAIL: usize = 120;
+/// A `goal` of the evaluator, reached: more than the network gives an ending
+/// that is only better, less than a win by method.
+const GOAL: i32 = 2500;
+/// The plies that a win from a `goal` may take: 14, and one to spare.
+const GOAL_PLIES: u32 = 15;
 
 /// What all threads of one search have in common.
 pub struct Shared<'a> {
@@ -128,6 +139,44 @@ impl History {
     }
 }
 
+/// How a search limited by nodes spends them (`Params::pace`). A move that has
+/// stayed the best for some depths with a steady score is played early; an
+/// unclear one gets more. Together about as many nodes as without.
+struct Pace {
+    /// The nodes of a usual search.
+    usual: u64,
+    /// For how many depths the best move has been the same.
+    kept: u32,
+    last: Move,
+    score: i32,
+}
+
+impl Pace {
+    fn new(nodes: u64) -> Pace {
+        Pace { usual: nodes / 10 * 11, kept: 0, last: Move::NONE, score: 0 }
+    }
+
+    /// After a depth: the nodes allowed from now on, 0 to stop here.
+    fn after(&mut self, nodes: u64, best: Move, score: i32, limit: u64) -> u64 {
+        const STEADY: i32 = 8;
+        let part = nodes as f64 / self.usual as f64;
+        let change = score - self.score;
+        self.kept = if best == self.last { self.kept + 1 } else { 0 };
+        (self.last, self.score) = (best, score);
+        if part >= 0.25 && self.kept >= 6 && change.abs() <= STEADY {
+            return 0;
+        }
+        let limit = if part >= 0.3 && (self.kept < 2 || change <= -STEADY) {
+            2 * self.usual
+        } else if part < 1.0 {
+            self.usual
+        } else {
+            limit
+        };
+        if nodes >= limit { 0 } else { limit }
+    }
+}
+
 /// Limits in the form the search checks them.
 #[derive(Clone, Copy)]
 pub struct Budget {
@@ -211,6 +260,12 @@ struct Searcher<'a, E, const FAR: bool> {
     stopped: bool,
     /// Pieces on the largest board in the endgame tables, 0 without any.
     covered: u32,
+    /// The side to move at the root is the weaker one of an ending: no forward
+    /// pruning, so that it sees what it must avoid.
+    stubborn: bool,
+    /// Late moves are reduced: also for the weaker side if a network knows how
+    /// long the ending lasts.
+    reducing: bool,
 }
 
 impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
@@ -218,7 +273,14 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         let next_check = if main { CHECK_INTERVAL.min(budget.nodes) } else { STOP_INTERVAL };
         memory.killers = [[Move::NONE; 2]; MAX_PLY];
         let covered = shared.tables.map_or(0, Tables::max_pieces);
-        Searcher { shared, table: shared.table, memory, budget, main, nodes: 0, flushed: 0, next_check, stopped: false, covered }
+        Searcher { shared, table: shared.table, memory, budget, main, nodes: 0, flushed: 0, next_check, stopped: false, covered, stubborn: false, reducing: true }
+    }
+
+    /// Looks at what the root, `S` to move, asks of the search.
+    fn begin<S: Side>(&mut self, root: &Board) {
+        self.memory.eval.begin::<S>(root);
+        self.stubborn = self.memory.eval.stubborn::<S>(root);
+        self.reducing = !self.stubborn || self.memory.eval.measured(root);
     }
 
     /// Iterative deepening from `root`. `game` holds the boards before it,
@@ -236,10 +298,19 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         self.memory.path[..GAME_TAIL - tail.len()].fill(Board { white: 0, black: 0, kings: 0 });
         self.memory.path[GAME_TAIL - tail.len()..GAME_TAIL].copy_from_slice(tail);
         self.memory.path[GAME_TAIL] = root.board;
+        match root.side {
+            Color::White => self.begin::<White>(&root.board),
+            Color::Black => self.begin::<Black>(&root.board),
+        }
 
         let mut list: Vec<RootMove> =
             moves.into_iter().map(|mv| RootMove { mv, score: -INFINITE, pv: vec![mv] }).collect();
         let mut score = 0;
+        let paced = self.main && self.memory.params.pace != 0 && self.budget.nodes < u64::MAX && root.board.piece_count() > 7;
+        let mut pace = paced.then(|| Pace::new(self.budget.nodes));
+        if let Some(pace) = &pace {
+            self.budget.nodes = pace.usual;
+        }
         for depth in first_depth..=self.budget.depth.min(MAX_PLY as u32 - 1) {
             score = match root.side {
                 Color::White => self.aspire::<White>(root, &mut list, depth as i32, score),
@@ -250,6 +321,13 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             }
             let nodes = self.shared.nodes.0.load(Relaxed) + self.nodes - self.flushed;
             report(Iteration { depth, nodes, best: &list[0] });
+            if let Some(pace) = &mut pace {
+                let limit = pace.after(nodes, list[0].mv, score, self.budget.nodes);
+                if limit == 0 || list.len() == 1 {
+                    break;
+                }
+                self.budget.nodes = limit;
+            }
             if self.main && self.budget.soft.is_some_and(|t| list.len() == 1 || Instant::now() >= t) {
                 break;
             }
@@ -296,7 +374,7 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             let m = list[i].mv;
             let child = root.board.make::<S>(m);
             let clock = clock.after(m);
-            let key = node_key::<S::Opp>(&child, clock);
+            let key = self.key::<S::Opp>(&child, clock);
             let mut score = -INFINITE;
             if i > 0 {
                 score = -self.search::<S::Opp, false>(&child, key, clock, new_depth, 1, -alpha - 1, -alpha, NO_MOVE, false);
@@ -419,7 +497,7 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         let capturing = captures::<S>(b, &mut list);
         let mut early = None;
         if late {
-            if !PV && !capturing && depth <= SHALLOW {
+            if !PV && !capturing && depth <= SHALLOW && !self.stubborn {
                 early = Some(self.memory.eval.evaluate::<S>(b, ply));
             }
             found = self.table.probe(key, ply);
@@ -448,9 +526,15 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         // them do without.
         let shallow = depth <= SHALLOW;
         let mut estimate = 0;
+        let p = &self.memory.params;
+        let (rfp_margin, futility_base, futility_slope, probcut_depth) = if b.piece_count() as i32 <= p.soft_pieces {
+            (80, 150, 120, i32::MAX)
+        } else {
+            (p.rfp_margin, p.futility_base, p.futility_slope, p.probcut_depth)
+        };
         // The stages of an endgame principle are cliffs to the estimate: no pruning by it.
-        let careful = self.memory.eval.careful::<S>(b);
-        if !careful && !capturing && !PV && (shallow || depth >= self.memory.params.probcut_depth) {
+        let careful = self.stubborn || self.memory.eval.careful::<S>(b);
+        if !careful && !capturing && !PV && (shallow || depth >= probcut_depth) {
             estimate = self.evaluate::<S>(b, ply, early);
             if let Some(e) = found {
                 let tighter = match e.bound {
@@ -466,7 +550,7 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             let prune = excluded == NO_MOVE && !is_decisive(beta);
             let params = &self.memory.params;
             if shallow {
-                if prune && estimate - params.rfp_margin * depth >= beta && !has_capture::<S::Opp>(b) {
+                if prune && estimate - rfp_margin * depth >= beta && !has_capture::<S::Opp>(b) {
                     return estimate;
                 }
             } else if prune && estimate >= beta {
@@ -546,11 +630,11 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             if searched > 0 {
                 if !capturing && depth <= 24 && best > -EVAL_LIMIT {
                     let params = &self.memory.params;
-                    if !careful && !PV && shallow && estimate + params.futility_base + params.futility_slope * depth <= alpha {
+                    if !careful && !PV && shallow && estimate + futility_base + futility_slope * depth <= alpha {
                         // True for all the other moves as well.
                         break;
                     }
-                    if depth >= 2 {
+                    if depth >= 2 && self.reducing {
                         reduction = self.memory.reductions[depth.min(63) as usize][searched.min(63)] as i32;
                         if PV {
                             reduction -= params.lmr_pv;
@@ -656,11 +740,12 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
     /// From 14 quiet plies on, an evaluation shrinks by a fifth every 4 plies,
     /// as `node_key` tells those clocks apart: a won ending is then worth more
     /// after a capture or a man move than after shuffling kings to the draw.
-    /// An endgame principle measures its progress itself and does not fade.
+    /// An endgame principle measures its progress itself and does not fade, nor
+    /// does an ending of a known length: a capture would look like progress.
     #[inline(always)]
     fn fade<S: Side>(&self, b: &Board, score: i32, clock: Clock) -> i32 {
         let quiet = clock.quiet() as i32;
-        if quiet < 14 || !self.memory.eval.fades() || self.memory.eval.careful::<S>(b) {
+        if quiet < 14 || !self.memory.eval.fades() || self.memory.eval.careful::<S>(b) || self.memory.eval.measured(b) {
             return score;
         }
         score * (32 - 4 * (quiet / 4)).max(0) / 20
@@ -695,6 +780,12 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         }
     }
 
+    /// The `node_key` of a position, `S` to move.
+    #[inline(always)]
+    fn key<S: Side>(&self, b: &Board, clock: Clock) -> u64 {
+        node_key::<S>(b, clock, self.memory.params.end_clock != 0 && self.memory.eval.measured(b))
+    }
+
     /// The position after the move with this key of `Order`. `inner` says that it
     /// uses the table. What it will need is asked for, and some calls are for
     /// nothing else. `NO_KEY` gives a child that nobody looks at, which costs
@@ -704,7 +795,7 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
         let m = list[(order & 255) as usize];
         let (board, clock) = (b.make::<S>(m), clock.after(m));
         self.memory.eval.prepare::<S::Opp>(&board);
-        let key = if inner { node_key::<S::Opp>(&board, clock) } else { 0 };
+        let key = if inner { self.key::<S::Opp>(&board, clock) } else { 0 };
         if FAR && inner {
             self.table.prefetch(key);
         }
@@ -744,13 +835,35 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
             || (4..=clock.quiet() as usize).step_by(2).any(|back| self.memory.path[here - back] == *b)
     }
 
-    /// The score of a position that the rules or the tables decide.
+    /// The score, for the side to move, of a `goal` that the other side has
+    /// reached with plies enough left on the clock to win from there. `None` if
+    /// it was reached in the game already, or something can be taken.
+    #[inline(never)]
+    fn reached<S: Side>(&self, b: &Board, clock: Clock, ply: usize) -> Option<i32> {
+        if clock.quiet() > DRAW_PLIES - GOAL_PLIES || has_capture::<S>(b) || has_capture::<S::Opp>(b) {
+            return None;
+        }
+        // The boards of the game with the same men, the root among them.
+        let before = (clock.quiet() as usize).saturating_sub(ply).min(GAME_TAIL);
+        let game = &self.memory.path[GAME_TAIL - before..=GAME_TAIL];
+        (!game.iter().any(|b| self.memory.eval.goal::<S::Opp>(b))).then_some(ply as i32 - GOAL)
+    }
+
+    /// The score of a position that the rules, the tables or a principle decide.
     #[inline(always)]
     fn known<S: Side>(&self, b: &Board, clock: Clock, ply: usize) -> Option<i32> {
+        if ply > 0
+            && self.memory.eval.goal::<S::Opp>(b)
+            && let Some(score) = self.reached::<S>(b, clock, ply)
+        {
+            return Some(score);
+        }
         // No rule applies earlier than this: neither the third repetition nor
         // the shortest deadline, five moves against a lone king.
         if clock.quiet() >= 8 || clock.same_pieces() >= 9 || b.piece_count() <= self.covered {
             self.decided::<S>(b, clock, ply)
+        } else if ply > 0 && clock.quiet() <= 2 {
+            self.memory.eval.proved::<S>(b).map(|score| score - ply as i32)
         } else {
             None
         }
@@ -905,10 +1018,17 @@ fn drawn_score<S: Side>(b: &Board) -> i32 {
 
 /// Table key of a node. Positions close to the draw limit are kept apart from
 /// the same position with a fresh counter; early on the counter is ignored.
+/// Not so where every ply counts, `exact`: a deep search would take the length
+/// of a win from a node whose clock has more plies left than this one.
 #[inline(always)]
-fn node_key<S: Side>(b: &Board, clock: Clock) -> u64 {
+fn node_key<S: Side>(b: &Board, clock: Clock, exact: bool) -> u64 {
     let h = hash::<S>(b);
-    if clock.quiet() < 14 { h } else { h ^ (clock.quiet() as u64 / 4).wrapping_mul(0x9E6C_63D0_876A_3F6B) }
+    let clock = match clock.quiet() as u64 {
+        quiet if exact => quiet,
+        quiet if quiet < 14 => return h,
+        quiet => quiet / 4,
+    };
+    h ^ clock.wrapping_mul(0x9E6C_63D0_876A_3F6B)
 }
 
 /// A position one move further.
@@ -1211,5 +1331,110 @@ mod tests {
             };
             assert_eq!(network(true), network(false), "{root} with a network");
         }
+    }
+
+    /// Endings of one piece against one, solved by going through them all:
+    /// plies to the end for the side to move, odd if it wins, even if it
+    /// loses, `None` if neither. The clock is left out.
+    struct Solved(std::collections::HashMap<(Board, Color), Option<i32>>);
+
+    impl Solved {
+        fn new() -> Solved {
+            let mut all = vec![];
+            for (w, b, kings) in (0..32 * 32 * 4).map(|i| (i % 32, i / 32 % 32, i / 1024)) {
+                let (white, black) = (1u32 << w, 1u32 << b);
+                let kings = (if kings & 1 != 0 { white } else { 0 }) | if kings & 2 != 0 { black } else { 0 };
+                let stuck = white & !kings & crate::bitboard::RANK_8 | black & !kings & crate::bitboard::RANK_1;
+                if w != b && stuck == 0 {
+                    let board = Board { white, black, kings };
+                    all.extend([Color::White, Color::Black].map(|side| Position { board, side, quiet_plies: 0 }));
+                }
+            }
+            let mut found: std::collections::HashMap<_, _> = all.iter().map(|p| ((p.board, p.side), None)).collect();
+            for plies in 0.. {
+                let value = |found: &std::collections::HashMap<_, Option<i32>>, p: &Position| {
+                    if p.board.white == 0 || p.board.black == 0 { Some(0) } else { found[&(p.board, p.side)] }
+                };
+                let new: Vec<_> = all
+                    .iter()
+                    .filter(|p| found[&(p.board, p.side)].is_none())
+                    .filter(|p| {
+                        let after: Vec<_> = p.legal_moves().into_iter().map(|m| value(&found, &p.make(m))).collect();
+                        if plies % 2 == 1 { after.contains(&Some(plies - 1)) } else { after.iter().all(|a| a.is_some_and(|a| a % 2 == 1)) }
+                    })
+                    .map(|p| (p.board, p.side))
+                    .collect();
+                if new.is_empty() && plies > 1 {
+                    return Solved(found);
+                }
+                found.extend(new.into_iter().map(|key| (key, Some(plies))));
+            }
+            unreachable!()
+        }
+    }
+
+    /// Says how long they last, as a perfect network for endings would.
+    struct Perfect<'a>(&'a Solved);
+
+    impl Evaluator for Perfect<'_> {
+        fn evaluate<S: Side>(&mut self, b: &Board, _ply: usize) -> i32 {
+            let scale = crate::eval::ends::Scale::default();
+            let output = |plies: i32| scale.base + scale.step * (scale.cap - plies);
+            scale.read(self.0.0[&(*b, S::COLOR)].map_or(0, |a| if a % 2 == 1 { output(a) } else { -output(a) }))
+        }
+        fn measured(&self, _b: &Board) -> bool {
+            true
+        }
+        fn fades(&self) -> bool {
+            true
+        }
+    }
+
+    /// Where a network for endings says how long a win takes, every number of
+    /// quiet plies has a key of its own; elsewhere only late ones, in fours.
+    #[test]
+    fn the_clock_is_in_the_key_of_a_measured_ending() {
+        let board = "W:WKa1,Ka3:BKh6".parse::<Position>().unwrap().board;
+        let keys = |exact| (0..30).map(|quiet| node_key::<White>(&board, Clock(quiet), exact)).collect::<Vec<_>>();
+        let different = |mut keys: Vec<u64>| {
+            keys.sort();
+            keys.dedup();
+            keys.len()
+        };
+        assert_eq!(different(keys(true)), 30);
+        assert_eq!(different(keys(false)), 1 + 5);
+        assert_eq!(keys(true)[0], keys(false)[0]);
+    }
+
+    /// With exact lengths at the leaves a search of any depth finds the
+    /// shortest win and the longest defence, and its score says how long it
+    /// takes: the plies played and the plies to go add up, in the table too.
+    #[test]
+    fn exact_lengths_make_exact_play() {
+        let solved = Solved::new();
+        let table = Table::new(1 << 10).unwrap();
+        let mut memory = Memory::new(Perfect(&solved), Params::default());
+        let (mut count, mut longest) = (0, 0);
+        for (&(board, side), &plies) in &solved.0 {
+            let root = Position { board, side, quiet_plies: 0 };
+            let (Some(plies), moves) = (plies, root_moves(&root, None)) else { continue };
+            if moves.len() < 2 {
+                continue;
+            }
+            for depth in 1..=4 {
+                let shared = Shared { table: &table, tables: None, cancel: None, stop: AtomicBool::new(false), nodes: OwnLine(AtomicU64::new(0)) };
+                let budget = Budget { depth, nodes: u64::MAX, soft: None, hard: None };
+                let list = Searcher::<_, false>::new(&shared, &mut memory, budget, true).run(&root, &[], moves.clone(), 1, |_| {});
+                let (score, next) = (list[0].score, root.make(list[0].mv));
+                let left = if next.board.white == 0 || next.board.black == 0 { Some(0) } else { solved.0[&(next.board, next.side)] };
+                assert_eq!(left, Some(plies - 1), "{root} at depth {depth}: {}", root.move_text(list[0].mv));
+                assert_eq!(score > 0, plies % 2 == 1, "{root}: {score}");
+                let seen = if is_decisive(score) { WIN - score.abs() } else { crate::eval::ends::plies(score).unwrap() as i32 };
+                assert_eq!(seen, plies, "{root} at depth {depth}: {score}");
+            }
+            count += 1;
+            longest = longest.max(plies);
+        }
+        assert!(count > 1000 && longest > 8, "{count} endings, at most {longest} plies");
     }
 }

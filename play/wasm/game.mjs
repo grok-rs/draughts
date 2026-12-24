@@ -101,16 +101,37 @@ export function game(action, {fen, moves, nodes, vary}) {
   return {move, depth:Number(depth), score:Number(score), kind};
 }
 
+// The free plan has four hours of processor time a month for the whole site. One address gets ten minutes of them in an hour,
+// as far as this process knows: enough for some long games of the computer against itself.
+const SHARE = 10 * 60 * 1000, HOUR = 60 * 60 * 1000, taken = new Map();
+function share(req) {
+  const at = Date.now(), whole = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
+  if (!whole) return {ms: 0};
+  const address = whole.includes(":") ? whole.split(":").slice(0, 4).join(":") : whole;  // one home has one /64 in IPv6
+  let own = taken.get(address);
+  if (!own || at >= own.until) {
+    if (taken.size >= 5000) taken.delete(taken.keys().next().value);
+    taken.delete(address); taken.set(address, own = {until: at + HOUR, ms: 0});
+  }
+  return own;
+}
+
 export default function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST" || !req.headers["content-type"]?.startsWith("application/json")) {
     return res.status(405).json({error:"Use a JSON POST"});
   }
+  const own = share(req);
+  if (own.ms > SHARE) return res.status(429).json({error:"The computer has thought a lot for you. Please try again in an hour."});
+  const before = process.cpuUsage();
   try {
     const action = req.query.action;
     if (!["state","go","line"].includes(action)) throw new Error("Unknown endpoint");
     return res.status(200).json(game(action, req.body));
   } catch {
     return res.status(400).json({error:"Check the position and moves."});
+  } finally {
+    const {user, system} = process.cpuUsage(before);
+    own.ms += (user + system) / 1000;
   }
 }

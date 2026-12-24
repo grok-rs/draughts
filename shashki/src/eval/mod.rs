@@ -9,6 +9,7 @@
 pub(crate) mod cached;
 mod deep;
 pub mod endgame;
+pub mod ends;
 pub mod hce;
 pub mod nnue;
 #[cfg(feature = "visited")]
@@ -33,6 +34,38 @@ pub trait Evaluator {
     /// pruning cannot judge, so the search should look at every move.
     #[inline(always)]
     fn careful<S: Side>(&self, _b: &Board) -> bool {
+        false
+    }
+
+    /// Whether `S`, to move at the root, is the weaker side of an ending. Then
+    /// the search takes no shortcuts, as they hide the shots that end it early.
+    #[inline(always)]
+    fn stubborn<S: Side>(&self, _root: &Board) -> bool {
+        false
+    }
+
+    /// The score of a quiet ending that is known to be won by `S`, to move, but
+    /// takes long to show: the search then stops there, at any depth.
+    #[inline(always)]
+    fn proved<S: Side>(&self, _b: &Board) -> Option<i32> {
+        None
+    }
+
+    /// Whether `S` stands in a set-up that wins, but too late for the search to
+    /// see. It counts as won until the game has reached it; from then on the
+    /// win itself is searched for.
+    #[inline(always)]
+    fn goal<S: Side>(&self, _b: &Board) -> bool {
+        false
+    }
+
+    /// Says from which board, `S` to move, the next search starts.
+    #[inline(always)]
+    fn begin<S: Side>(&mut self, _root: &Board) {}
+
+    /// Whether a network for endings says how long this ending lasts.
+    #[inline(always)]
+    fn measured(&self, _b: &Board) -> bool {
         false
     }
 

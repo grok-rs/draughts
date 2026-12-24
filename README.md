@@ -8,7 +8,7 @@
 **A Rust engine for Russian draughts (шашки) that learned the game by playing itself on free Kaggle machines,<br>with machine-checked proofs that its move generator follows the rules.**
 
 [![Play in the browser](https://img.shields.io/badge/play-in_the_browser-606c38)](https://shashki-champion-4.vercel.app)
-[![Networks on Hugging Face](https://img.shields.io/badge/Hugging_Face-5_champions-ffc668)](https://huggingface.co/dromix/shashki)
+[![Networks on Hugging Face](https://img.shields.io/badge/Hugging_Face-6_champions-ffc668)](https://huggingface.co/dromix/shashki)
 [![Notebooks on Kaggle](https://img.shields.io/badge/Kaggle-3_notebooks-20beff)](#try-it)
 [![Rust, no dependencies](https://img.shields.io/badge/Rust-no_dependencies-b7410e)](shashki)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
@@ -21,8 +21,8 @@
 
 ## Why look inside
 
-- **It taught itself.** Over 900 million positions of its own games, no human ones, and five champions, each of which had
-  to beat the one before over the board. All five are [public](https://huggingface.co/dromix/shashki).
+- **It taught itself.** Over 900 million positions of its own games, no human ones, and six champions, each of which had
+  to beat the one before over the board. All six are [public](https://huggingface.co/dromix/shashki).
 - **Its rules are proved, not only tested.** [Verus](proofs) checks the Rust text of the move generator on *every*
   position, and [Lean 4](proofs) checks that what it proves are the rules. Of 20 bugs planted on purpose, none got through.
 - **It writes down what failed.** 29 experiments, two winners. The
@@ -36,7 +36,7 @@
 
 | | What you get | Needs |
 |---|---|---|
-| [**Play champion 5**](https://shashki-champion-4.vercel.app) | A board in the browser, with openings, handicaps and a position editor | nothing |
+| [**Play in the browser**](https://shashki-champion-4.vercel.app) | A board, with openings, handicaps and a position editor | nothing |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve a puzzle, replay the climb below | a Kaggle account to run it |
 | [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about half an hour without a GPU | a Kaggle account to run it |
 | [**Research log on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-self-play-research-log) | What worked, what did not, and how we know | nothing |
@@ -45,7 +45,8 @@ On your own computer, with Rust 1.100 and Python 3.10 or newer:
 
 ```sh
 git clone https://github.com/grok-rs/draughts && cd draughts
-curl -L --create-dirs -o shashki/nets/champion.bin https://huggingface.co/dromix/shashki/resolve/main/champion5.bin
+hub=https://huggingface.co/dromix/shashki/resolve/main
+curl -L --create-dirs -o shashki/nets/champion.bin $hub/champion6.bin -o shashki/nets/champion-endings.bin $hub/champion6-endings.bin
 (cd shashki && cargo build --release)
 python3 play/play.py
 ```
@@ -56,16 +57,17 @@ Optional, for exact endgames (2.6 GB, takes minutes), in `shashki`: `target/rele
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/ladder-dark.svg">
-  <img src="assets/ladder-light.svg" alt="Elo over the hand-written evaluation: champion 1 +119, champion 2 +126, champion 3 +118, champion 4 +131, champion 5 +171" width="820">
+  <img src="assets/ladder-light.svg" alt="Elo over the hand-written evaluation: champion 1 +117, champion 2 +128, champion 3 +119, champion 4 +132, champion 5 +153, champion 6 +152" width="820">
 </picture>
 
-The first network brought most of it, and the deeper one of champion 5 the next clear step. Between them the steps are
+The first network brought most of it, and the deeper one of champion 5 the next clear step. Champion 6 is no stronger here, where
+tables play the endings for both sides; [its gain is elsewhere](#a-lost-ending-is-not-over). Between champions 1 and 5 the steps are
 too small for 1,000 games: the margins of champions 1 to 4 overlap. The
-[quickstart notebook](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) played these games, and you
+[quickstart notebook](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) plays such a ladder, and you
 can run it again. Longer matches do tell them apart.
 
 A title match flatters its winner, because the winner was picked for winning. So the lab also plays re-matches that
-nobody is picked by, against the champion two generations back:
+nobody is picked by, mostly against the champion two generations back:
 
 | Re-match | Games | Elo |
 |---|---:|---:|
@@ -73,9 +75,25 @@ nobody is picked by, against the champion two generations back:
 | Champion 3 against champion 1 | 4,200 | **+16.1 ± 3.4** |
 | Champion 4 against champion 2 | 3,000 | **+11.1 ± 3.1** |
 | Champion 5 against champion 3 | 2,400 | **+23.9 ± 3.9** |
+| Champion 6 against champion 4 | 3,000 | **+9.7 ± 2.9** |
+| Champion 6 against champion 5 | 3,000 | **-1.0 ± 2.5** |
 
 Both sides think 20 ms a move and use the same endgame tables; "±" is a 95% margin. This is Elo between versions of one
 program. It says nothing yet about other engines, see [open questions](#open-questions).
+
+### A lost ending is not over
+
+Champion 6 was not picked for Elo alone. A lost ending can still be saved if the other side has a long and hard way to go. So champion 6
+learned from solved endings how long each one lasts, and the weaker side asks a second network that knows only that. The tables
+are used for the lessons and the exam, not in the game:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/endings-dark.svg">
+  <img src="assets/endings-light.svg" alt="Half-moves lost a game against a perfect opponent: in lost endings 6.2 before and 1.1 with champion 6, in won endings 7.4 before and 5.2" width="820">
+</picture>
+
+In whole games as on the website, without tables, it beat the engine before it by **+5.2 ± 1.3** Elo in 6,000 games: of 3,000 pairs it won
+113, lost 23 and drew the rest.
 
 ## How it learns
 
@@ -99,6 +117,7 @@ written once, and every session works out from their names what to do next.
 | 3 | 256 wide | 150 million | more games |
 | 4 | 256 wide | 152 million | half of the loss from positions *inside the search tree* |
 | 5 | 256 wide + 4 small layers | 302 million | a deeper network, weights chosen by who holds the centre |
+| 6 | 512 wide + 4 small layers | the same 302 million, then endings | twice as wide, taught how long lost endings last, and a second network for the weaker side of an ending |
 
 The target is 40% the result of the game and 60% the score of the search. A candidate must win a sequential test,
 "8 Elo better" against "no better" with 5% errors, in pairs of games at 20 ms a move. Details: [lab](lab).

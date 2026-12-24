@@ -6,3 +6,5 @@
 # The last GIF that was copied from the page.
 /play/draughts.gif
 __pycache__/
+# Programs and pictures for the tests of the page.
+/.tools/

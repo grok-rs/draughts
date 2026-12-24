@@ -34,11 +34,11 @@
 //! (shortest wins computed offline, without those of 9 plies or less). So the
 //! rows are the score.
 //!
-//! Two or more kings against a lone man: won while the man is far from the
-//! crown. Every quiet position of two to four kings against a man is won by
-//! the tables when the man has 3 rows to go (2 if the kings move), and with
-//! three kings or more 2 rows (1 if the kings move); nearer, it may crown
-//! and draw. This is what the catch of a king leaves against a king and a man.
+//! Kings against a lone man: won while the man is far from the crown. Every
+//! quiet position is won by the tables when the man has 4 rows to go against
+//! one king, 3 against two and 2 against three or more, each one less if the
+//! kings move; nearer, it may crown and draw. This is what the catch of a king
+//! leaves against a king and a man.
 //!
 //! Three or more kings against a king and one or two men: not always won, so
 //! the network judges it, and two principles guide the kings:
@@ -47,10 +47,24 @@
 //!    counts for it, and every safe square on them;
 //! 2. the shot: give a king so that they must take, and take the king or the
 //!    men so that what is left is won by a principle above.
+//!
+//! Three kings against a king and a man on h8 (a1 for the other side): the man
+//! shuts the main road, so its king can be driven off it. `ladder` has the
+//! steps, `locked` the point of them: from f4, h4 and e7 a king is given on f6,
+//! and the king that must take it stands on g7 behind its own man, lost to the
+//! two that are left. Against any defence the next step is at most 9 plies
+//! away, mostly 5 (tables, offline).
+//!
+//! Two kings and a man on c3 against a king and a man on a3 (f6 and h6 for the
+//! other side): the win can take 29 of the 30 plies the rules allow, and the
+//! long ones pass through one set-up, `gate`: kings on e5 and on f2 or b6. From
+//! there it is at most 14 plies against any king (tables, offline). The search
+//! takes the set-up for won when it can be reached in time, once in a game.
 
 use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
 use crate::board::{Black, Board, Side, White};
 use crate::eval::Evaluator;
+use crate::eval::ends::Ends;
 use crate::movegen::{captures, has_capture, king_reach, quiets};
 use crate::moves::{Move, MoveList};
 use crate::score::{EVAL_LIMIT, METHOD, per_ply};
@@ -134,22 +148,52 @@ const SHOT: i32 = CAUGHT - 200;
 const _: () = assert!(WON - 14 * ROW > METHOD + 60 * per_ply(WON));
 const _: () = assert!(CAUGHT < EVAL_LIMIT && WON + 6 * STEP + 3 * KEY_SQUARE + ROOM * MOST_ROOM < CAUGHT);
 
-/// An evaluator that plays some endings by method.
+/// An evaluator that plays some endings by method, or by a network of their own.
 #[derive(Debug)]
 pub struct Endgame<E> {
     eval: E,
+    /// Whether the principles are used.
     on: bool,
+    ends: Option<Box<Ends>>,
+    /// The boards of at most so many pieces are for `ends`: 0 without it.
+    most: u32,
+    /// The same in this search: 0 if it is one by Petrov's triangle.
+    few: u32,
+    /// Whether a side with three kings against a lone king plays by the
+    /// triangle and not by `ends`.
+    by_triangle: bool,
+    /// Whether `ends` is only for searches of the weaker side.
+    for_weaker: bool,
 }
 
 impl<E> Endgame<E> {
     pub fn new(eval: E, on: bool) -> Endgame<E> {
-        Endgame { eval, on }
+        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false }
+    }
+
+    /// With a network for the endings of at most `most` pieces, which then need
+    /// no principle. By request the side that starts a search with three kings
+    /// against a lone king still plays by Petrov's triangle.
+    pub fn with_ends(self, ends: Ends, most: u32, by_triangle: bool) -> Endgame<E> {
+        Endgame { ends: Some(Box::new(ends)), most, few: most, by_triangle: by_triangle && self.on, ..self }
+    }
+
+    /// The network for endings is only asked in searches of the weaker side, if
+    /// `yes`. One with errors resists longer, but takes some draws for wins and
+    /// lets wins go.
+    pub fn for_weaker(self, yes: bool) -> Endgame<E> {
+        Endgame { for_weaker: yes, ..self }
     }
 }
 
 impl<E: Evaluator> Evaluator for Endgame<E> {
     #[inline(always)]
     fn evaluate<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
+        if self.measured(b)
+            && let Some(ends) = &mut self.ends
+        {
+            return ends.evaluate::<S>(b, ply);
+        }
         if self.on
             && let Some(score) = principle::<S>(b)
         {
@@ -166,7 +210,20 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
 
     #[inline(always)]
     fn prepare<S: Side>(&self, b: &Board) {
-        self.eval.prepare::<S>(b);
+        match &self.ends {
+            Some(ends) if self.measured(b) => ends.prepare::<S>(b),
+            _ => self.eval.prepare::<S>(b),
+        }
+    }
+
+    fn begin<S: Side>(&mut self, root: &Board) {
+        let without = self.by_triangle && triangle::<S>(root) || self.for_weaker && !weaker::<S>(root);
+        self.few = if without { 0 } else { self.most };
+    }
+
+    #[inline(always)]
+    fn measured(&self, b: &Board) -> bool {
+        b.piece_count() <= self.few
     }
 
     #[inline(always)]
@@ -178,15 +235,49 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
     fn careful<S: Side>(&self, b: &Board) -> bool {
         self.on && (known(b) || escorted(b))
     }
+
+    #[inline(always)]
+    fn stubborn<S: Side>(&self, root: &Board) -> bool {
+        self.on && weaker::<S>(root)
+    }
+
+    #[inline(always)]
+    fn proved<S: Side>(&self, b: &Board) -> Option<i32> {
+        (self.on && !self.measured(b) && locked::<S>(b)).then_some(SHOT)
+    }
+
+    #[inline(always)]
+    fn goal<S: Side>(&self, b: &Board) -> bool {
+        self.on && !self.measured(b) && gate::<S>(b)
+    }
 }
 
 /// Whether a principle knows the material: two kings or more against a lone
-/// king or a lone man. A few bit operations, as it is asked at every node.
+/// king, or kings against a lone man. A few bit operations, as it is asked at
+/// every node.
 #[inline(always)]
 fn known(b: &Board) -> bool {
     let (white, black) = (b.white.count_ones(), b.black.count_ones());
     let kings = |p: u32| p & !b.kings == 0;
+    if white == 1 && black == 1 {
+        return b.kings.count_ones() == 1;
+    }
     white.min(black) == 1 && white.max(black) >= 2 && if white == 1 { kings(b.black) } else { kings(b.white) }
+}
+
+/// Whether `S` has three kings or more against a lone king, and no man.
+pub fn triangle<S: Side>(b: &Board) -> bool {
+    b.occupied() == b.kings && b.own::<S>().count_ones() >= 3 && b.enemy::<S>().count_ones() == 1
+}
+
+/// Up to so many pieces the weaker side of an ending is `stubborn`: as many as
+/// the tables of the examiner have.
+const FEW: u32 = 6;
+
+/// Whether `S` is the weaker side of an ending, a king counted as three men.
+pub fn weaker<S: Side>(b: &Board) -> bool {
+    let worth = |p: u32| p.count_ones() + 2 * (p & b.kings).count_ones();
+    b.piece_count() <= FEW && worth(b.own::<S>()) < worth(b.enemy::<S>())
 }
 
 /// Men and a king, three pieces or more, against a lone king.
@@ -216,6 +307,9 @@ fn guide<S: Side>(b: &Board) -> i32 {
 /// For the side `T` with the kings: how far the enemy king is pushed off its
 /// lines, the men left where they stand.
 fn guidance<T: Side>(b: &Board) -> i32 {
+    if let Some(step) = ladder::<T>(b) {
+        return RUNG * step;
+    }
     let (kings, enemy) = (b.own::<T>(), b.enemy::<T>());
     let lone = enemy & b.kings;
     let safe = |to: u32| {
@@ -231,6 +325,71 @@ fn guidance<T: Side>(b: &Board) -> i32 {
     let lines = LINES.iter().filter(|&&line| line & free != 0).count() as i32;
     let room = free.count_ones() as i32;
     GUIDE - GUIDE_LINE * lines + GUIDE_ROOM * (MOST_ROOM - room).max(0)
+}
+
+/// The key set-up of `T` with two kings and a man on c3 against a king and a
+/// man on a3: the kings on e5 and on f2 or b6.
+#[inline(always)]
+pub fn gate<T: Side>(b: &Board) -> bool {
+    b.piece_count() == 5 && b.kings.count_ones() == 3 && gated::<T>(b)
+}
+
+#[inline(never)]
+fn gated<T: Side>(b: &Board) -> bool {
+    let b = if T::WHITE { *b } else { b.flipped() };
+    let kings = b.white & b.kings;
+    b.white & !b.kings == at(b"c3")
+        && b.black & !b.kings == at(b"a3")
+        && (kings == set(&[b"e5", b"f2"]) || kings == set(&[b"e5", b"b6"]))
+}
+
+/// For every step of the `ladder`.
+const RUNG: i32 = 60;
+const CORNER: u32 = at(b"h8");
+/// The squares next to the man in the corner, on the lines that cross the road.
+const BESIDE: u32 = set(&[b"h6", b"f8"]);
+
+/// The steps against a king and a single man on h8, for the side `T` with the
+/// kings: the gate, the full gate, the press, the main road, a king beside the
+/// man, the clamp with f6. `None` for any other man.
+fn ladder<T: Side>(b: &Board) -> Option<i32> {
+    let b = if T::WHITE { *b } else { b.flipped() };
+    if b.black & !b.kings != CORNER {
+        return None;
+    }
+    let (kings, lone) = (b.white, b.black & b.kings);
+    let any = |squares: u32| kings & squares != 0;
+    let all = |squares: u32| kings & squares == squares;
+    let beside = any(BESIDE);
+    Some(if lone & MAIN_ROAD == 0 && any(MAIN_ROAD) {
+        4 + beside as i32 + (beside && any(at(b"f6"))) as i32
+    } else if beside {
+        0
+    } else if all(set(&[b"f4", b"h4", b"e7"])) || all(set(&[b"d6", b"d8", b"g5"])) {
+        3
+    } else if all(set(&[b"f4", b"h4"])) && any(set(&[b"a3", b"b4", b"c5", b"d6"]))
+        || all(set(&[b"d6", b"d8"])) && any(set(&[b"c1", b"d2", b"e3", b"f4"]))
+    {
+        2
+    } else {
+        (any(set(&[b"d8", b"h4"])) && any(DOUBLE_B8H2 & !MAIN_ROAD)) as i32
+    })
+}
+
+/// Two kings, to move, against a king on g7 behind its own man on h8: won with
+/// a king on e7 and one on c1-f4, or on g5 and a3-d6 (tables, offline, no
+/// exception). It takes nine plies to see, so the search takes it as decided.
+#[inline(always)]
+fn locked<S: Side>(b: &Board) -> bool {
+    if b.piece_count() != 4 {
+        return false;
+    }
+    let b = if S::WHITE { *b } else { b.flipped() };
+    let pair = |guard: u32, line: u32| b.white & guard != 0 && b.white & line != 0;
+    b.white & !b.kings == 0
+        && b.black == at(b"g7") | CORNER
+        && b.black & b.kings == at(b"g7")
+        && (pair(at(b"e7"), set(&[b"c1", b"d2", b"e3", b"f4"])) || pair(at(b"g5"), set(&[b"a3", b"b4", b"c5", b"d6"])))
 }
 
 /// A line the enemy king has lost, and a square of room. In the men exam (three
@@ -303,7 +462,9 @@ fn progress(kings: u32, lone: u32) -> (i32, i32) {
 /// material.
 #[inline(always)]
 pub fn principle<S: Side>(b: &Board) -> Option<i32> {
-    if known(b) {
+    if locked::<S>(b) {
+        Some(SHOT)
+    } else if known(b) {
         recognise::<S>(b)
     } else if hunted(b) {
         shooting::<S>(b)
@@ -323,9 +484,9 @@ fn recognise<S: Side>(b: &Board) -> Option<i32> {
     let lone_king = |p: u32| p.count_ones() == 1 && p & b.kings == p;
     let lone_man = |p: u32| p.count_ones() == 1 && p & b.kings == 0;
     let kings = |p: u32, n: u32| p & !b.kings == 0 && p.count_ones() >= n;
-    if lone_man(enemy) && kings(own, 2) {
+    if lone_man(enemy) && kings(own, 1) {
         far::<S>(b, true).then_some(RUN_DOWN)
-    } else if lone_man(own) && kings(enemy, 2) {
+    } else if lone_man(own) && kings(enemy, 1) {
         far::<S::Opp>(b, false).then_some(-RUN_DOWN)
     } else if lone_king(enemy) && kings(own, 3) {
         petrov::<S>(b, true)
@@ -346,8 +507,12 @@ fn far<T: Side>(b: &Board, kings_to_move: bool) -> bool {
     let rank = RANK_OF[b.enemy::<T>().trailing_zeros() as usize] as u32;
     // Black men crown on the first row, White men on the eighth.
     let rows = if T::WHITE { rank } else { 7 - rank };
-    let many = b.own::<T>().count_ones() >= 3;
-    rows >= 3 - many as u32 - kings_to_move as u32
+    let need = match b.own::<T>().count_ones() {
+        1 => 4,
+        2 => 3,
+        _ => 2,
+    };
+    rows >= need - kings_to_move as u32
 }
 
 /// The catch: a quiet move of `T` after which the lone king must take, and is
@@ -516,6 +681,21 @@ mod tests {
     }
 
     #[test]
+    fn only_the_weaker_side_of_an_ending_is_stubborn() {
+        let stubborn = |on: bool, fen: &str| {
+            let p: Position = fen.parse().unwrap();
+            let e = Endgame::new(crate::eval::hce::Handcrafted, on);
+            (e.stubborn::<White>(&p.board), e.stubborn::<Black>(&p.board))
+        };
+        assert_eq!(stubborn(true, "B:WKa1,Kc1,c3:BKh4,h6"), (false, true));
+        assert_eq!(stubborn(true, "B:WKa1,c3:BKh4,Kd8,h6"), (true, false));
+        assert_eq!(stubborn(true, "B:WKa1,c3:BKh4,h6"), (false, false));
+        assert_eq!(stubborn(false, "B:WKa1,Kc1,c3:BKh4,h6"), (false, false));
+        // Seven pieces are too many.
+        assert_eq!(stubborn(true, "B:WKa1,Kc1,c3,e3:BKh4,h6,f8"), (false, false));
+    }
+
+    #[test]
     fn colours_are_symmetric() {
         for fen in ["W:WKh8,Ka1,Kd2:BKd8", "B:WKc3,Kc5,Kf4:BKh4", "W:WKb2,Kc5,Kf4:BKg7"] {
             let p: Position = fen.parse().unwrap();
@@ -621,6 +801,57 @@ mod tests {
         // man, the road lost, a man lost.
         for fen in ["B:WKa1,g1,h2:BKd8", "B:Wf6,Kh8,d2:BKf8", "B:WKb8,a3,f4:BKa1", "B:WKg7,c5,d4:BKc1"] {
             assert_eq!(score(fen), None, "{fen}");
+        }
+    }
+
+    #[test]
+    fn one_king_stops_a_man_with_four_rows_to_go() {
+        let score = |fen: &str| {
+            let p: crate::board::Position = fen.parse().unwrap();
+            if p.side == crate::board::Color::White { principle::<White>(&p.board) } else { principle::<Black>(&p.board) }
+        };
+        assert_eq!(score("W:WKa1:Bh4"), Some(RUN_DOWN));
+        assert_eq!(score("W:WKa1:Bg3"), None);
+        assert_eq!(score("B:WKa1:Bg5"), Some(-RUN_DOWN));
+        assert_eq!(score("B:WKa1:Bh4"), None);
+        assert_eq!(score("B:Wa5:BKh8"), Some(RUN_DOWN));
+    }
+
+    #[test]
+    fn the_gate_is_the_set_up_of_either_side() {
+        let gate = |fen: &str| {
+            let b = fen.parse::<crate::board::Position>().unwrap().board;
+            (super::gate::<White>(&b), super::gate::<Black>(&b))
+        };
+        assert_eq!(gate("B:WKe5,Kf2,c3:BKh8,a3"), (true, false));
+        assert_eq!(gate("B:WKe5,Kb6,c3:BKd8,a3"), (true, false));
+        assert_eq!(gate("W:WKa1,h6:BKd4,Kc7,f6"), (false, true));
+        for fen in ["B:WKe5,Kg1,c3:BKh8,a3", "B:WKe5,Kf2,c3:BKh8,a5", "B:WKe5,Kf2,c3:Bh8,a3", "B:WKe5,Kf2,c3:BKh8,Kd8,a3"] {
+            assert_eq!(gate(fen), (false, false), "{fen}");
+        }
+    }
+
+    #[test]
+    fn a_king_behind_its_own_man_in_the_corner_is_locked_in() {
+        let locked = |fen: &str| {
+            let p: crate::board::Position = fen.parse().unwrap();
+            if p.side == crate::board::Color::White { super::locked::<White>(&p.board) } else { super::locked::<Black>(&p.board) }
+        };
+        for fen in ["W:WKf4,Ke7:BKg7,h8", "W:WKc1,Ke7:BKg7,h8", "W:WKg5,Ka3:BKg7,h8", "B:WKb2,a1:BKc5,Kd2"] {
+            assert!(locked(fen), "{fen}");
+        }
+        for fen in ["B:WKf4,Ke7:BKg7,h8", "W:WKf4,Kd8:BKg7,h8", "W:WKf4,Ke7:BKf6,h8", "W:WKf4,Ke7,Ka1:BKg7,h8"] {
+            assert!(!locked(fen), "{fen}");
+        }
+    }
+
+    #[test]
+    fn the_ladder_drives_the_king_off_the_road_its_own_man_shuts() {
+        let step = |fen: &str| ladder::<White>(&fen.parse::<crate::board::Position>().unwrap().board);
+        assert_eq!(step("W:WKa1,Kc1,Ke1:BKb4,h6"), None);
+        let steps = ["Kf4,Ke1,Kc1:BKa1", "Kg3,Kh4,Ka7:BKa1", "Kf4,Kh4,Kd6:BKa1", "Kf4,Kh4,Ke7:BKa1", "Ka1,Kc1,Ke1:BKb8", "Ka1,Kh6,Ke1:BKb8", "Kf6,Kh6,Ke1:BKb8"];
+        for (i, men) in steps.iter().enumerate() {
+            assert_eq!(step(&format!("B:W{men},h8")), Some(i as i32), "{men}");
         }
     }
 }

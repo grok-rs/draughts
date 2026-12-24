@@ -308,6 +308,9 @@ def main():
         a.handcrafted = True
     if not a.handcrafted:
         options["EvalFile"] = a.network.resolve()
+        endings = a.network.with_name(a.network.stem + "-endings.bin")
+        if endings.exists():  # champion 6 plays with a second network and these settings, as on the website
+            options |= {"Endgame": "true", "EndFile": endings.resolve(), "EndCap": 110, "EndWeaker": "true", "pace": 1, "soft_pieces": 24}
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"

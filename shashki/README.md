@@ -15,6 +15,9 @@ It also runs as WebAssembly, where networks come from memory and time limits do 
 Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tables` (directory), `EvalFile` (a network
 made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
+Champion 6 is two networks and some settings: `EvalFile` champion6.bin, `EndFile` champion6-endings.bin, `EndCap` 110, `EndWeaker` true,
+`Endgame` true, `pace` 1 and `soft_pieces` 24.
+
 ## Design
 
 - **Board**: three 32-bit sets, numbered so that a diagonal step is the same rotation on every square.

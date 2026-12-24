@@ -144,11 +144,14 @@ triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
 roads a3-f8 and c1-h6 in turn. Three pieces or more with men and a king run to the
 crown first, while a king of theirs keeps the main road. Such scores show as "Wins by method". The book and numbered opening library are included.
 
-Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is champion 5
-after a fine-tuning on endings (`lab/endnet.py`) and is not published yet. Champion 5 itself is
-[champion5.bin](https://huggingface.co/dromix/shashki/blob/main/champion5.bin) on Hugging Face; to build with it, put its
-hash into release.json.
-The build checks the network and opening book against the release hashes.
+Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
+[champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which the weaker
+side of an ending asks how long the other needs to win, is
+[champion6-endings.bin](https://huggingface.co/dromix/shashki/blob/main/champion6-endings.bin) there; install it as
+`shashki/nets/web-endings.bin`.
+The [bots](wasm/bots.md) of the online page need champions 1 to 4 as `shashki/nets/bots/champion1.bin` to `champion4.bin`,
+and the network of the website before champion 6 as `champion5-plus.bin` (champion 5 after a fine-tuning on endings, `lab/endnet.py`).
+The build checks all networks and the opening book against the release hashes.
 The production lab and the local comparison opponent keep their own weights.
 From the repository root, run
 
@@ -156,14 +159,74 @@ From the repository root, run
 rustup target add --toolchain 1.100.1 wasm32-unknown-unknown
 python3 play/wasm/build.py
 node play/wasm/check.mjs
+node play/wasm/check-bots.mjs
+node play/wasm/check-online.mjs
+node play/test_online.mjs
 ```
 
 Only the generated directory `play/wasm/target/site` is the Vercel project.
 Use the Other preset with output directory `public`. The function reads
 `private/champion.wasm`, which contains the network. Keep the build
 directory private. Do not serve it as a static directory or commit the module.
-A deployment should return 404 for /private/champion.wasm and /private/book.json.
+A deployment should return 404 for /private/champion.wasm, /private/book.json and /private/rooms.mjs.
 
 Vercel blocks a deployment that carries the details of a commit whose author is not in the team. Until that is settled in
 the account, copy `play/wasm/target/site` with its `.vercel` folder to a place outside the repository and deploy from there,
 with `--prod`.
+
+## Online play
+
+`/online` on the website is for games between people, without an account. *Play now* finds whoever waits for the same time,
+or opens a room and waits. *Create a room* gives a link, `/r/CODE`, to send to a friend; it can be private or open to everybody, with a
+clock or without, from the start or from an opening of the table. Everybody else who opens the link watches, and can step back and forward
+meanwhile. There are nine [bots](wasm/bots.md) to play against, and two of them can play each other while somebody watches.
+The lobby shows who is online, the games of the moment, open rooms, the last games, the best players and the totals; pressing a name shows
+the results of that player. The server checks every move with the engine and keeps the clocks. A browser is recognised by a random key that it
+keeps; *Delete my data* removes the name, rating and results of a player.
+
+* A game counts for the rating as soon as both have moved, if the room was open to everybody. Five a day count with the same person, and none
+  between two at the same internet address, such as two browsers in one house.
+* A private link works for 24 hours. Whoever sent it may leave the page or play a bot meanwhile; each page of Online tells when the friend has come.
+* In a game without a clock the other side may claim the win after 3 minutes of absence, or after an hour without a move.
+
+To try it on this machine, with the data in memory until it stops:
+
+```sh
+python3 play/wasm/build.py
+node play/wasm/serve.mjs 8787      # http://127.0.0.1:8787/online; --off is a site without storage
+```
+
+Open it in two browsers, or in a normal and a private window, to be two people. Their games are not rated, because both have the same address.
+
+On Vercel it needs a Redis database. Until there is one, `/online` says that online play is not switched on yet, and the rest of the site
+works as before. To switch it on:
+
+1. In the dashboard of the Vercel project open *Storage*, choose *Upstash for Redis* with the free plan, in a region next to that of the functions, and
+   connect it to the project.
+2. Look under *Settings, Environment Variables* for `KV_REST_API_URL` and `KV_REST_API_TOKEN`. `UPSTASH_REDIS_REST_URL` and
+   `UPSTASH_REDIS_REST_TOKEN` do as well.
+3. Give the site a limit for each address, because one script could use up the free month of Vercel and with it the whole site. *Firewall*, *Configure*,
+   *New Rule*: if *Request Path* starts with `/`, then *Rate Limit*, fixed window, 60 seconds, 400 requests, by IP address, then *Too Many
+   Requests (429)*. Save it, *Review Changes*, *Publish*. The free plan has one such rule.
+4. Deploy again. Settings reach only new deployments.
+5. Play one game on two devices. Look at `/online/room?code=...` of it in the browser's network view: `x-vercel-cache` should often say `HIT`. Look at the
+   number of commands in the dashboard of Upstash: a game of 60 moves is about a thousand.
+
+Two settings are optional. After a change, deploy again.
+
+| setting | what | if not set |
+|---|---|---|
+| `BOT_HOURS` | hours of processor time that bots may use in a month; Vercel's free plan has 4 for the whole site | 2.5 |
+| `REDIS_COMMANDS` | commands that online play may use in a month; 0 for no limit, with a paid database | 450000 |
+
+Each day has its share of the commands. When most of it is used, no new game begins until midnight (UTC); when all is used, online play rests until
+then and says so. The free database is enough for about 250 games and 150 hours of somebody in the lobby a month;
+[ONLINE.md](ONLINE.md) has the count and the design. `play/online.html` holds the address of the site for the preview picture in chats; change it
+if the site moves.
+
+To take a player with a bad name off the page, put the two `KV_REST_API_...` settings into the environment, and after `build.py`:
+
+```sh
+node play/wasm/remove.mjs          # everybody whose name is on the page, with the id
+node play/wasm/remove.mjs ID       # removes the name, rating and results
+```

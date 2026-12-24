@@ -1,0 +1,103 @@
+/* The lobby and the rooms, on top of style.css. Whatever changes with the news has its own place, so nothing moves. */
+.online :focus-visible {outline:3px solid #364426;outline-offset:2px} .online main:focus {outline:none}
+.online [hidden] {display:none!important}
+.online .unseen {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.online h2 {font:bold 20px/1.2 Georgia,serif;margin:0 0 8px} .online h3 {font:bold 16px/1.2 Georgia,serif;margin:0 0 6px}
+.online form {display:grid;gap:10px;margin:0} .online form label,.online .row > * {min-width:0}
+.online button {font:inherit;color:inherit;cursor:pointer}
+.online input:not([type]),.online #link {display:block;width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:16px;background:#f3ead9;color:var(--ink)}
+.online #board {container-type:inline-size} .online #board .p {font-size:5.2cqi}  /* the crown belongs to the board, not to the window */
+.match.online :is(input,select) {font-size:16px}  /* an iPhone zooms in on anything smaller */
+.online input::placeholder {color:var(--soft);opacity:.75}
+.online .first,.online aside button.first {background:#364426;color:var(--page);border:1px solid #364426;border-radius:16px;padding:10px;font-weight:700}
+.online aside button:disabled {opacity:.55}
+.online .button {display:block;text-align:center;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:10px}
+.online .button:hover {box-shadow:inset 0 0 0 2px #606c38}
+.online main.working {cursor:progress} .online main.working .first {opacity:.7}
+.online aside label input[type=checkbox] {accent-color:var(--dark)}
+
+/* The time for a game. */
+.online fieldset {border:0;margin:0;padding:0;min-width:0} .online fieldset > div {display:grid;grid-template-columns:repeat(4,1fr) 1.5fr;gap:6px}  /* not the fieldset itself: Safari puts the legend into the grid */
+.online legend {font-size:14px;color:var(--soft);padding:0 0 5px}
+.online fieldset label {position:relative;display:grid;place-items:center;padding:9px 0;border:1px solid var(--line);border-radius:14px;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+.online fieldset input {position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.online fieldset label:has(:checked) {background:var(--dark);border-color:var(--dark);color:#fff}
+.online fieldset label:has(:focus-visible) {outline:3px solid #364426;outline-offset:2px}
+.online #hint {height:2.9em;overflow:hidden}
+/* Words that lead to another part of the page. */
+.online .jump,.match.online aside .jump {display:inline;width:auto;padding:4px 0;margin:-4px 0;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px} .match.online aside .jump:hover {box-shadow:none;color:var(--ink)}
+.online h2:focus {outline:none} .online #now {min-height:1.45em}
+
+/* The other ways to a game. */
+.online aside details {border:1px solid var(--line);border-radius:16px}
+.online aside summary,.match.online aside summary {padding:10px 14px;font-size:16px;list-style:none;display:flex;justify-content:space-between;border-radius:16px}
+.online aside summary::-webkit-details-marker {display:none}
+.online aside summary::after {content:"";width:8px;height:8px;margin:5px 3px 0;border:solid var(--soft);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.online aside [open] > summary::after {transform:rotate(225deg);margin-top:10px}
+.online aside summary:hover {box-shadow:inset 0 0 0 2px #606c38}
+.online aside details form {padding:4px 14px 14px} .online .about {min-height:4.35em}
+
+/* Lists. */
+.online .list {list-style:none;margin:0;padding:0 12px;border:1px solid var(--line);border-radius:16px;overflow:auto;overscroll-behavior:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.online .list li {display:flex;align-items:center;gap:8px;padding:7px 0;min-height:56px} .online .list li + li {border-top:1px solid #8b9d8366}
+.online .list li > div {flex:1;min-width:0} .online .list small {display:block;color:var(--soft);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.online .list .empty {align-items:flex-start;padding-top:10px;color:var(--soft);font-size:14px} .online #best:has(.empty),.online #recent:has(.empty) {height:auto}
+.online .pair {display:flex;font-size:15px;overflow:hidden;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums} .online .pair > span:not(.who) {flex:none}
+.online .who {display:inline-flex;gap:5px;align-items:baseline;min-width:0;max-width:100%;border:0;background:none;padding:0;font-weight:600;text-align:left}
+.online .who bdi {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.online button.who:hover bdi {text-decoration:underline}
+.online .who small,.online #cardname small {display:inline;flex:none;font:400 12px system-ui,sans-serif;color:var(--soft);margin-left:0} .online .none {color:var(--soft);font-weight:400}
+.online .go {flex:none;font-size:14px;border:1px solid #364426;border-radius:12px;padding:8px 10px;line-height:1.3;background:none;color:#364426;font-weight:600;text-decoration:none}
+.online .go:hover {background:#364426;color:var(--page)}
+
+/* The lobby. */
+.match.online .lobby {display:grid;gap:28px 32px;grid-template-columns:minmax(0,1fr);align-content:start;max-width:1220px;margin:auto;padding:12px 16px 90px;min-height:0}
+.match.online .lobby aside {width:100%;margin:0;gap:12px}
+.online .lobby #board {width:100%;position:static;font-size:16px}
+.online .lobby .line {display:flex;align-items:center;gap:10px;min-height:46px;padding-top:12px} .online #shown {flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.online #halls {display:grid;grid-template-columns:minmax(0,1fr);gap:22px;align-content:start} .online #live {height:187px} .online #open,.online #people {height:130px}
+.online #figures {display:grid;gap:18px 32px} .online #figures h2 {margin:0} .online #best,.online #recent {height:256px} .online #past {max-height:256px} .online #private {margin-top:14px} .online #totals {max-width:66ch} .online #best {counter-reset:place} .online #best li:not(.empty)::before {counter-increment:place;content:counter(place);width:1.3em;color:var(--soft)}
+.online #you details {margin-top:8px} .online #you #forget {border:1px solid #97301b;color:#97301b;background:none;border-radius:16px;padding:8px 14px;justify-self:start}
+.online #figures > * {min-width:0}
+@media(min-width:761px) {
+  .match.online .lobby {grid-template:"stage aside" auto "halls aside" auto "figures figures" auto / minmax(0,1fr) 335px;padding:24px 24px 90px}
+  .online .lobby aside {grid-area:aside} .online #stage {grid-area:stage} .online #halls {grid-area:halls} .online #figures {grid-area:figures}
+  .online #figures {grid-template-columns:1fr 1fr} .online #figures h2,.online #totals,.online #you {grid-column:1/-1}
+}
+@media(min-width:1080px) {
+  .match.online .lobby {grid-template:"stage halls aside" auto "figures figures aside" 1fr / minmax(0,1.3fr) minmax(0,1fr) 335px}
+}
+
+/* A room. */
+.online #table {display:grid;gap:8px;flex:none;width:min(92vw,680px,max(230px,calc(100vh - 124px)))}  /* a phone held sideways is low */
+.match.online .sq i {color:#fff}
+.match.online .room #board {width:100%;position:static}
+.online .seat {display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;height:44px} .online #under {margin-top:5px}
+.online .disc {position:relative;width:36px;height:36px} .online .disc .p {inset:2px;box-shadow:inset 0 2px 2px #ffffff32,inset 0 -3px 3px #0003,0 2px 3px #21190455}
+.online .seat small {display:block;color:var(--soft);font-size:13px;line-height:1.3;min-height:1.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .online .seat .who {line-height:1.3} .online .seat .who small {min-height:0}
+.online .clock {min-width:92px;text-align:center;font:700 24px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:12px;padding:9px 8px;color:var(--soft)}
+.online .clock.runs {background:#364426;border-color:#364426;color:var(--page)} .online .clock.hurry {background:#97301b;border-color:#97301b;color:#fff}
+.online .clock.quiet {font-size:15px;padding:10px 8px} .online .clock.quiet:not(.runs) {display:none}
+.match.online .room #status {font-size:23px;line-height:1.25;min-height:1.25em;overflow-wrap:anywhere} .online #about {min-height:1.45em}
+.online #waiting,.online #invite {display:grid;gap:10px} .online #how {min-height:2.9em}
+.match.online #note,.match.online #note:empty {display:grid;align-content:end;overflow-wrap:anywhere;min-height:2.9em;margin-bottom:8px;color:var(--ink)} .online #deal .row {min-height:46px}
+.match.online #list {flex:none;height:clamp(130px,calc(100vh - 560px),300px);border-radius:16px} .online #list p {grid-column:1/-1}
+.match.online .room aside {gap:12px}
+@media(max-width:760px) {
+  .match.online .room {gap:12px;padding-top:8px;padding-bottom:90px} .online .room nav {order:9;padding-top:6px}
+  .online .unbegun aside {order:-1}  /* who invites, and the button, before the board */
+}
+@media(min-width:761px) {
+  .match.online .room {--size:min(680px,calc(100vw - 420px),calc(100vh - 160px))}
+  .online #table {width:var(--size);position:sticky;top:24px} .online #table,.match.online .room aside {margin-top:max(0px,calc((100vh - max(var(--size) + 112px,740px))/2 - 24px))}
+}
+
+.match.online .notice {display:block;max-width:560px;margin:auto;padding:12vh 16px} .match.online .notice aside {width:100%;margin:0;gap:18px;min-height:0} .online #ways {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+
+/* A card about a player, and the messages at the lower edge. */
+.online dialog {width:min(420px,92vw);border:0;border-radius:22px;padding:22px;background:var(--page);color:var(--ink);box-shadow:0 14px 50px #21190477} .online dialog::backdrop {background:#27190466}
+.online #cardname bdi {overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .online dialog h2 {display:flex;gap:8px;align-items:baseline;font-size:24px} .online #cardabout {min-height:2.9em;margin-bottom:14px} .online #cardgames {height:256px} .online #shut {width:100%;margin-top:14px}
+.online #notes {position:fixed;z-index:9;left:0;right:0;bottom:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:center;padding:0 12px;pointer-events:none}
+.online #notes > * {max-width:100%;border-radius:16px;padding:10px 16px;background:#272f21;color:#f3ead9;font-size:15px;box-shadow:0 4px 18px #21190455} .online #net {background:#97301b;color:#fff}
+.online #mygame {display:flex;align-items:center;gap:14px;pointer-events:auto;background:#ffc668;color:#272f21;font-weight:600} .online #mygame span {min-width:0;line-height:1.3;overflow-wrap:anywhere}
+@media(min-width:761px) {.online #notes {left:auto;right:max(24px,calc((100vw - 1090px)/2));width:367px;padding:0 0 0 32px;justify-items:end} .online:has(.lobby) #notes {right:max(24px,calc((100vw - 1187px)/2))}}

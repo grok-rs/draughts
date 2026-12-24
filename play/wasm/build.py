@@ -11,12 +11,20 @@ PLAY = HERE.parent
 OUT = HERE / 'target/site'
 
 
+def linked(page):
+    """The page with a way to online play, which only the website has."""
+    puzzles = '<a href="/puzzles"'
+    assert page.count(puzzles) == 1
+    return page.replace(puzzles, '<a href="/online">Online</a>' + puzzles)
+
+
 def build():
     release = json.loads((HERE/'release.json').read_text())
     net = PLAY.parent / 'shashki/nets/web-champion.bin'
     book = HERE/'book.json'
-    for asset, key in [(net,'network_sha256'), (book,'book_sha256')]:
-        if hashlib.sha256(asset.read_bytes()).hexdigest() != release[key]:
+    bots = [(net.parent/'bots'/name, digest) for name, digest in release['bots_sha256'].items()]
+    for asset, digest in [(net,release['network_sha256']), (net.parent/'web-endings.bin',release['endings_sha256']), (book,release['book_sha256'])] + bots:
+        if hashlib.sha256(asset.read_bytes()).hexdigest() != digest:
             raise ValueError(f'Unexpected {asset.name} for {release["name"]}')
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
                     '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True)
@@ -27,7 +35,7 @@ def build():
         (OUT/folder).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(HERE/'target/wasm32-unknown-unknown/release/champion.wasm', OUT/'private/champion.wasm')
     shutil.copyfile(HERE/'game.mjs', OUT/'api/game.mjs')
-    for folder, asset in [('public','openings'), ('public','women'), ('private','book')]:
+    for folder, asset in [('public','openings'), ('private','openings'), ('public','women'), ('private','book')]:
         source = book if asset == 'book' else PLAY/f'{asset}.json'
         data = json.loads(source.read_text())
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
@@ -40,24 +48,27 @@ def build():
                  ('ms: 400', 'nodes: 25000')]:
         assert page.count(a) == 1
         page = page.replace(a, b)
-    (OUT/'public/puzzles.html').write_text(page)
-    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js'):
+    (OUT/'public/puzzles.html').write_text(linked(page))
+    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
     a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
     page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>
-      <option value="100000" selected>100,000</option><option value="500000">500,000</option>'''+page[b:]
+      <option value="100000">100,000</option><option value="500000" selected>500,000</option>'''+page[b:]
     page = page.replace('ms:+$("ms").value', 'nodes:+$("ms").value')
-    (OUT/'public/index.html').write_text(page)
-    shutil.copyfile(HERE/'gif.mjs', OUT/'api/gif.mjs')
-    for asset in ('pen.mjs','letters.json'):
+    (OUT/'public/index.html').write_text(linked(page))
+    for asset in ('gif.mjs','online.mjs'):
+        shutil.copyfile(HERE/asset, OUT/'api'/asset)
+    for asset in ('pen.mjs','letters.json','rooms.mjs','store.mjs','bots.mjs'):
         shutil.copyfile(HERE/asset, OUT/'private'/asset)
     (OUT/'private/draw.mjs').write_text((PLAY/'board.js').read_text() + (PLAY/'gif.js').read_text()
                                         + '\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
-    config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30)]},
+    config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30),('online',10)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
-                  + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code')])
+                  + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
+                     dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
+                  + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])
     (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
     print(OUT)
 

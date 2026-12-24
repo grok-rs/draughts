@@ -382,3 +382,27 @@ nodes), +1.1 +- 2.5 (1,600 at 100,000). Networks `end` and `keep` against the we
 KKK, KKM and KMM against king and man, won before / with the rule: 3,006 / 2,993 of 3,150 at 100,000 nodes, 709 / 716 of 720 at 3.2M.
 With `end` 854 of 900 against 872, one more reason to leave it out. Cost: about 2% more work a node in openings and
 middlegames, up to twice in the endings of the rule.
+
+## Champion 6 (23 and 24 December 2026)
+
+Network: `centre+deep` of width 512, 110,000 steps on the 302M positions of champion 5, then endings (`endnet.py`), then 0.7 h of a T4 on
+how long lost endings last, with the boards labelled by the tables. In normal games that last step is level: -0.2 ± 1.4 (3,520 games at 500,000 nodes).
+Second network for endings of up to 5 pieces, on 73.9M solved boards; its score is a length (`eval/ends.rs`). It is asked only by the weaker side
+(`end_weaker`): for the stronger side it was quicker, but gave away 4 of 120 wins against 1.
+Search: `pace` (fewer nodes for a clear move, up to 2.2 times for one in doubt), `soft_pieces` 24 (less pruning), and in lost endings every
+move of the root is looked at properly.
+
+Against the website of 22 December (c48d6f1), site conditions, 500,000 nodes, 6,000 games: **+5.2 ± 1.3**, pairs [0, 23, 2864, 113, 0], 14% more time.
+
+| 100,000 nodes, 120 games, perfect opponent | before | champion 6 |
+|---|---|---|
+| lost endings, half-moves given away | 6.2 ± 1.4 | 1.1 ± 0.5 |
+| won endings, half-moves too many (a win given away counts 60) | 7.4 ± 2.7 | 5.2 ± 1.6 |
+| wins given away | 3 | 1 |
+
+The openings were less level than they look: `--opening-bias 120` asks the hand-written evaluation. In 880 games against itself with four times the
+nodes, 186 of 212 losses were lost right after the 8 random moves. Both colours play each opening, so matches stay fair, but such pairs say
+nothing and make every difference look smaller. `--opening-edge NETWORK,0,40` picks openings that a network calls level too: 2 losses in 160 games.
+
+At 20 ms a move with tables of six pieces on both sides, 3,000 games each: champion 6 against champion 4 +9.7 ± 2.9, against champion 5 -1.0 ± 2.5.
+The ladder of the README, 1,000 games each against the hand-written evaluation: +116.8 ± 12.6, +127.8 ± 13.4, +119.1 ± 12.9, +131.7 ± 13.4, +153.4 ± 14.4, +152.2 ± 14.5.
