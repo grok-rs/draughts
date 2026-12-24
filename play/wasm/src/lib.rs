@@ -241,10 +241,15 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     } else {
         "cp"
     };
-    Some(format!(
-        "{}\n{}\n{}\n{kind}",
-        p.move_text(info.best()?),
-        info.depth,
+    // A win counts plies, as in the protocol of the engine.
+    let shown = if kind == "win" {
+        (score::WIN - info.score.abs()) * info.score.signum()
+    } else {
         info.score
+    };
+    Some(format!(
+        "{}\n{}\n{shown}\n{kind}",
+        p.move_text(info.best()?),
+        info.depth
     ))
 }
