@@ -8,7 +8,7 @@ from unittest import mock
 
 from odds import WHITE, BLACK, start
 import play
-from play import Engine, HERE, clip, replay, winning_move
+from play import Engine, HERE, Prover, SHASHKI, clip, replay, winning_move
 from survival import CERT, key, solve
 
 
@@ -47,6 +47,20 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(solve(fen,'B')[0],'Proven win')
         self.assertEqual(winning_move(self.engine,fen,['a1-b2'],'B',3),'c3:a1')
         self.assertEqual(self.engine.state(['a1-b2','c3:a1'],fen)['result'],'Black wins')
+
+    def test_settle(self):
+        prover = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')})
+        settle = lambda fen, ms, moves=(): prover.settle(self.engine.state(list(moves), fen), ms)
+        self.assertEqual(settle('W:Wa1:Bc3', 1000), {'verdict': 'loss', 'source': 'tables', 'move': ''})
+        self.assertEqual(settle('B:Wa1:Bc3', 1000)['verdict'], 'win')
+        self.assertEqual(settle('W:WKa1:BKh6', 1000)['verdict'], 'draw')
+        self.assertEqual(settle('W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8', 5000), {'verdict': 'win', 'source': 'search', 'move': 'f4-e5'})
+        self.assertEqual(settle('W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7', 5000), {'verdict': 'draw', 'source': 'proof', 'move': ''})
+        self.assertEqual(settle(start(), 1)['verdict'], 'unknown')
+        # After the last move there is nothing to prove, and the prover is not asked.
+        self.assertEqual(settle('W:Wa1:Bc3', 1000, ['a1-b2', 'c3:a1']), {'verdict': 'loss', 'source': 'rules', 'move': ''})
+        with self.assertRaisesRegex(ValueError, 'endgame tables'):
+            Prover({}).settle(self.engine.state([], start()), 1000)
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""

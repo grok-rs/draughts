@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SHASHKI = HERE.parent / "shashki"
 PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
+PROVE = HERE.parent / "puzzles/target/release/prove"
 RATINGS = PUZZLES.with_name("ratings.json")
 COPIED = HERE / "draughts.gif"
 FILES = {
@@ -96,6 +98,44 @@ class Engine:
             words = infos[-1].split()
             answer |= {"depth": int(words[2]), "kind": words[4], "score": int(words[5]), "nodes": int(words[7])}
         return answer
+
+
+class Prover:
+    """Runs puzzles/src/bin/prove.rs in its own process, so that the engine stays free for the game meanwhile."""
+
+    def __init__(self, files):
+        self.files, self.lock, self.process = files, threading.Lock(), None
+
+    def settle(self, state, ms):
+        """What is settled about a position, for the side to move: win, draw, loss or unknown, and the source of the answer."""
+        if state["result"] != "*":
+            return {"verdict": "loss" if state["result"].endswith("wins") else "draw", "source": "rules", "move": ""}
+        if not PROVE.exists():
+            raise ValueError("Build the prover first: cd puzzles && cargo build --release")
+        if "tables" not in self.files:
+            raise ValueError("Proofs need the endgame tables in shashki/db")
+        with tempfile.NamedTemporaryFile("w") as f:
+            f.write(state["fen"] + "\n")
+            f.flush()
+            command = [PROVE, f.name, "--ms", str(ms)] + [word for name, path in self.files.items() for word in ("--" + name, path)]
+            with self.lock:
+                # One at a time: a page that leaves a position does not wait for its answer, and each proof may take its whole limit.
+                if self.process:
+                    self.process.kill()
+                mine = self.process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
+            try:
+                # Opening the tables and the network takes 0.03 s when they were read before; the rest is for a cold disk.
+                output = mine.communicate(timeout=ms / 1000 + 10)[0]
+            except subprocess.TimeoutExpired:
+                mine.kill()
+                mine.communicate()
+                raise ValueError("The prover did not answer in time")
+        if mine.returncode < 0:
+            raise ValueError("Stopped for another proof")
+        if mine.returncode:
+            raise ValueError("The prover failed. Build it again: cd puzzles && cargo build --release")
+        row = json.loads(output)
+        return {"verdict": row["verdict"], "source": row["source"], "move": row["move"]}
 
 
 def listed(fen, legal):
@@ -238,6 +278,8 @@ class Handler(BaseHTTPRequestHandler):
                 if nodes is not None:
                     self.server.proofs[canonical,request["side"]] = verdict,nodes
                 result = {"verdict": verdict}
+            elif self.path == "/settle":
+                result = self.server.prover.settle(self.server.engine.state(moves, fen), min(max(int(request["ms"]), 100), 60000))
             elif self.path == "/state":
                 result = self.server.engine.state(moves, fen)
             elif self.path == "/go":
@@ -315,6 +357,7 @@ def main():
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"
     server.proofs = {}
+    server.prover = Prover({name: str(options[key]) for name, key in (("tables", "Tables"), ("network", "EvalFile"), ("endings", "EndFile")) if key in options})
     book = HERE / "book.json"
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)

@@ -24,6 +24,11 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move, the best one marked. *Delete from here* removes a move and all that follows it.
 
+*Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
+the endgame tables or from a search that ends on them, or a draw that is proved and checked. *Prove each move* does the
+same for every move while exploring. Both need `cd puzzles && cargo build --release` and the endgame tables, and are not
+on the website.
+
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a
 search, when it has only one move.
