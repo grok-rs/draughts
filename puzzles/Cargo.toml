@@ -2,6 +2,7 @@
 name = "puzzles"
 version = "0.1.0"
 edition = "2024"
+default-run = "puzzles"
 rust-version = "1.100"
 description = "Composes combinations for Russian draughts: one solution, proved, nothing on the board without a purpose"
 license = "MIT"

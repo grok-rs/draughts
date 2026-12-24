@@ -189,7 +189,10 @@ impl Judge {
                 return Some(decisions);
             }
         }
-        self.failed.insert(*b, attempts);
+        // Out of time is not a failure: with more time the same attempts may succeed.
+        if !self.late() {
+            self.failed.insert(*b, attempts);
+        }
         None
     }
 

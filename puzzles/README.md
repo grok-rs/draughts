@@ -52,8 +52,9 @@ found so far, 270,000 for puzzle 52, and between 300 and 15,000 for the others m
 people, and nobody can know whether a harder puzzle exists.
 
 `prove` asks the same question about any position, for both sides: a win or a loss from the tables or from a search that
-ends on them, or a draw, when `refute.rs` proves that White cannot win and that Black cannot. Each draw proof is checked
-once more without the engine. It answers `unknown` when its time is up.
+ends on them, or a draw, when `refute.rs` proves that White cannot win and that Black cannot. A draw is checked once
+more without the engine; a win or a loss from the search is not. Every answer names its `source`. It answers `unknown`
+when its time is up.
 
 ```
 printf 'W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7\n' > positions.txt
