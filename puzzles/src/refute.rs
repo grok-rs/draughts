@@ -12,6 +12,7 @@ use shashki::{Board, Color, Engine, Limits, Move, Network, Options, Position, Ta
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::time::Instant;
 
 /// A score that an engine only gives when it sees the win: about four men ahead.
 const CLEARLY_WON: i32 = 400;
@@ -68,6 +69,10 @@ pub struct Judge {
     /// Boards with Black to move on which White cannot win, and those where the proof failed within so many decisions.
     safe: HashSet<Board>,
     failed: HashMap<Board, usize>,
+    /// After this moment `holds` gives up. The caps of the attempts alone allow minutes.
+    pub deadline: Option<Instant>,
+    /// Set from outside, it makes `holds` give up at once.
+    pub stop: Arc<AtomicBool>,
 }
 
 fn position(b: &Board, side: Color) -> Position {
@@ -85,6 +90,8 @@ impl Judge {
             tables,
             safe: HashSet::new(),
             failed: HashMap::new(),
+            deadline: None,
+            stop: Arc::default(),
         }
     }
 
@@ -165,6 +172,9 @@ impl Judge {
             self.forget();
         }
         for &how in self.ways.iter().take(attempts) {
+            if self.late() {
+                return None;
+            }
             if how.network {
                 let Some(second) = &mut self.second else { continue };
                 std::mem::swap(&mut self.engine, second);
@@ -179,8 +189,20 @@ impl Judge {
                 return Some(decisions);
             }
         }
-        self.failed.insert(*b, attempts);
+        // Out of time is not a failure: with more time the same attempts may succeed.
+        if !self.late() {
+            self.failed.insert(*b, attempts);
+        }
         None
+    }
+
+    /// The boards with Black to move on which `holds` has proved that White does not win.
+    pub fn proved(&self) -> &HashSet<Board> {
+        &self.safe
+    }
+
+    fn late(&self) -> bool {
+        self.stop.load(Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
     /// Forgets all proofs.
@@ -212,7 +234,7 @@ impl Judge {
                 let mut next = choice.get(&at).copied();
                 if next.is_none_or(|n| self.is_bad(&n, &lost)) {
                     decisions += 1;
-                    if decisions > how.cap {
+                    if decisions > how.cap || self.late() {
                         return None;
                     }
                     next = self.reply(&at, &inside, &lost, how);
