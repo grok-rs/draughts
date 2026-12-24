@@ -1,0 +1,39 @@
+# Keeps free Kaggle machines playing, counts the positions and publishes them. No computer of ours needs to be on.
+name: Collect positions
+on:
+  schedule:
+    - cron: "7,27,47 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    # The switch: gh variable set COLLECT --body on (or off)
+    if: github.repository == 'grok-rs/draughts' && github.ref == 'refs/heads/main' && vars.COLLECT == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      STATE_DIR: ${{ github.workspace }}/state
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: code
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: stats
+          path: state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q kaggle==2.2.6 numpy==2.5.5 zstandard==0.26.0
+      - name: Start jobs and count
+        run: python -u code/collect/collect.py once
+      - name: Publish finished parts
+        if: ${{ !cancelled() }}
+        run: python -u code/collect/publish.py

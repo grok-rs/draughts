@@ -1,0 +1,15 @@
+{
+ "title": "Russian draughts self-play positions",
+ "subtitle": "Positions with search scores and game results from an engine that plays itself",
+ "id": "dromix/russian-draughts-self-play-positions",
+ "licenses": [
+  {
+   "name": "other"
+  }
+ ],
+ "keywords": [
+  "games",
+  "board games"
+ ],
+ "description": "Positions of **Russian draughts (шашки)** from games that the engine [shashki](https://github.com/grok-rs/draughts) plays against itself on free Kaggle machines. No human games, no personal data. The collection is growing: the [live count](https://shashki-champion-4.vercel.app/growth).\n\n## Files\n\n- `champion5-starter-00.zst`: 8,054,003 positions, 29 MB, played by champion 5 on 22 December 2026.\n- `read_positions.py`: reads a file into numpy and draws a position.\n\n```python\nimport sys\nfrom pathlib import Path\nfile = next(Path(\"/kaggle/input\").rglob(\"champion5-starter-00.zst\"))\nsys.path.insert(0, str(file.parent))\nfrom read_positions import read, show\npositions = read(file)\nprint(len(positions), show(positions[0]), sep=\"\\n\")\n```\n\nIt needs `numpy` and `zstandard`.\n\n## One position, 16 bytes before packing\n\n| Field | Type | Meaning |\n|---|---|---|\n| `white`, `black` | uint32 | the pieces of the side to move and of the other side, one bit for each dark square |\n| `kings` | uint32 | which of all pieces are kings |\n| `score` | int16 | the search's verdict for the side to move: 100 points are about a 73% expected result; 3000 is won, -3000 lost |\n| `result` | int8 | how the game ended for the side to move: 1 won, 0 drawn, -1 lost |\n| `visited` | uint8 | 1 if the position comes from inside a search. No game reached it, so its `result` is 0 and says nothing |\n\nThe board is always turned so that the side to move is White and moves up. The numbering of the squares is unusual: use `square(file, rank)` of `read_positions.py`.\n\n## Licence\n\nMIT, like the [engine](https://github.com/grok-rs/draughts/blob/main/LICENSE): use it for anything, keep the notice.\n\n## Good to know\n\n- Scores come from searches of 5,000 nodes a move for positions of games and 2,000 for those from searches, with exact tables of endings up to six pieces.\n- Only positions without a capture for the side to move are kept.\n- Some positions occur more than once, about 13% in the starter file.\n- Files are sorted, not in the order of the games. Shuffle before training.\n- Format: the 16 bytes of a record as 16 planes, packed with zstd, 3.6 bytes a position.\n"
+}
