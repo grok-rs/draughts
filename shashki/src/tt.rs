@@ -163,6 +163,9 @@ impl Table {
         if !core::mem::take(self.used.get_mut()) {
             return;
         }
+        // Otherwise a new game depends on how many searches came before it: which entry
+        // an empty slot displaces changes with the age.
+        *self.age.get_mut() = 0;
         let wipe = |part: &mut [Bucket]| part.fill_with(Bucket::default);
         if self.buckets.len() <= PART {
             return wipe(&mut self.buckets);
