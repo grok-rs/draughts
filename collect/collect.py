@@ -1,6 +1,6 @@
 """collect.py once | status: keeps the free Kaggle processor sessions busy with job.py. GitHub runs it on a schedule, see .github/workflows/collect.yml.
 The state is in the branch `stats`; a file `stop` there ends the collection."""
-import json,os,re,subprocess,sys,time
+import json,os,re,shutil,subprocess,sys,time
 import growth
 from pathlib import Path
 D=Path(__file__).resolve().parent; STATE=growth.OUT/'state.json'; TEMP=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'collect'; LIMIT_GB=1450; SLOTS=5; refused=[]
@@ -35,9 +35,18 @@ def problem(what):
     f=growth.OUT/'problem.txt'; old=float(f.read_text().split()[0]) if f.exists() else 0; log('PROBLEM:',what)
     if time.time()-old<86400: return
     f.write_text(f'{time.time():.0f} {what}\n'); growth.publish(state); raise SystemExit(1)
+def colab():
+    """Parts played on Colab are published from there as numbered datasets with their totals; add the new ones to the count."""
+    parts=growth.colab(); new=False
+    while True:
+        k=str(len(parts)+1); d=TEMP/'colab'; shutil.rmtree(d,ignore_errors=True); d.mkdir(parents=True)
+        try: subprocess.run(['kaggle','datasets','download','dromix/russian-draughts-self-play-positions-colab-'+k.zfill(3),'-f','totals.json','-p',str(d)],capture_output=True,timeout=120)
+        except subprocess.TimeoutExpired: return new
+        if not (d/'totals.json').exists(): return new
+        parts[k]=dict(total=json.loads((d/'totals.json').read_text()),end=time.time()); (growth.OUT/'colab.json').write_text(json.dumps(parts,indent=1)); new=True; log('Colab part',k,parts[k]['total'])
 def once():
     """Looks after the running jobs and fills the free places. The state is pushed after every new job, so none is forgotten."""
-    before=json.dumps(state)
+    before=json.dumps(state); new=colab()
     for j in [j for j,x in state.items() if x['state']=='running']: look(j)
     ends=[x['state'] for x in sorted(state.values(),key=lambda x:x.get('end',9e99)) if x['state'] in('done','failed')]
     if ends[-3:]==['failed']*3: return problem('three failed jobs in a row, no new ones are started')
@@ -49,7 +58,7 @@ def once():
             if not push(job): break
             growth.publish(state)
     old=json.loads((growth.OUT/'growth.json').read_text())['updated'] if (growth.OUT/'growth.json').exists() else 0
-    if json.dumps(state)!=before or time.time()-old>6*3600: log('published',growth.publish(state))
+    if new or json.dumps(state)!=before or time.time()-old>6*3600: log('published',growth.publish(state))
     if refused: problem(refused[-1])
 def status():
     s=sums(); on=[j for j,x in state.items() if x['state']=='running']; print(f"{s['positions']/1e9:.3f} billion positions ({s['searches']/max(1,s['positions']):.0%} from searches), {s['games']/1e6:.2f} million games, {s['bytes']/1e9:.2f} GB; running: {on}; failed: {[j for j,x in state.items() if x['state']=='failed']}")

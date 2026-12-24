@@ -21,6 +21,9 @@ if a[:2]==['kernels','output']:
     if mode=='broken': f=next(d.glob('*.zst')); b=bytearray(f.read_bytes()); b[len(b)//2]^=255; f.write_bytes(b)
     end('')
 if a[:2]==['datasets','files']: f=w['sets'].get(a[2]); end('name,size,creationDate\\n'+''.join('%%s,%%d,x\\n'%%x for x in f.items()) if f else '404',0 if f else 1)
+if a[:2]==['datasets','download']:
+    if a[2] in w['colab']: (Path(a[6])/'totals.json').write_text(json.dumps(w['colab'][a[2]]))
+    end('')
 if a[:2]==['datasets','create']:
     if mode=='cut': end('connection lost',1)
     p=Path(a[3]); m=json.loads((p/'dataset-metadata.json').read_text()); assert len(m['title'])<=50 and len(m['id'].split('/')[1])<=50 and 20<=len(m['subtitle'])<=80 and len(list(p.iterdir()))<=50
@@ -37,7 +40,7 @@ def main():
         r=np.zeros(3000,ns['R'])
         for q in r: s=rng.permutation(inner)[:10]; q['white']=sum(1<<int(x) for x in s[:5]); q['black']=sum(1<<int(x) for x in s[5:])
         r['score']=rng.integers(-900,900,3000); r['visited']=rng.random(3000)<.8; r['result']=np.where(r['visited']==1,0,rng.choice([-1,0,0,1],3000)); c=ns['pack'](r); (T/f'shards/{i}.zst').write_bytes(c); total['positions']+=3000; total['searches']+=int(r['visited'].sum()); total['bytes']+=len(c)
-    (T/'total.json').write_text(json.dumps(total)); world=dict(mode='good',others=5,jobs={},sets={},pushed=0,index=''); (T/'world.json').write_text(json.dumps(world))
+    (T/'total.json').write_text(json.dumps(total)); world=dict(mode='good',others=5,jobs={},sets={},pushed=0,index='',colab={}); (T/'world.json').write_text(json.dumps(world))
     (T/'bin').mkdir(); (T/'bin/kaggle').write_text(KAGGLE%(sys.executable,str(T))); (T/'bin/kaggle').chmod(0o755)
     run('git','init','-q','--bare','-b','stats',T/'hub'); run('git','init','-q','-b','stats',T/'seed'); (T/'seed/x').write_text('x'); g=['git','-C',T/'seed','-c','user.name=a','-c','user.email=a@b']; run(*g,'add','-A'); run(*g,'commit','-qm','x'); run(*g,'push','-q',T/'hub','stats')
     set_=lambda **k:(T/'world.json').write_text(json.dumps({**json.loads((T/'world.json').read_text()),**k})); see=lambda:json.loads((T/'world.json').read_text())
@@ -54,6 +57,7 @@ def main():
     before=hub('growth.json')['total']; finish(); set_(mode='log late',others=5); go(); ok('a report that comes late does not lose the job',all(x['state']=='running' for x in hub('state.json').values()))
     set_(mode='broken'); ok('a damaged shard is refused, with one alarm',go()==[0,1] and not see()['sets'] and hub('growth.json')['total']==before+36000); ok('the same alarm only once a day',go()==[0,0] and not see()['sets'])
     set_(mode='cut'); go(); ok('an upload that is cut off publishes nothing',not see()['sets']); set_(mode='good'); go(); ok('the next machine does it again',len(see()['sets'])==1 and hub('parts.json')['1']['state']=='public' and 'Part 1]' in see()['index']); go(); ok('nothing is published twice',len(see()['sets'])==1)
+    old=hub('growth.json')['total']; set_(colab={'dromix/russian-draughts-self-play-positions-colab-001':dict(positions=777,searches=600,games=9,bytes=2800,shards=1)}); go(); go(); ok('a part from Colab is counted once and listed',hub('growth.json')['total']==old+777 and '| [Colab part 1]' in see()['index'] and len(see()['sets'])==1)
     set_(others=0)
     for _ in range(2): go(); finish()
     go(); ok('ten more finished jobs make part 2',len(see()['sets'])==2 and len(hub('parts.json')['2']['jobs'])>=10 and '| [Part 2]' in see()['index'])

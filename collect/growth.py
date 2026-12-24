@@ -4,9 +4,10 @@ from pathlib import Path
 D=Path(__file__).resolve().parent; OUT=Path(os.environ.get('STATE_DIR',D/'state'))  # a checkout of the branch `stats`
 COLORS=dict(light=dict(paper='#ffffff',ink='#191919',soft='#666666',grid='#e7e7e7',axis='#9a9a9a',line='#257de0'),dark=dict(paper='#0d1117',ink='#efefef',soft='#a3a3a3',grid='#262c36',axis='#6b7280',line='#338ced'))
 def says(n): return f'{n/1e9:.2f} billion' if n<1e11 else f'{n/1e9:.0f} billion'
+def colab(): f=OUT/'colab.json'; return json.loads(f.read_text()) if f.exists() else {}
 def data(state,now):
     points=json.loads((D/'history.json').read_text()); n=points[-1][1]
-    for x in sorted((x for x in state.values() if x['state']=='done' and x.get('total')),key=lambda x:x['end']): n+=x['total']['positions']; points.append([int(x['end']),n])
+    for x in sorted([x for x in state.values() if x['state']=='done' and x.get('total')]+list(colab().values()),key=lambda x:x['end']): n+=x['total']['positions']; points.append([int(x['end']),n])
     return dict(total=n,label=says(n),updated=int(now),running=sum(x['state']=='running' for x in state.values()),points=points)
 def nice(top):
     p=10**(len(str(int(top*1000)))-4); return next(s*p for s in(.1,.2,.25,.5,1,2,2.5,5,10) if 5*s*p>=top)

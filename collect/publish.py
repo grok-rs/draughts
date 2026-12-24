@@ -55,7 +55,7 @@ def listed(name):
 def index(parts):
     """The front page: its description lists every part."""
     m=json.loads((D/'dataset/dataset-metadata.json').read_text()); t=m['description']; done={n:p for n,p in parts.items() if p['state']=='public'}
-    rows=''.join(f"| [Part {int(n)}](https://www.kaggle.com/datasets/{ref(n)}) | {p['positions']:,} | {sum(p['files'].values())/1e9:.2f} GB |\n" for n,p in done.items()); total=sum(p['positions'] for p in done.values())
+    rows=''.join(f"| [Part {int(n)}](https://www.kaggle.com/datasets/{ref(n)}) | {p['positions']:,} | {sum(p['files'].values())/1e9:.2f} GB |\n" for n,p in done.items()); colab=collect.growth.colab(); rows+=''.join(f"| [Colab part {k}](https://www.kaggle.com/datasets/{INDEX}-colab-{int(k):03}) | {x['total']['positions']:,} | {x['total']['bytes']/1e9:.2f} GB |\n" for k,x in colab.items()); total=sum(p['positions'] for p in done.values())+sum(x['total']['positions'] for x in colab.values())
     f=WORK/'index'; f.mkdir(parents=True,exist_ok=True); meta(f,INDEX,m['title'],m['subtitle'],t.replace('## Files\n',f'## The parts: {total:,} positions\n\n| | Positions | Packed |\n|---|---:|---:|\n{rows}\n## Files here\n',1)); c,o=kaggle('datasets','metadata','--update','-p',f,INDEX); assert c==0 and 'successfully' in o,o[-300:]
 def go(n,p,parts,state):
     f=WORK/n; f.mkdir(parents=True,exist_ok=True)
@@ -89,7 +89,8 @@ def main():
         n=next((n for n,p in parts.items() if p['state']!='public'),None)
         if n is None:
             shown=PARTS.with_name('shown')
-            if parts and len(parts)!=int(shown.read_text() if shown.exists() else 0): index(parts); shown.write_text(str(len(parts))); keep(state); log('front page updated')
+            have=len(parts)+len(collect.growth.colab())
+            if have!=int(shown.read_text() if shown.exists() else 0): index(parts); shown.write_text(str(have)); keep(state); log('front page updated')
             jobs=choose(state,parts)
             if not jobs: return
             n=str(len(parts)+1); parts[n]=dict(state='chosen',jobs=jobs); save(parts); log('part',n,'from jobs',jobs)
