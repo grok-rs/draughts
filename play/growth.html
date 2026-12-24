@@ -13,6 +13,8 @@
 .growth svg text {font:12px system-ui,sans-serif;fill:var(--soft)} .growth svg:focus-visible {outline:3px solid #364426;outline-offset:4px;border-radius:4px}
 .growth #tip {position:absolute;top:0;pointer-events:none;background:#fffaf0;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px;color:var(--ink);white-space:nowrap}
 .growth #tip b {display:block} .growth table {border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums} .growth td,.growth th {text-align:right;padding:4px 18px 4px 0;font-weight:400} .growth th {color:var(--soft)}
+#machines {margin-top:36px} #machines .wide {overflow-x:auto} #machines th:nth-child(-n+4),#machines td:nth-child(-n+4) {text-align:left} #machines td {white-space:nowrap} #machines a {color:inherit} #health {margin-bottom:14px}
+@media (max-width:640px) {#machines :is(td,th):nth-child(3) {display:none} #machines :is(td,th) {padding-right:10px}}
 .growth summary {cursor:pointer;margin:14px 0} .growth [hidden] {display:none!important}
 </style>
 <body class="match growth">
@@ -20,10 +22,16 @@
   <nav><a href="/">Play</a><a href="/online">Online</a><a href="/puzzles">Puzzles</a><a href="/growth" aria-current="page">Growth</a></nav>
   <h1>Positions collected so far</h1>
   <div id="total" aria-live="polite">…</div>
-  <p id="about">Our engine plays itself on free Kaggle machines. The next champion will learn from these positions.</p>
+  <p id="about">Our engine plays itself on Kaggle and Colab machines. The next champion will learn from these positions.</p>
   <p id="unit">In billions</p>
   <div id="plot"><div id="tip" hidden></div></div>
   <p id="when"></p>
   <details hidden><summary>The numbers by day</summary><table><thead><tr><th>Day</th><th>Added</th><th>In all</th></tr></thead><tbody></tbody></table></details>
+  <section id="machines" hidden>
+    <h2>The machines</h2>
+    <p id="health"></p>
+    <div class="wide"><table><thead><tr><th>Job</th><th>State</th><th>Started</th><th>Ends</th><th>Positions</th></tr></thead><tbody></tbody></table></div>
+    <p id="parts"></p>
+  </section>
 </main>
 <script src="/growth.js"></script>

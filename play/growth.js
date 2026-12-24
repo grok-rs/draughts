@@ -61,10 +61,36 @@ async function load() {
   const days = new Map();
   for (const [t, n] of data.points) days.set(new Date(t * 1000).toDateString(), [t, n]);
   let before = 0;
-  $("tbody").replaceChildren(...[...days.values()].map(([t, n]) => { const row = document.createElement("tr"); for (const v of [day(t), "+" + full(n - before), full(n)]) row.insertCell().textContent = v; before = n; return row; }).reverse());
+  $("details tbody").replaceChildren(...[...days.values()].map(([t, n]) => { const row = document.createElement("tr"); for (const v of [day(t), "+" + full(n - before), full(n)]) row.insertCell().textContent = v; before = n; return row; }).reverse());
   $("details").hidden = false;
   width = 0; draw();
 }
-load();
-setInterval(load, 300000);
+
+// The state of every job: one file from GitHub's run, one from the service that looks after the Colab machines.
+const STATES = {running: "Playing", playing: "Playing", starting: "Getting ready", done: "Finished", failed: "Failed", refused: "Left out: damaged"};
+const read = async url => { try { const a = await fetch(url, {cache: "no-cache"}); return a.ok ? await a.json() : null; } catch { return null; } };
+async function machines() {
+  const root = "https://raw.githubusercontent.com/grok-rs/draughts/", [kaggle, colab] = await Promise.all([read(root + "stats/status.json"), read(root + "stats-colab/status.json")]);
+  if (!kaggle && !colab) return;
+  const now = Date.now() / 1000, said = [], late = colab && now - colab.updated > 3600;
+  if (kaggle?.problems.length) said.push(`Needs attention: ${kaggle.problems.join("; ")}.`);
+  else if (kaggle && now - kaggle.updated > 3 * 3600) said.push(`Needs attention: no news from GitHub since ${moment(kaggle.updated)}.`);
+  else if (kaggle) said.push("No problems.");
+  if (kaggle) said.push(`Last check ${moment(kaggle.updated)}.`, kaggle.note);
+  if (late) said.push(`No news from the Colab machines since ${moment(colab.updated)}: the computer that looks after them is off.`);
+  else if (colab) said.push(colab.note);
+  $("#health").textContent = said.filter(Boolean).join(" ");
+  const old = x => !["running", "playing", "starting"].includes(x.state), all = [...(kaggle?.jobs ?? []), ...(late ? [] : colab?.machines ?? [])].sort((a, b) => old(a) - old(b));
+  $("#machines tbody").replaceChildren(...all.map(x => {
+    const row = document.createElement("tr"), end = x.end ? moment(x.end) : "about " + moment(x.start + x.hours * 3600);
+    for (const v of [x.name, STATES[x.state] ?? x.state, moment(x.start), end, x.positions ? full(x.positions) : ""]) row.insertCell().textContent = v;
+    return row;
+  }));
+  $("#machines .wide").hidden = !all.length;
+  const parts = (kaggle?.parts ?? []).filter(p => p.url);
+  $("#parts").replaceChildren(...(parts.length ? ["Published: ", ...parts.flatMap((p, i) => [i ? ", " : "", Object.assign(document.createElement("a"), {href: p.url, textContent: p.name})])] : []));
+  $("#machines").hidden = false;
+}
+load(); machines();
+setInterval(() => { load(); machines(); }, 300000);
 addEventListener("resize", () => data && draw());
