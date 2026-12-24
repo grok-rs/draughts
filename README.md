@@ -10,6 +10,7 @@
 [![Play in the browser](https://img.shields.io/badge/play-in_the_browser-606c38)](https://shashki-champion-4.vercel.app)
 [![Networks on Hugging Face](https://img.shields.io/badge/Hugging_Face-6_champions-ffc668)](https://huggingface.co/dromix/shashki)
 [![Notebooks on Kaggle](https://img.shields.io/badge/Kaggle-3_notebooks-20beff)](#try-it)
+[![Positions collected](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgrok-rs%2Fdraughts%2Fstats%2Fgrowth.json&query=%24.label&label=positions&color=257de0)](https://github.com/grok-rs/draughts/tree/stats)
 [![Rust, no dependencies](https://img.shields.io/badge/Rust-no_dependencies-b7410e)](shashki)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-lightgrey)](LICENSE)
 
@@ -31,6 +32,16 @@
   pieces, no dependencies, and it runs as WebAssembly.
 - **It composes puzzles** with one proved solution, like the one above: [53 of them](puzzles), with ideas such as the
   Turkish strike.
+
+## Still playing
+
+<a href="https://github.com/grok-rs/draughts/tree/stats"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-dark.svg">
+  <img src="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-light.svg" alt="How the number of positions collected from self-play grows" width="820">
+</picture></a>
+
+The engine plays itself around the clock on free Kaggle machines, for the next champion. The chart renews itself after every
+finished job.
 
 ## Try it
 

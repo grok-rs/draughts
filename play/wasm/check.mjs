@@ -4,7 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
   'rvb.js','style.css','women.json']);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);

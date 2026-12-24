@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How much the engine has played: Russian draughts</title>
+<meta name="description" content="How many positions our draughts engine has collected by playing itself, and how the number grows.">
+<meta name="theme-color" content="#e8dcc7">
+<link rel="stylesheet" href="/style.css">
+<style>
+.growth main {display:block;max-width:860px;margin:auto} .growth nav {margin-bottom:28px}
+.growth #total {font:bold clamp(38px,9vw,68px)/1.1 Georgia,serif;letter-spacing:-2px;color:var(--ink);font-variant-numeric:tabular-nums;min-height:1.1em;margin:10px 0 4px}
+.growth p {font-size:16px} .growth #unit {font-size:13px;margin-top:22px} .growth #plot {position:relative;margin:4px 0 12px;min-height:220px} .growth svg {display:block;width:100%;touch-action:pan-y}
+.growth svg text {font:12px system-ui,sans-serif;fill:var(--soft)} .growth svg:focus-visible {outline:3px solid #364426;outline-offset:4px;border-radius:4px}
+.growth #tip {position:absolute;top:0;pointer-events:none;background:#fffaf0;border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px;color:var(--ink);white-space:nowrap}
+.growth #tip b {display:block} .growth table {border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums} .growth td,.growth th {text-align:right;padding:4px 18px 4px 0;font-weight:400} .growth th {color:var(--soft)}
+.growth summary {cursor:pointer;margin:14px 0} .growth [hidden] {display:none!important}
+</style>
+<body class="match growth">
+<main>
+  <nav><a href="/">Play</a><a href="/online">Online</a><a href="/puzzles">Puzzles</a><a href="/growth" aria-current="page">Growth</a></nav>
+  <h1>Positions collected so far</h1>
+  <div id="total" aria-live="polite">…</div>
+  <p id="about">Our engine plays itself on free Kaggle machines. The next champion will learn from these positions.</p>
+  <p id="unit">In billions</p>
+  <div id="plot"><div id="tip" hidden></div></div>
+  <p id="when"></p>
+  <details hidden><summary>The numbers by day</summary><table><thead><tr><th>Day</th><th>Added</th><th>In all</th></tr></thead><tbody></tbody></table></details>
+</main>
+<script src="/growth.js"></script>

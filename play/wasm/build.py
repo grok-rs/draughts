@@ -12,10 +12,10 @@ OUT = HERE / 'target/site'
 
 
 def linked(page):
-    """The page with a way to online play, which only the website has."""
+    """The page with ways to online play and to the count of positions, which only the website has."""
     puzzles = '<a href="/puzzles"'
     assert page.count(puzzles) == 1
-    return page.replace(puzzles, '<a href="/online">Online</a>' + puzzles)
+    return page.replace(puzzles, '<a href="/online">Online</a>' + puzzles).replace('</nav>', '<a href="/growth">Growth</a></nav>')
 
 
 def build():
@@ -49,7 +49,7 @@ def build():
         assert page.count(a) == 1
         page = page.replace(a, b)
     (OUT/'public/puzzles.html').write_text(linked(page))
-    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png'):
+    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
@@ -67,7 +67,7 @@ def build():
     config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30),('online',10)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
-                     dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
+                     dict(source='/growth',destination='/growth.html'), dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
                   + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])
     (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
     print(OUT)
