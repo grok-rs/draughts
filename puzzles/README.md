@@ -51,6 +51,15 @@ That number depends on the engine's settings. Over 20 settings the median was 80
 found so far, 270,000 for puzzle 52, and between 300 and 15,000 for the others measured. It says nothing certain about
 people, and nobody can know whether a harder puzzle exists.
 
+`prove` asks the same question about any position, for both sides: a win or a loss from the tables or from a search that
+ends on them, or a draw, when `refute.rs` proves that White cannot win and that Black cannot. Each draw proof is checked
+once more without the engine. It answers `unknown` when its time is up.
+
+```
+printf 'W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7\n' > positions.txt
+target/release/prove positions.txt --ms 10000 --network ../shashki/nets/champion.bin
+```
+
 Another `--seed` gives other puzzles. `--pieces` asks for crowded boards, which are harder to solve and to compose:
 expect about one a minute. The ideas: pull, take away, clearing the way, lock, Turkish strike, new king, king
 in mid-capture, quiet wait, capture in between, big final strike, big gift.
