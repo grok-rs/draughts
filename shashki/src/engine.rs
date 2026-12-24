@@ -287,7 +287,6 @@ impl Engine {
     /// Searches the current position. `report` is called after every
     /// completed depth.
     pub fn go(&mut self, limits: &Limits, report: impl FnMut(&Info)) -> Info {
-        self.table.next_age();
         // The set-up counts as won until it is reached. Then the table must
         // forget those scores.
         let reached = self.endgame && self.gated();
@@ -303,6 +302,9 @@ impl Engine {
         if reached && !self.reached || mode != self.mode {
             self.table.clear();
         }
+        // After the clear: before it, this search would start at another age
+        // than without the clear, and the next new game would not empty the table.
+        self.table.next_age();
         (self.reached, self.mode) = (reached, mode);
         let job = Job {
             table: &self.table,
@@ -604,6 +606,26 @@ mod tests {
         eval.begin::<White>(&kings.board);
         eval.begin::<White>(&men.parse::<Position>().unwrap().board);
         assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
+    }
+
+    /// A new game right after a search that emptied the table itself, on a
+    /// change of mode, still starts with an empty table.
+    #[test]
+    fn a_new_game_forgets_a_search_that_changed_the_mode() {
+        let options = Options { endgame: true, hash_kb: 1 << 10, ..Default::default() };
+        let run = |games| {
+            let mut engine = Engine::new(&options).unwrap();
+            // Black is the weaker side.
+            engine.set_position("B:WKa1,Kc1,c3:BKh8,h6".parse().unwrap(), &[]);
+            let mut last = None;
+            for _ in 0..games {
+                engine.new_game();
+                let info = engine.go(&Limits::depth(8), |_| {});
+                last = Some((info.nodes, info.score, info.pv));
+            }
+            last
+        };
+        assert_eq!(run(2), run(1));
     }
 
     /// With `end_weaker` the network for endings is asked by the weaker side of

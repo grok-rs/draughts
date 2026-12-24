@@ -255,8 +255,7 @@ enum Fresh {
     /// A new engine for every move, as the website calls it.
     Move,
     /// One engine for all the games of a worker, `new_game` before each.
-    /// That leaves the killers and the table's age as they were, so the moves
-    /// depend on the games before and on the number of threads.
+    /// The moves are those of `Game`.
     Reuse,
 }
 
@@ -431,7 +430,7 @@ exam [options]
   --fresh game|move|reuse
                       a new engine for every game (default), for every move
                       (as the website calls it), or one engine per worker with
-                      Engine::new_game before each game (not reproducible)
+                      Engine::new_game before each game
   --failures K        failed starts to print with their games (default 8)
   --fen FEN           play this start instead of a sample (repeatable)
   --verbose           print every game

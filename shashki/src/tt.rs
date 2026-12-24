@@ -163,6 +163,10 @@ impl Table {
         if !core::mem::take(self.used.get_mut()) {
             return;
         }
+        // Otherwise a new game depends on how many searches came before it: an
+        // empty slot has age 0, so the age decides whether it is filled before
+        // an old entry is replaced.
+        *self.age.get_mut() = 0;
         let wipe = |part: &mut [Bucket]| part.fill_with(Bucket::default);
         if self.buckets.len() <= PART {
             return wipe(&mut self.buckets);
@@ -176,7 +180,8 @@ impl Table {
     }
 
     /// Marks everything stored so far as older than what comes next. To be
-    /// called before every search.
+    /// called before every search, after any `clear`: from here on the table
+    /// counts as used, and the next `clear` empties it.
     pub fn next_age(&self) {
         self.used.store(true, Relaxed);
         self.age.store((self.age.load(Relaxed) + 1) % AGES, Relaxed);
@@ -323,6 +328,23 @@ mod tests {
             t.store(44, 10, Entry { score: sign * 300, ..entry });
             assert_eq!(t.probe(44, 4).unwrap().score, sign * 300);
         }
+    }
+
+    /// A table that was cleared fills its empty slots first, as a new one
+    /// does, however many searches came before.
+    #[test]
+    fn clear_resets_the_age() {
+        let mut t = Table::new(1).unwrap();
+        for _ in 1..AGES {
+            t.next_age();
+        }
+        t.clear();
+        t.next_age();
+        let entry = Entry { score: 0, depth: 0, bound: Bound::Exact, best: 0 };
+        // Two hashes of one bucket.
+        t.store(1, 0, entry);
+        t.store(2, 0, entry);
+        assert_eq!(t.probe(1, 0), Some(entry));
     }
 
     #[test]
