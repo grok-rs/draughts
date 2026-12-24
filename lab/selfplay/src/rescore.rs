@@ -45,8 +45,8 @@ struct Judge {
 impl Judge {
     /// The records of one block with new scores, and how many were searched.
     fn block(&self, records: &[[u8; Sample::SIZE]]) -> (Vec<[u8; Sample::SIZE]>, u64) {
-        // Not `new_game`: the age of the transposition table survives it and
-        // changes what is replaced, so scores would depend on earlier blocks.
+        // A new engine and not one for all the blocks, so that no score can
+        // depend on the blocks before.
         let mut engine = Engine::new(&self.options).expect("there was memory for one before");
         let (mut new, mut searched) = (records.to_vec(), 0);
         for record in &mut new {
