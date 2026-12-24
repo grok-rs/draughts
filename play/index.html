@@ -254,15 +254,20 @@ async function evaluate(id){
   for(const r of $("proveall").checked?at.replies:[]){
     if(id!==run)return;
     if(r.proved||r.state?.result!=="*"||Math.abs(r.value)>5e4)continue;
+    // The estimate is kept apart: a proof that was left behind is asked for again and must not add to its own mark.
+    r.estimate??=r.text; r.text=r.estimate+" …"; replies();
     try{
       const a=await ask("/settle",{fen:root,moves:[...moves,r.move],ms:PROOF});
       r.proved=a.verdict;
       // The verdict is for the side that answers the move. Only a draw gets the mark: it alone is checked a second time.
-      if(a.verdict==="draw")r.text+=" draw ✓";
-      else if(a.verdict!=="unknown"){r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
+      if(a.verdict==="draw")r.text=r.estimate+" draw ✓";
+      else if(a.verdict==="unknown")r.text=r.estimate+" ?";
+      else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
     }catch(e){
+      r.text=r.estimate;
       // Said once and not for every move: without the prover or the tables none of them gets an answer.
-      at.proof=e.message; if(id===run)render();
+      // Not said for a position that was left: its proof was stopped for the next one.
+      if(id===run){at.proof=e.message;render();}
       return;
     }
     if(id===run)replies();
