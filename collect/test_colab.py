@@ -42,7 +42,7 @@ sys.modules.update(requests=types.SimpleNamespace(get=lambda u,**k:types.SimpleN
 sys.modules['colab_cli.common']=types.SimpleNamespace(state=types.SimpleNamespace(get_session=lambda n,missing:types.SimpleNamespace(url=f'https://{n}/',token='t')))
 def ok(t,x): print('ok  ' if x else 'BAD ',t); assert x
 def more(k=1): [m.update(n=m['n']+k) for m in w['open'].values()]
-s=L.load(); L.tick(s); ok('two machines start',len(w['open'])==2); L.tick(s); ok('and no third',len(w['open'])==2); ok('each is visited once',[m['visits'] for m in w['open'].values()]==[1,1])
+s=L.load(); L.tick(s); ok('two machines start',len(w['open'])==2); L.tick(s); ok('and no third',len(w['open'])==2); ok('each is visited at every look',[m['visits'] for m in w['open'].values()]==[2,2])
 more(); w['cut']=True; L.tick(s); ok('a half download is not kept',not s['shards']); w['cut']=False; w['bad']=True; L.tick(s); ok('a damaged shard is refused',not s['shards'] and not list(L.SHARDS.glob('*'))); w['bad']=False; more(); L.tick(s); 
 print(len(s['shards']),'shards kept'); w['keeps']=False; more(); n=len(s['shards']); L.tick(s); ok('a shard that could not be stored is not counted',len(s['shards'])==n); w['keeps']=True; shutil.rmtree(L.SHARDS); L.tick(s); ok('the first part is published, from the store',len(w['sets'])==1); L.tick(s); a=json.loads((T/'state.json').read_text()); ok('its local files are gone and it is public',a['parts']['1']['state']=='public' and len(a['parts']['1']['names'])+len(w['store'])==len(a['shards'])); print(w['text'][:330])
 s=L.load(); [m.update(done=True) for m in w['open'].values()]; old=set(w['open']); L.tick(s); ok('finished machines are closed and replaced',not old&set(w['open']) and len(w['open'])==2)
