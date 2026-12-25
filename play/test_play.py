@@ -44,6 +44,21 @@ class PlayTests(unittest.TestCase):
             self.assertTrue(book[fen])
             self.assertLessEqual(set(book[fen]),set(state['moves']))
 
+    def test_line_after_a_move(self):
+        answer = self.engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 0, 25000)
+        self.assertEqual((answer['kind'], answer['score']), ('win', -6))
+        self.assertEqual(len(answer['pv']), 6)
+        self.assertEqual(answer['pv'][0], answer['move'])
+
+    @unittest.skipUnless((SHASHKI/'db').is_dir(), 'needs the endgame tables in shashki/db')
+    def test_line_of_a_table_win(self):
+        engine = Engine({'Tables': SHASHKI/'db'})
+        self.addCleanup(engine.process.__exit__, None, None, None)
+        self.addCleanup(engine.send, 'quit')
+        answer = engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 0, 25000)
+        # The tables count to the next capture or man move, so the line is shorter than the count.
+        self.assertEqual((answer['kind'], answer['score'], answer['pv']), ('win', -2, ['h8-g7']))
+
     def test_short_win_and_loss(self):
         fen='W:Wa1:Bc3'
         self.assertEqual(solve(fen,'W')[0],'Proven loss')

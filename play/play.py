@@ -99,6 +99,8 @@ class Engine:
         if infos:
             words = infos[-1].split()
             answer |= {"depth": int(words[2]), "kind": words[4], "score": int(words[5]), "nodes": int(words[7])}
+            # The page tells a win known only from the endgame tables by this line: it is shorter than the count.
+            answer["pv"] = words[words.index("pv") + 1:] if "pv" in words else []
         return answer
 
 
