@@ -1,0 +1,140 @@
+"""colab.py: one look at two Colab processor machines: fetches finished shards, checks them, publishes them as public Kaggle datasets, starts
+new machines. GitHub runs it on a schedule, see .github/workflows/collect.yml; a machine goes on by itself between two looks.
+The branch `stats-colab` keeps the state, and the sessions encrypted; the release `colab-shards` keeps the shards until a part is published.
+A file `stop` in that branch ends it. Never uses graphics cards; stops at FLOOR units."""
+import base64,hashlib,json,os,re,shutil,subprocess,sys,time
+from pathlib import Path
+import numpy as np
+C=Path(__file__).resolve().parent; D=Path(os.environ.get('COLAB_DIR',C/'colab-state')); os.environ.setdefault('STATE_DIR',str(D/'unused')); sys.dont_write_bytecode=True; sys.path.insert(0,str(C))
+import publish as P
+MACHINES,FLOOR,HOURS,FIRST,PART=2,20,11,4,40; REPO='grok-rs/draughts'; RELEASE='colab-shards'; CLI=Path.home()/'.config/colab-cli'
+SHARDS=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'colab-shards'; STATE=D/'state.json'
+def log(*t): print(time.strftime('%F %T'),re.sub(r'[\w./+=-]{45,}','***',' '.join(map(str,t))),flush=True)  # the log is public: nothing that could be a key
+def sh(*c,limit=300,**k):
+    try: r=subprocess.run([str(x) for x in c],capture_output=True,text=True,timeout=limit,**k); return r.returncode,r.stdout+r.stderr
+    except subprocess.TimeoutExpired: return 1,'timeout'
+def load(): return json.loads(STATE.read_text()) if STATE.exists() else dict(next=50101,machines={},shards={},parts={})
+def save(s): t=D/'state.tmp'; t.write_text(json.dumps(s,indent=1)); t.replace(STATE)
+def units(): m=re.search(r'balance: ([\d.]+)',sh('colab','usage',limit=60)[1]); return float(m[1]) if m else None
+def sessions():
+    """Names of the open machines, or None if Colab did not answer."""
+    c,o=sh('colab','sessions',limit=90); return set(re.findall(r'\[([\w-]+)\]',o))-{'colab'} if c==0 else None
+def job(j):
+    t=(C/'job.py').read_text()
+    for a,b in(('@PATCH@',(C/'patch.py').read_text()),('@STORE@',(C/'store.py').read_text()),('@JOB@',str(j)),('@HOURS@',str(HOURS)),('(4000000,32000000)','(2000000,8000000)')): assert t.count(a)==1,a; t=t.replace(a,b)
+    return t
+def cell(j):
+    """The job runs beside the notebook, so a lost connection does not end it; the cell waits for it, so the machine counts as busy."""
+    return f'''import os,subprocess,time
+os.makedirs('/content/out',exist_ok=True); open('/content/job.py','w').write({job(j)!r})
+subprocess.run("pip install -q zstandard; which cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal",shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+p=subprocess.Popen(['python3','-u','/content/job.py'],stdout=open('/content/out/log','w'),stderr=subprocess.STDOUT,start_new_session=True,env={{**os.environ,'OUT':'/content/out','PATH':os.path.expanduser('~/.cargo/bin')+':'+os.environ['PATH']}})
+while p.poll() is None: time.sleep(60); print(open('/content/out/log').read().strip().splitlines()[-1:],flush=True)
+open('/content/out/log','a').write('exit %d\\n'%p.returncode)
+'''
+def git(*c): return sh('git',*c,cwd=D,limit=120)
+def lock():
+    from cryptography.fernet import Fernet
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b'sessions'+os.environ['COLAB_TOKEN'].encode()).digest()))
+def begin():
+    """The login and the sessions of the last look."""
+    CLI.mkdir(parents=True,exist_ok=True); os.umask(0o077); (CLI/'token.json').write_text(os.environ['COLAB_TOKEN']); f=D/'sessions.enc'
+    try: f.exists() and (CLI/'sessions.json').write_bytes(lock().decrypt(f.read_bytes()))
+    except Exception as e: log('the old sessions cannot be read, was the login changed?',type(e).__name__)
+def keep():
+    """Sends the state: one commit on the branch `stats-colab`, which only this writes."""
+    f=CLI/'sessions.json'
+    if f.exists(): (D/'sessions.enc').write_bytes(lock().encrypt(f.read_bytes()))
+    git('add','-A')
+    git('-c','user.name=grok-rs','-c','user.email=37833861+grok-rs@users.noreply.github.com','commit','-q','--allow-empty',*(['--amend','--reset-author'] if git('rev-parse','-q','--verify','HEAD')[0]==0 else []),'-m','State of the Colab machines'); c,o=git('push','-q','--force','origin','HEAD:refs/heads/stats-colab')
+    if c: log('state not sent:',' '.join(o.split())[-160:])
+    return c==0
+def put(name): return sh('gh','release','upload',RELEASE,SHARDS/name,'--clobber','-R',REPO,limit=900)[0]==0
+def bring(name):
+    if not (SHARDS/name).exists(): SHARDS.mkdir(exist_ok=True); sh('gh','release','download',RELEASE,'-p',name,'-D',SHARDS,'-R',REPO,limit=900)
+    return (SHARDS/name).exists()
+def drop(name): (SHARDS/name).unlink(missing_ok=True); sh('gh','release','delete-asset',RELEASE,name,'-y','-R',REPO)
+def hold(n,code):
+    """Hands a cell to the machine and leaves. The cell stays busy as long as the job, and Colab keeps a busy machine."""
+    f=D/f'{n}.cell'; f.write_text(code); p=subprocess.Popen(['colab','exec','-s',n,'--timeout','3600'],stdin=open(f),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(45); p.kill(); p.wait(); f.unlink()
+def start(s):
+    j=s['next']; n=f'plays-{j}'; s['next']+=1; s['machines'][n]=dict(job=j,start=time.time(),got=0); save(s)
+    c,o=sh('colab','new','-s',n); keep()  # at once, so that no machine is forgotten
+    if n not in(sessions() or ()): log('no machine:',' '.join(o.split())[-160:]); s['machines'].pop(n); save(s); sh('colab','stop','-s',n); return False
+    hold(n,cell(j)); log(n,'plays'); return True
+def fetch(s,n,m):
+    """Takes the shards the machine has reported. A shard that fails the check is not kept."""
+    f=SHARDS.with_name('machine.log'); f.unlink(missing_ok=True); c,o=sh('colab','download','-s',n,'/content/out/log',f)
+    if not f.exists(): return None
+    t=f.read_text(); m.update(line=t.strip().splitlines()[-1][-200:] if t.strip() else '',seen=time.time()) if t.strip().splitlines()[-1:]!=[m.get('line')] else None; told=[json.loads(x) for x in re.findall(r'^T (\{.*\})$',t,re.M)]; SHARDS.mkdir(exist_ok=True)
+    for i in range(m['got'],len(told)):
+        name=f"big-{m['job']:05}-{i:02}.zst"; q=SHARDS/(name+'.part'); q.unlink(missing_ok=True); sh('colab','download','-s',n,'/content/out/'+name,q,limit=900); old=told[i-1] if i else dict.fromkeys(told[i],0); new={k:told[i][k]-old[k] for k in('positions','searches','games','bytes')}
+        if not q.exists() or q.stat().st_size!=new['bytes']: log(name,'did not arrive whole, again later'); return t
+        try: assert P.check(q)==new['positions']; good=True
+        except Exception as e: log('REFUSED',name,e); q.unlink(); good=False
+        if good:
+            q.rename(SHARDS/name)
+            if not put(name): log(name,'could not be stored, again later'); return t
+            s['shards'][name]=new; log(name,f"{new['positions']:,} positions")
+        m['got']=i+1; save(s)
+    return t
+def close(s,n,why):
+    for _ in range(4):
+        sh('colab','stop','-s',n); x=sessions()
+        if x is not None and n not in x: break
+        time.sleep(10)
+    else: log('MACHINE STILL OPEN',n); return
+    s['machines'].pop(n); save(s); log(n,'closed:',why)
+def text(k,p):
+    a=P.about(k,dict(p,files=p['names'])); return a.replace('A file unpacks to about half a gigabyte','A file unpacks to about 130 MB').replace(f'Part {int(k)} of the',f'Colab part {int(k)} of the')
+ref=lambda k:f'{P.INDEX}-colab-{int(k):03}'
+def publish(s):
+    p=next(((k,x) for k,x in s['parts'].items() if x['state']!='public'),None)
+    if p is None:
+        used={y for x in s['parts'].values() for y in x['names']}; free=sorted(set(s['shards'])-used)
+        if len(free)<(PART if s['parts'] else FIRST): return
+        k=str(len(s['parts'])+1); names=free[:PART]; p=(k,dict(state='chosen',names=names,**{a:sum(s['shards'][y][a] for y in names) for a in('positions','searches','games','bytes')})); s['parts'][k]=p[1]; save(s)
+    k,x=p; f=SHARDS.with_name('colab-part'); want={y:s['shards'][y]['bytes'] for y in x['names']}
+    if x['state']=='chosen':
+        if not P.listed(ref(k)):
+            shutil.rmtree(f,ignore_errors=True); f.mkdir()
+            if not all([bring(y) for y in x['names']]): log('a shard could not be fetched, again later'); return
+            for y in x['names']: shutil.copy(SHARDS/y,f/y)
+            shutil.copy(C/'dataset/read_positions.py',f); (f/'totals.json').write_text(json.dumps({**{a:x[a] for a in('positions','searches','games','bytes')},'shards':len(want)}))
+            P.meta(f,ref(k),f'Russian draughts self-play positions, Colab {int(k):03}',f"{x['positions']/1e6:.0f} million positions with search scores and game results",text(k,x)); c,o=P.kaggle('datasets','create','-p',f,'--public','-q',limit=3*3600)
+            if c or 'being created' not in o: log('not sent',ref(k),' '.join(o.split())[-200:]); return
+        x['state']='sent'; save(s); log('sent',ref(k))
+    have=P.listed(ref(k))
+    if 'totals.json' in have and all(have.get(a)==b for a,b in want.items()):
+        x['state']='public'; save(s); shutil.rmtree(f,ignore_errors=True); [drop(y) for y in x['names']]; log('public:',ref(k),f"{x['positions']:,} positions")
+def failed(s,yes): s['bad']=s.get('bad',0)+1 if yes else 0; s['badtime']=time.time(); save(s)
+def tick(s):
+    stop=(D/'stop').exists(); x=sessions(); u=units()
+    s['silent']=s.get('silent') or time.time() if x is None or u is None else 0
+    if s['silent']: log('Colab does not answer'); tell(s,u); publish(s); return
+    for n,m in list(s['machines'].items()):
+        if n not in x: log(n,'is gone, shards kept:',m['got']); s['machines'].pop(n); save(s); continue
+        t=fetch(s,n,m); age=time.time()-m['start']; told=len(re.findall(r'^T \{',t or '',re.M))
+        if t and re.search(r'^exit -?\d+$',t,re.M) and (m['got']>=told or age>13*3600): close(s,n,'finished' if 'exit 0' in t else 'the job failed: '+' '.join(t.split())[-200:]); failed(s,'exit 0' not in t)
+        elif stop or u<=FLOOR: close(s,n,'stopped' if stop else f'{u} units left')
+        elif age>13*3600 or time.time()-m.get('seen',m['start'])>2.5*3600: close(s,n,'nothing new from it for too long'); failed(s,True)
+    # After three failures in a row one machine is tried every six hours.
+    room=MACHINES if s.get('bad',0)<3 else int(time.time()-s['badtime']>6*3600)
+    while not stop and u>FLOOR and len(s['machines'])<room:
+        if not start(s): break
+    publish(s); tell(s,u)
+    log(f"units {u}, machines {len(s['machines'])}, positions {sum(a['positions'] for a in s['shards'].values()):,}")
+def tell(s,u):
+    """The state of the machines, for the website: one commit on the branch `stats-colab`, which only this service writes."""
+    g=D; now=time.time(); s['units']=u or s.get('units'); on=[dict(name=f"Colab {m['job']}",state='playing' if m['got'] else 'starting',start=int(m['start']),hours=HOURS,positions=sum(v['positions'] for k,v in s['shards'].items() if k.startswith(f"big-{m['job']:05}-"))) for m in s['machines'].values()]
+    low=(s['units'] or 99)<=FLOOR; stop=(D/'stop').exists(); used={y for p in s['parts'].values() if p['state']=='public' for y in p['names']}
+    if on or low or stop or not s.get('playing'): s['playing']=now
+    problem='three failed Colab machines in a row' if s.get('bad',0)>=3 else 'Colab has not answered for six hours' if s['silent'] and now-s['silent']>6*3600 else 'no Colab machine for a day' if now-s['playing']>86400 else ''
+    note='Stopped by hand.' if stop else f'Finished: the limit of {FLOOR} units is reached.' if low else ''; save(s)
+    (g/'status.json').write_text(json.dumps(dict(updated=int(now),units=s['units'],note=note,problem=problem,machines=on,waiting=sum(v['positions'] for k,v in s['shards'].items() if k not in used)))+'\n')
+
+if __name__=='__main__':
+    D.mkdir(exist_ok=True); begin()
+    try: tick(load())
+    finally: sent=keep()
+    sys.exit(not sent)
