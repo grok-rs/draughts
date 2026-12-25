@@ -53,6 +53,9 @@ def build():
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
+    # The website has no prover: play.py starts it as a program beside the engine.
+    assert page.count('id="proving"') == 1
+    page = page.replace('id="proving"', 'id="proving" hidden')
     a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
     page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>
       <option value="100000">100,000</option><option value="500000" selected>500,000</option>'''+page[b:]

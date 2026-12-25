@@ -12,6 +12,7 @@ import random
 import survival
 import json
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SHASHKI = HERE.parent / "shashki"
 PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
+PROVE = HERE.parent / "puzzles/target/release/prove"
 RATINGS = PUZZLES.with_name("ratings.json")
 COPIED = HERE / "draughts.gif"
 FILES = {
@@ -96,6 +98,44 @@ class Engine:
             words = infos[-1].split()
             answer |= {"depth": int(words[2]), "kind": words[4], "score": int(words[5]), "nodes": int(words[7])}
         return answer
+
+
+class Prover:
+    """Runs puzzles/src/bin/prove.rs in its own process, so that the engine stays free for the game meanwhile."""
+
+    def __init__(self, files):
+        self.files = files
+
+    def settle(self, state, ms, page):
+        """What is settled about a position, for the side to move: win, draw, loss or unknown, and the source of the answer.
+        None if `page`, the connection of the page that asks, was closed first."""
+        if state["result"] != "*":
+            return {"verdict": "loss" if state["result"].endswith("wins") else "draw", "source": "rules", "move": ""}
+        if not PROVE.exists():
+            raise ValueError("Build the prover first: cd puzzles && cargo build --release")
+        if "tables" not in self.files:
+            raise ValueError("Proofs need the endgame tables in shashki/db")
+        # The position goes through a pipe: Ctrl+C during a proof would leave a file behind.
+        command = [PROVE, "/dev/stdin", "--ms", str(ms)] + [word for name, path in self.files.items() for word in ("--" + name, path)]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+            process.stdin.write(state["fen"] + "\n")
+            process.stdin.close()
+            # The prover writes once, its answer, and a page sends nothing after its question. So the prover can be read when it
+            # answered or failed, and the page when it hung up: it left the position, and the proof would run to its limit for nobody.
+            # Opening the tables and the network takes 0.03 s when they were read before; the rest is for a cold disk.
+            ready = select.select([process.stdout, page], [], [], ms / 1000 + 10)[0]
+            if page in ready or not ready:
+                process.kill()
+            output = process.stdout.read()
+        if page in ready:
+            return None
+        if not ready:
+            raise ValueError("The prover did not answer in time")
+        # Both stops have returned above, so this is a failure: puzzles is built with panic = "abort", which ends with a signal too.
+        if process.returncode:
+            raise ValueError("The prover failed. What it wrote is in the terminal of play.py")
+        row = json.loads(output)
+        return {"verdict": row["verdict"], "source": row["source"], "move": row["move"]}
 
 
 def listed(fen, legal):
@@ -238,6 +278,11 @@ class Handler(BaseHTTPRequestHandler):
                 if nodes is not None:
                     self.server.proofs[canonical,request["side"]] = verdict,nodes
                 result = {"verdict": verdict}
+            elif self.path == "/settle":
+                result = self.server.prover.settle(self.server.rules.state(moves, fen), min(max(int(request["ms"]), 100), 60000), self.connection)
+                # Nobody reads the answer to a page that hung up.
+                if result is None:
+                    return
             elif self.path == "/state":
                 result = self.server.engine.state(moves, fen)
             elif self.path == "/go":
@@ -315,9 +360,12 @@ def main():
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"
     server.proofs = {}
+    server.prover = Prover({name: str(options[key]) for name, key in (("tables", "Tables"), ("network", "EvalFile"), ("endings", "EndFile")) if key in options})
     book = HERE / "book.json"
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)
+    # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
+    server.rules = Engine({})
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

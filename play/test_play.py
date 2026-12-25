@@ -1,14 +1,17 @@
 """Integration tests for the built Rust engine, survival solver and Lean checker."""
 import json
+import socket
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from odds import WHITE, BLACK, start
 import play
-from play import Engine, HERE, clip, replay, winning_move
+from play import Engine, HERE, Prover, SHASHKI, clip, replay, winning_move
 from survival import CERT, key, solve
 
 
@@ -47,6 +50,62 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(solve(fen,'B')[0],'Proven win')
         self.assertEqual(winning_move(self.engine,fen,['a1-b2'],'B',3),'c3:a1')
         self.assertEqual(self.engine.state(['a1-b2','c3:a1'],fen)['result'],'Black wins')
+
+    def test_settle(self):
+        prover = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')})
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        self.addCleanup(browser.close)
+        settle = lambda fen, ms, moves=(): prover.settle(self.engine.state(list(moves), fen), ms, page)
+        self.assertEqual(settle('W:Wa1:Bc3', 1000), {'verdict': 'loss', 'source': 'tables', 'move': ''})
+        self.assertEqual(settle('B:Wa1:Bc3', 1000)['verdict'], 'win')
+        self.assertEqual(settle('W:WKa1:BKh6', 1000)['verdict'], 'draw')
+        self.assertEqual(settle('W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8', 5000), {'verdict': 'win', 'source': 'search', 'move': 'f4-e5'})
+        self.assertEqual(settle('W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7', 5000), {'verdict': 'draw', 'source': 'proof', 'move': ''})
+        self.assertEqual(settle(start(), 1)['verdict'], 'unknown')
+        # A win of the tables that no longer fits into the plies without progress that the game has left.
+        kings, game = 'W:WKa3,Kc1,Ke1:BKh2', 'a3-b2 h2-g1 c1-g5 g1-c5 g5-h6 c5-e7 b2-d4 e7-h4 e1-a5 h4-e1 d4-a1 e1-f2 a1-c3 f2-h4 a5-b6 h4-e1 c3-h8 e1-a5 b6-f2 a5-e1 f2-d4 e1-g3 h8-g7 g3-d6 h6-d2 d6-b8 g7-f6 b8-c7'.split()
+        self.assertEqual(settle(kings, 1000, game), {'verdict': 'draw', 'source': 'tables', 'move': ''})
+        self.assertEqual(settle(self.engine.state(game, kings)['fen'].rsplit(':', 1)[0], 1000)['verdict'], 'win')
+        # After the last move there is nothing to prove, and the prover is not asked.
+        self.assertEqual(settle('W:Wa1:Bc3', 1000, ['a1-b2', 'c3:a1']), {'verdict': 'loss', 'source': 'rules', 'move': ''})
+        with self.assertRaisesRegex(ValueError, 'endgame tables'):
+            Prover({}).settle(self.engine.state([], start()), 1000, page)
+        # A prover that panics ends with a signal, as one that is stopped does.
+        with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'The prover failed'):
+            Prover({'tables': empty}).settle(self.engine.state([], start()), 1000, page)
+
+    def test_proofs_run_side_by_side(self):
+        prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        self.addCleanup(browser.close)
+        ask = lambda: answers.append(prover.settle(self.engine.state([], start()), 1000, page)['verdict'])
+        began = time.monotonic()
+        ask()
+        alone = time.monotonic() - began
+        threads = [threading.Thread(target=ask) for _ in range(2)]
+        began = time.monotonic()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(answers, ['unknown'] * 3)
+        # One after another, the two would take twice the time of one.
+        self.assertLess(time.monotonic() - began, 1.5 * alone)
+
+    def test_a_page_that_hangs_up_stops_its_proof(self):
+        prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        thread = threading.Thread(target=lambda: answers.append(prover.settle(self.engine.state([], start()), 5000, page)))
+        began = time.monotonic()
+        thread.start()
+        time.sleep(0.3)
+        browser.close()
+        thread.join()
+        self.assertEqual(answers, [None])
+        self.assertLess(time.monotonic() - began, 2)
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""

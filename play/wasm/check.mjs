@@ -6,6 +6,7 @@ process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
 assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
   'rvb.js','style.css','women.json']);
+assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
 for (const [, , fen] of library) {

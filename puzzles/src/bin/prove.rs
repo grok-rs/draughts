@@ -6,7 +6,8 @@
 //! move, or a `search` that ends on them at a depth it finished; the search alone never ends on a draw. A draw is
 //! a `proof` in two parts by `Judge::holds`, that White cannot win and that Black cannot. `checked` says whether
 //! the two pass a check here without the engine, and is null when there are not both: nothing checks a win or a
-//! loss a second time. The game before the position is not used, nor a draw counter in the FEN.
+//! loss a second time. Of the game before, only the plies without a capture or a man's move are counted, from the
+//! counter in the FEN, and no other drawing rule.
 //!
 //! `--truth DIR` adds what other tables say, to test proofs found with smaller ones.
 
@@ -71,7 +72,8 @@ fn word(outcome: Outcome) -> &'static str {
     }
 }
 
-/// The search of `play/play.py`: with the endgame principles it reaches its proofs sooner.
+/// The search of `play/play.py`: with the endgame principles it reaches its proofs sooner. But its table keeps every
+/// number of quiet plies apart: a win found with more plies left must not be taken with fewer.
 fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option<Arc<Network>>) -> Engine {
     let mut search = Options {
         hash_kb: 128 << 10,
@@ -83,7 +85,7 @@ fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option
         ..Default::default()
     };
     search.end_scale.cap = 110;
-    assert!(search.params.set("pace", 1) && search.params.set("soft_pieces", 24));
+    assert!(search.params.set("pace", 1) && search.params.set("soft_pieces", 24) && search.params.set("end_clock", 2));
     Engine::new(&search).expect("memory for the search")
 }
 
@@ -190,8 +192,8 @@ fn main() {
     let mut unreadable = false;
     for (n, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
         match line.parse::<Position>() {
-            // A proof is about the position alone, so the plies without progress that led to it do not count.
-            Ok(p) => positions.push(Position { quiet_plies: 0, ..p }),
+            // The counter of the FEN stays: a win that needs more plies than it leaves is a draw in that game.
+            Ok(p) => positions.push(p),
             Err(e) => {
                 eprintln!("line {}: {e}", n + 1);
                 unreadable = true;
@@ -343,5 +345,25 @@ mod tests {
         let mut engine = engine(&small, &None, &None);
         let p = "W:Wc1,Ke1,Kf2,Kc3,Ke3,Kd4,f4,Ka5,Kb6,Kc7,Kh8:BKb2,d2,Kg3,Kg5,Kd6,h6,a7,Ke7,Kg7,Kb8".parse().unwrap();
         assert_eq!(answer(&mut engine, &mut judge, &small, p, Duration::ZERO).verdict, "unknown");
+    }
+
+    /// White wins with 20 plies played and no longer with 22: a win found with more plies left is not taken with fewer.
+    #[test]
+    fn a_win_that_comes_too_late_is_not_claimed() {
+        let tables = match Tables::open("../shashki/db") {
+            Ok(tables) if tables.max_pieces() >= 6 => Arc::new(tables),
+            _ => {
+                eprintln!("skipped: no endgame tables of six pieces");
+                return;
+            }
+        };
+        let mut judge = Judge::new(Some(tables.clone()));
+        let mut engine = engine(&tables, &None, &None);
+        // The win gets the time of a slow machine; the false one came at once, so a short limit shows it.
+        for (played, verdict, seconds) in [(20, "loss", 20), (22, "unknown", 2)] {
+            let p: Position = format!("B:WKa1,Kc1,Ka3:Ba5,c5,d6,Ke7:{played}").parse().unwrap();
+            let a = answer(&mut engine, &mut judge, &tables, p, Duration::from_secs(seconds));
+            assert_eq!(a.verdict, verdict, "{played}");
+        }
     }
 }

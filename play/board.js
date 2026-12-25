@@ -96,8 +96,8 @@ class Board {
   }
 }
 
-async function ask(path, body) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+async function ask(path, body, signal) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
   const answer = await r.json();
   if (!r.ok) throw new Error(answer.error);
   return answer;

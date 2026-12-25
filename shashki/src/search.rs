@@ -783,7 +783,8 @@ impl<'a, E: Evaluator, const FAR: bool> Searcher<'a, E, FAR> {
     /// The `node_key` of a position, `S` to move.
     #[inline(always)]
     fn key<S: Side>(&self, b: &Board, clock: Clock) -> u64 {
-        node_key::<S>(b, clock, self.memory.params.end_clock != 0 && self.memory.eval.measured(b))
+        let end_clock = self.memory.params.end_clock;
+        node_key::<S>(b, clock, end_clock == 2 || end_clock != 0 && self.memory.eval.measured(b))
     }
 
     /// The position after the move with this key of `Order`. `inner` says that it

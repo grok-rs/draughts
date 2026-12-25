@@ -89,6 +89,9 @@ aside #stars button.on { color:var(--mark); }
 .match #steps button {font-size:20px;line-height:1;padding:8px 0 11px}
 .match #explore[aria-pressed=true] {background:#364426;color:var(--page);border-color:#364426}
 .match #replies:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;height:164px;flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
+.match #proving:not([hidden]) {display:grid;gap:10px}
+/* The line of the answer keeps its place while it is empty, so that nothing below moves when an answer comes. */
+.match #settled,.match #settled:empty {display:block;min-height:1.45em}
 .match #replies p {grid-column:1/-1}
 .match #replies button {display:flex;justify-content:space-between;gap:6px;padding:4px 11px;font-size:14px;font-variant-numeric:tabular-nums}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
