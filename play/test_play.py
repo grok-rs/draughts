@@ -2,6 +2,8 @@
 import json
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -65,6 +67,24 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(settle('W:Wa1:Bc3', 1000, ['a1-b2', 'c3:a1']), {'verdict': 'loss', 'source': 'rules', 'move': ''})
         with self.assertRaisesRegex(ValueError, 'endgame tables'):
             Prover({}).settle(self.engine.state([], start()), 1000)
+        # A prover that panics ends with a signal, as one that is stopped does.
+        with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'The prover failed'):
+            Prover({'tables': empty}).settle(self.engine.state([], start()), 1000)
+
+    def test_a_later_question_stops_a_proof(self):
+        prover, errors = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
+        def first():
+            try:
+                prover.settle(self.engine.state([], start()), 5000)
+            except ValueError as e:
+                errors.append(str(e))
+        thread = threading.Thread(target=first)
+        thread.start()
+        while not prover.process:
+            time.sleep(0.01)
+        self.assertEqual(prover.settle(self.engine.state([], 'W:Wa1:Bc3'), 1000)['verdict'], 'loss')
+        thread.join()
+        self.assertEqual(errors, ['Stopped for another proof'])
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""

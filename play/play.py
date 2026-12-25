@@ -130,10 +130,15 @@ class Prover:
                 mine.kill()
                 mine.communicate()
                 raise ValueError("The prover did not answer in time")
-        if mine.returncode < 0:
-            raise ValueError("Stopped for another proof")
+        # Only a program that failed is asked whether it was replaced: one that ended well keeps its answer.
         if mine.returncode:
-            raise ValueError("The prover failed. Build it again: cd puzzles && cargo build --release")
+            # The return code does not tell a stop from a failure: puzzles is built with panic = "abort", which ends with a signal too.
+            # Under the lock, because the question that stops this one takes its place only after the kill.
+            with self.lock:
+                replaced = self.process is not mine
+            if replaced:
+                raise ValueError("Stopped for another proof")
+            raise ValueError("The prover failed. What it wrote is in the terminal of play.py")
         row = json.loads(output)
         return {"verdict": row["verdict"], "source": row["source"], "move": row["move"]}
 
