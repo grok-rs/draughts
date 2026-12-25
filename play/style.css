@@ -5,11 +5,13 @@
 * { box-sizing:border-box; }
 body { margin:0; background:var(--page); color:var(--ink); font:16px/1.45 system-ui,sans-serif; }
 main { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px; justify-content:center; padding:24px 16px; }
-#board { width:min(92vw,calc(100vh - 48px),680px); aspect-ratio:1; display:grid; grid-template:repeat(8,1fr)/repeat(8,1fr);
+#board { position:relative; width:min(92vw,calc(100vh - 48px),680px); aspect-ratio:1; display:grid; grid-template:repeat(8,1fr)/repeat(8,1fr);
   border-radius:6px; overflow:hidden; }
 .sq { position:relative; border:0; padding:0; background:var(--light); font:inherit; }
 .sq.d { background:var(--dark); }
 .sq.last { box-shadow:inset 0 0 0 100px rgb(240 194 75 / .28); }
+.way { position:absolute; inset:0; width:100%; height:100%; z-index:4; pointer-events:none; fill:var(--mark); }
+.way polyline { fill:none; stroke:var(--mark); stroke-width:.1; stroke-linecap:round; stroke-linejoin:round; }
 .sq.can { cursor:pointer; }
 .sq.can .p { outline:3px solid var(--mark); outline-offset:1px; }
 .sq.sel .p { outline:5px solid var(--mark); outline-offset:1px; }

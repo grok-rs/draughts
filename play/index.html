@@ -282,7 +282,7 @@ function replies(){
     b.textContent=r.move; worth.textContent=r.text; b.append(worth);
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
     if(r.value===best)b.classList.add("best");
-    b.onclick=()=>show(child(node,r.move,r.state));
+    b.value=r.move; b.onclick=()=>show(child(node,r.move,r.state));
     return b;
   }));
 }
@@ -369,6 +369,10 @@ $("cut").onclick=()=>{
 $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
+// Pointing at a possible move shows it on the board. On the list and not on each button: the buttons are made anew with every answer.
+// Not for a finger: there the tap that points is the tap that plays.
+$("replies").onpointerover=$("replies").onpointerleave=e=>
+  board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
 
 // Copying and importing.
 
