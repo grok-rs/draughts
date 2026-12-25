@@ -39,6 +39,18 @@ class Board {
       .onfinish = () => { piece.style.zIndex = ""; };
   }
 
+  // An arrow along a move, or none. Laid over the squares and not drawn with them: draw() makes the squares anew,
+  // and that would cut short the slide of a move that was just made.
+  point(move) {
+    this.element.querySelector(".way")?.remove();
+    if (!move) return;
+    const way = squares(move).map(name => {
+      const sq = this.element.querySelector(`[data-sq=${name}]`);
+      return `${sq.offsetLeft / sq.offsetWidth + .5},${sq.offsetTop / sq.offsetHeight + .5}`;
+    });
+    this.element.insertAdjacentHTML("beforeend", `<svg class="way" viewBox="0 0 8 8"><marker id="tip" viewBox="0 0 4 4" refX="2.5" refY="2" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L4 2L0 4z"/></marker><polyline points="${way.join(" ")}" marker-end="url(#tip)"/></svg>`);
+  }
+
   draw() {
     const {fen, legal, last, below, hint} = this.now, at = pieces(fen), picks = this.picks;
     const marked = last ? squares(last) : [], can = new Set(legal.map(m => m.slice(0, 2)));
@@ -55,7 +67,7 @@ class Board {
       sq.dataset.sq = name;
       const p = at[name];
       sq.ariaLabel = name + (p ? `, ${p.color === "W" ? "white" : "black"} ${p.king ? "king" : "man"}` : "");
-      sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}">${p.king ? "♛" : ""}</span>` : "");
+      sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}${p.king ? " k" : ""}"></span>` : "");
       if (marked.includes(name)) sq.classList.add("last");
       if (can.has(name)) sq.classList.add("can");
       if (here === name || hint === name || (picks && picks[0].path[0] === name)) sq.classList.add("sel");

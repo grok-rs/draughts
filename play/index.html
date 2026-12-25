@@ -42,9 +42,9 @@
       <div id="editor" hidden>
         <div id="tools" role="group" aria-label="Piece to place">
           <button data-tool="W" aria-label="White man" title="White man"><span class="p w"></span></button>
-          <button data-tool="WK" aria-label="White king" title="White king"><span class="p w">♛</span></button>
+          <button data-tool="WK" aria-label="White king" title="White king"><span class="p w k"></span></button>
           <button data-tool="B" aria-label="Black man" title="Black man"><span class="p b"></span></button>
-          <button data-tool="BK" aria-label="Black king" title="Black king"><span class="p b">♛</span></button>
+          <button data-tool="BK" aria-label="Black king" title="Black king"><span class="p b k"></span></button>
           <button data-tool="" aria-label="Remove pieces" title="Remove pieces">✕</button>
         </div>
         <div class="row"><button id="clear">Clear board</button><button id="fill">Starting pieces</button></div>
@@ -296,7 +296,7 @@ function replies(){
     b.textContent=r.move; worth.textContent=r.text; b.append(worth);
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
     if(Math.min(r.value,cap)===best)b.classList.add("best");
-    b.onclick=()=>show(child(node,r.move,r.state));
+    b.value=r.move; b.onclick=()=>show(child(node,r.move,r.state));
     return b;
   }));
 }
@@ -383,6 +383,10 @@ $("cut").onclick=()=>{
 $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
+// Pointing at a possible move shows it on the board. On the list and not on each button: the buttons are made anew with every answer.
+// Not for a finger: there the tap that points is the tap that plays.
+$("replies").onpointerover=$("replies").onpointerleave=e=>
+  board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
 
 // Copying and importing.
 
