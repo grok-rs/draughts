@@ -233,7 +233,9 @@ async function evaluate(id){
   const work=async()=>{
     for(let r;id===run&&(r=open.shift());){
       const about={fen:root,moves:[...moves,r.move]};
-      try{
+      // A position that is left and entered again while its estimates are on their way is asked about twice.
+      // The answer that comes later does not replace the first: a proof may already stand on it.
+      if(r.value===undefined)try{
         r.state=await ask("/state",about);
         if(r.state.result!=="*"){
           const won=r.state.result.endsWith("wins");
@@ -242,9 +244,9 @@ async function evaluate(id){
           const a=await ask("/go",{...about,ms:150,nodes:25000});
           // A win score counts plies, so it is turned into a value above every estimate in men, fewer plies first.
           // With endgame tables the plies of a table win are counted to the table, not to the end of the game.
-          r.value=a.kind==="win"?-Math.sign(a.score)*(1e5-Math.abs(a.score)):-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
+          if(r.value===undefined){r.value=a.kind==="win"?-Math.sign(a.score)*(1e5-Math.abs(a.score)):-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);}
         }
-      }catch{r.value=-1e6;r.text="No answer";}
+      }catch{if(r.value===undefined){r.value=-1e6;r.text="No answer";}}
       if(id===run)replies();
     }
   };
