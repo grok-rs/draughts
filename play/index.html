@@ -268,7 +268,7 @@ async function evaluate(id){
       r.text=r.estimate;
       // Said once and not for every move: without the prover or the tables none of them gets an answer.
       // Not said for a position that was left: its proof was stopped for the next one.
-      if(id===run){at.proof=e.message;render();}
+      if(id===run)told(at,e.message);
       return;
     }
     if(id===run)replies();
@@ -626,17 +626,18 @@ document.addEventListener("keydown",e=>{
 });
 
 // Not a `task`: the game goes on while the proof is looked for, and the answer stays with its position.
+// Only the line of the answer changes: drawing the board again would drop a piece that was just picked up.
+const told=(at,text)=>{at.proof=text;if(node===at)$("settled").textContent=text;};
 const asked=new Set();
 $("settle").onclick=async()=>{
   const at=node;
   // A second click would stop the proof of the first and show that as the answer.
   if(asked.has(at))return;
   asked.add(at);
-  at.proof="Looking for a proof…"; render();
-  try{at.proof=proven(at.state.fen[0],await ask("/settle",{fen:root,moves:path(at),ms:PROOF}));}
-  catch(e){at.proof=e.message;}
+  told(at,"Looking for a proof…");
+  try{told(at,proven(at.state.fen[0],await ask("/settle",{fen:root,moves:path(at),ms:PROOF})));}
+  catch(e){told(at,e.message);}
   asked.delete(at);
-  if(node===at)render();
 };
 $("proveall").onchange=()=>{if(exploring&&!over())show(node);};
 $("prove").onclick=()=>task(async()=>{
