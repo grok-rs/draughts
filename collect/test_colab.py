@@ -1,5 +1,5 @@
 """Rehearsal of colab.py with a pretended Colab and Kaggle."""
-import json,os,re,shutil,sys,tempfile,time
+import json,os,re,shutil,sys,tempfile,time,types
 from pathlib import Path
 import numpy as np
 import colab as L
@@ -36,9 +36,13 @@ def sh(*c,limit=0,**k):
 def kaggle(*c,limit=0):
     if c[1]=='create': p=Path(c[3]); m=json.loads((p/'dataset-metadata.json').read_text()); assert len(m['title'])<=50 and len(m['id'].split('/')[1])<=50 and 20<=len(m['subtitle'])<=80 and m['id'] not in w['sets'],m; w['text']=m['description']; w['sets'][m['id']]={x.name:x.stat().st_size for x in p.iterdir()}; return 0,'is being created'
 L.sh,L.subprocess.Popen,L.P.kaggle,L.P.listed=sh,Popen,kaggle,lambda n:w['sets'].get(n,{}); L.log=lambda *t:None
+# The connection of `visit`, pretended: a machine knows how often somebody connected.
+def connect(url,header=(),timeout=0): assert 'X-Colab-Runtime-Proxy-Token: t' in header; n=url.split('/')[2]; assert not w.get('far'); w['open'][n]['visits']=w['open'][n].get('visits',0)+1; return types.SimpleNamespace(close=lambda:None)
+sys.modules.update(requests=types.SimpleNamespace(get=lambda u,**k:types.SimpleNamespace(json=lambda:[dict(id='k',execution_state='busy')])),websocket=types.SimpleNamespace(create_connection=connect),colab_cli=types.ModuleType('colab_cli'))
+sys.modules['colab_cli.common']=types.SimpleNamespace(state=types.SimpleNamespace(get_session=lambda n,missing:types.SimpleNamespace(url=f'https://{n}/',token='t')))
 def ok(t,x): print('ok  ' if x else 'BAD ',t); assert x
 def more(k=1): [m.update(n=m['n']+k) for m in w['open'].values()]
-s=L.load(); L.tick(s); ok('two machines start',len(w['open'])==2); L.tick(s); ok('and no third',len(w['open'])==2)
+s=L.load(); L.tick(s); ok('two machines start',len(w['open'])==2); L.tick(s); ok('and no third',len(w['open'])==2); ok('each is visited once',[m['visits'] for m in w['open'].values()]==[1,1])
 more(); w['cut']=True; L.tick(s); ok('a half download is not kept',not s['shards']); w['cut']=False; w['bad']=True; L.tick(s); ok('a damaged shard is refused',not s['shards'] and not list(L.SHARDS.glob('*'))); w['bad']=False; more(); L.tick(s); 
 print(len(s['shards']),'shards kept'); w['keeps']=False; more(); n=len(s['shards']); L.tick(s); ok('a shard that could not be stored is not counted',len(s['shards'])==n); w['keeps']=True; shutil.rmtree(L.SHARDS); L.tick(s); ok('the first part is published, from the store',len(w['sets'])==1); L.tick(s); a=json.loads((T/'state.json').read_text()); ok('its local files are gone and it is public',a['parts']['1']['state']=='public' and len(a['parts']['1']['names'])+len(w['store'])==len(a['shards'])); print(w['text'][:330])
 s=L.load(); [m.update(done=True) for m in w['open'].values()]; old=set(w['open']); L.tick(s); ok('finished machines are closed and replaced',not old&set(w['open']) and len(w['open'])==2)
@@ -51,4 +55,5 @@ more(); L.tick(s); ok('the state is told',len(told()['machines'])==2 and told()[
 old=set(w['open']); [m.update(seen=time.time()-3*3600) for m in s['machines'].values()]; L.tick(s); ok('hanging machines are replaced',not old&set(w['open']) and len(w['open'])==2)
 s['bad']=3; s['badtime']=time.time(); w['open'].clear(); L.tick(s); ok('after three failures a pause, and the problem is told',not w['open'] and 'three failed' in told()['problem']); s['badtime']-=7*3600; L.tick(s); ok('then one machine is tried',len(w['open'])==1)
 [m.update(n=1,done=True) for m in w['open'].values()]; L.tick(s); L.tick(s); ok('it worked: two play again',len(w['open'])==2 and not told()['problem'])
+w['open'].clear(); w['far']=True; L.tick(s); ok('a visit that fails stops nothing',len(w['open'])==2 and not any(m.get('visited') for m in s['machines'].values())); w['far']=False; L.tick(s); ok('and is made at the next look',all(m.get('visited') for m in s['machines'].values()))
 shutil.rmtree(T); print('all fine')

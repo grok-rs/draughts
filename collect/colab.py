@@ -1,5 +1,5 @@
 """colab.py: one look at two Colab processor machines: fetches finished shards, checks them, publishes them as public Kaggle datasets, starts
-new machines. GitHub runs it on a schedule, see .github/workflows/collect.yml; a machine goes on by itself between two looks.
+new machines. GitHub runs it on a schedule, see .github/workflows/collect.yml; a machine goes on by itself between two looks, see `visit`.
 The branch `stats-colab` keeps the state, and the sessions encrypted; the release `colab-shards` keeps the shards until a part is published.
 A file `stop` in that branch ends it. Never uses graphics cards; stops at FLOOR units."""
 import base64,hashlib,json,os,re,shutil,subprocess,sys,time
@@ -55,8 +55,23 @@ def bring(name):
     return (SHARDS/name).exists()
 def drop(name): (SHARDS/name).unlink(missing_ok=True); sh('gh','release','delete-asset',RELEASE,name,'-y','-R',REPO)
 def hold(n,code):
-    """Hands a cell to the machine and leaves. The cell stays busy as long as the job, and Colab keeps a busy machine."""
+    """Hands a cell to the machine and leaves. The cell stays busy as long as the job."""
     f=D/f'{n}.cell'; f.write_text(code); p=subprocess.Popen(['colab','exec','-s',n,'--timeout','3600'],stdin=open(f),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(45); p.kill(); p.wait(); f.unlink()
+def visit(s):
+    """A second connection to the cell of a new machine, 8 minutes after its start. Without it Colab takes the machine away after 11 minutes,
+    although its cell is busy; with it the machine stays, also when nobody connects again (measured on 2026-12-25)."""
+    new=[(n,m) for n,m in s['machines'].items() if not m.get('visited')]
+    if not new: return
+    import requests,websocket
+    from colab_cli.common import state
+    time.sleep(max(0,max(m['start'] for _,m in new)+480-time.time()))
+    for n,m in new:
+        for again in range(3):
+            try:
+                x=state.get_session(n,True); h={'X-Colab-Runtime-Proxy-Token':x.token}; k=requests.get(x.url.rstrip('/')+'/api/kernels',headers=h,timeout=20).json()[0]
+                c=websocket.create_connection(re.sub('^http','ws',x.url.rstrip('/'))+f"/api/kernels/{k['id']}/channels",header=[f'{a}: {b}' for a,b in h.items()],timeout=20); time.sleep(20); c.close()
+                m['visited']=True; save(s); log(n,'visited, its cell is',k['execution_state']); break
+            except Exception as e: log(n,'could not be visited:',type(e).__name__); time.sleep(10)
 def start(s):
     j=s['next']; n=f'plays-{j}'; s['next']+=1; s['machines'][n]=dict(job=j,start=time.time(),got=0); save(s)
     c,o=sh('colab','new','-s',n); keep()  # at once, so that no machine is forgotten
@@ -122,6 +137,7 @@ def tick(s):
     room=MACHINES if s.get('bad',0)<3 else int(time.time()-s['badtime']>6*3600)
     while not stop and u>FLOOR and len(s['machines'])<room:
         if not start(s): break
+    tell(s,u); keep(); visit(s)  # before publishing, which can take longer than a new machine waits
     publish(s); tell(s,u)
     log(f"units {u}, machines {len(s['machines'])}, positions {sum(a['positions'] for a in s['shards'].values()):,}")
 def tell(s,u):
