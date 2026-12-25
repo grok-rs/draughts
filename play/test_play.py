@@ -1,5 +1,6 @@
 """Integration tests for the built Rust engine, survival solver and Lean checker."""
 import json
+import socket
 import subprocess
 import tempfile
 import threading
@@ -52,7 +53,10 @@ class PlayTests(unittest.TestCase):
 
     def test_settle(self):
         prover = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')})
-        settle = lambda fen, ms, moves=(): prover.settle(self.engine.state(list(moves), fen), ms)
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        self.addCleanup(browser.close)
+        settle = lambda fen, ms, moves=(): prover.settle(self.engine.state(list(moves), fen), ms, page)
         self.assertEqual(settle('W:Wa1:Bc3', 1000), {'verdict': 'loss', 'source': 'tables', 'move': ''})
         self.assertEqual(settle('B:Wa1:Bc3', 1000)['verdict'], 'win')
         self.assertEqual(settle('W:WKa1:BKh6', 1000)['verdict'], 'draw')
@@ -66,25 +70,38 @@ class PlayTests(unittest.TestCase):
         # After the last move there is nothing to prove, and the prover is not asked.
         self.assertEqual(settle('W:Wa1:Bc3', 1000, ['a1-b2', 'c3:a1']), {'verdict': 'loss', 'source': 'rules', 'move': ''})
         with self.assertRaisesRegex(ValueError, 'endgame tables'):
-            Prover({}).settle(self.engine.state([], start()), 1000)
+            Prover({}).settle(self.engine.state([], start()), 1000, page)
         # A prover that panics ends with a signal, as one that is stopped does.
         with tempfile.TemporaryDirectory() as empty, self.assertRaisesRegex(ValueError, 'The prover failed'):
-            Prover({'tables': empty}).settle(self.engine.state([], start()), 1000)
+            Prover({'tables': empty}).settle(self.engine.state([], start()), 1000, page)
 
-    def test_a_later_question_stops_a_proof(self):
-        prover, errors = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
-        def first():
-            try:
-                prover.settle(self.engine.state([], start()), 5000)
-            except ValueError as e:
-                errors.append(str(e))
-        thread = threading.Thread(target=first)
+    def test_proofs_run_side_by_side(self):
+        prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        self.addCleanup(browser.close)
+        ask = lambda: answers.append(prover.settle(self.engine.state([], start()), 1000, page)['verdict'])
+        threads = [threading.Thread(target=ask) for _ in range(2)]
+        began = time.monotonic()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(answers, ['unknown', 'unknown'])
+        self.assertLess(time.monotonic() - began, 1.8)
+
+    def test_a_page_that_hangs_up_stops_its_proof(self):
+        prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        thread = threading.Thread(target=lambda: answers.append(prover.settle(self.engine.state([], start()), 5000, page)))
+        began = time.monotonic()
         thread.start()
-        while not prover.process:
-            time.sleep(0.01)
-        self.assertEqual(prover.settle(self.engine.state([], 'W:Wa1:Bc3'), 1000)['verdict'], 'loss')
+        time.sleep(0.3)
+        browser.close()
         thread.join()
-        self.assertEqual(errors, ['Stopped for another proof'])
+        self.assertEqual(answers, [None])
+        self.assertLess(time.monotonic() - began, 2)
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""

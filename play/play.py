@@ -12,6 +12,7 @@ import random
 import survival
 import json
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -104,10 +105,11 @@ class Prover:
     """Runs puzzles/src/bin/prove.rs in its own process, so that the engine stays free for the game meanwhile."""
 
     def __init__(self, files):
-        self.files, self.lock, self.process = files, threading.Lock(), None
+        self.files = files
 
-    def settle(self, state, ms):
-        """What is settled about a position, for the side to move: win, draw, loss or unknown, and the source of the answer."""
+    def settle(self, state, ms, page):
+        """What is settled about a position, for the side to move: win, draw, loss or unknown, and the source of the answer.
+        None if `page`, the connection of the page that asks, was closed first."""
         if state["result"] != "*":
             return {"verdict": "loss" if state["result"].endswith("wins") else "draw", "source": "rules", "move": ""}
         if not PROVE.exists():
@@ -118,26 +120,20 @@ class Prover:
             f.write(state["fen"] + "\n")
             f.flush()
             command = [PROVE, f.name, "--ms", str(ms)] + [word for name, path in self.files.items() for word in ("--" + name, path)]
-            with self.lock:
-                # One at a time: a page that leaves a position does not wait for its answer, and each proof may take its whole limit.
-                if self.process:
-                    self.process.kill()
-                mine = self.process = subprocess.Popen(command, stdout=subprocess.PIPE, text=True)
-            try:
+            with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+                # The prover writes once, its answer, and a page sends nothing after its question. So the prover can be read when it
+                # answered or failed, and the page when it hung up: it left the position, and the proof would run to its limit for nobody.
                 # Opening the tables and the network takes 0.03 s when they were read before; the rest is for a cold disk.
-                output = mine.communicate(timeout=ms / 1000 + 10)[0]
-            except subprocess.TimeoutExpired:
-                mine.kill()
-                mine.communicate()
-                raise ValueError("The prover did not answer in time")
-        # Only a program that failed is asked whether it was replaced: one that ended well keeps its answer.
-        if mine.returncode:
-            # The return code does not tell a stop from a failure: puzzles is built with panic = "abort", which ends with a signal too.
-            # Under the lock, because the question that stops this one takes its place only after the kill.
-            with self.lock:
-                replaced = self.process is not mine
-            if replaced:
-                raise ValueError("Stopped for another proof")
+                ready = select.select([process.stdout, page], [], [], ms / 1000 + 10)[0]
+                if page in ready or not ready:
+                    process.kill()
+                output = process.stdout.read()
+        if page in ready:
+            return None
+        if not ready:
+            raise ValueError("The prover did not answer in time")
+        # Both stops have returned above, so this is a failure: puzzles is built with panic = "abort", which ends with a signal too.
+        if process.returncode:
             raise ValueError("The prover failed. What it wrote is in the terminal of play.py")
         row = json.loads(output)
         return {"verdict": row["verdict"], "source": row["source"], "move": row["move"]}
@@ -284,7 +280,10 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.proofs[canonical,request["side"]] = verdict,nodes
                 result = {"verdict": verdict}
             elif self.path == "/settle":
-                result = self.server.prover.settle(self.server.engine.state(moves, fen), min(max(int(request["ms"]), 100), 60000))
+                result = self.server.prover.settle(self.server.engine.state(moves, fen), min(max(int(request["ms"]), 100), 60000), self.connection)
+                # Nobody reads the answer to a page that hung up.
+                if result is None:
+                    return
             elif self.path == "/state":
                 result = self.server.engine.state(moves, fen)
             elif self.path == "/go":

@@ -25,9 +25,9 @@ computer until *Continue*. *Explore moves* lets you move both sides and shows wh
 move, the best one marked. *Delete from here* removes a move and all that follows it.
 
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
-the endgame tables or from a search that ends on them, or a draw that is proved and checked. *Prove each move* does the
-same for every move while exploring. A win or a loss counts the moves without a capture or a man's move so far, but
-not repetitions, nor the moves already made of three kings against one or of a five-move ending. Both need `cd puzzles && cargo build --release` and the endgame tables, and are not
+the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
+same for every move, for up to 3 seconds each, until the position is left. A win or a loss counts the moves without a capture or a man's move so far, but
+not repetitions, nor the moves already made of three kings against one or of a five-move ending. It needs `cd puzzles && cargo build --release` and the endgame tables, and is not
 on the website.
 
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
