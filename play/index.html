@@ -222,6 +222,8 @@ async function show(n){
   }catch(err){
     if(id!==run)return;
     auto=false; if(node)render(); say(()=>cause(err));
+    // The move that failed stopped the estimates of this position, and the moves are not shown without them.
+    if(node&&exploring&&!over())await evaluate(id);
   }
 }
 async function think(){
@@ -232,6 +234,9 @@ async function think(){
   }
   return ask("/go",about);
 }
+// Longer than the longest "Engine thinks": a move the computer was thinking about when Explore was switched on still holds the engine,
+// and a move that got "No answer" is not asked about again.
+const LATE=15000;
 // What each possible move is worth to the side that makes it: `text` in English, which `replies` translates.
 async function evaluate(id){
   const at=node, moves=path(at);
@@ -244,17 +249,20 @@ async function evaluate(id){
       // A position that is left and entered again while its estimates are on their way is asked about twice.
       // The answer that comes later does not replace the first: a proof may already stand on it.
       if(r.value===undefined)try{
-        r.state=await ask("/state",about);
+        r.state=await ask("/state",about,AbortSignal.timeout(LATE));
         if(r.state.result!=="*"){
           const won=r.state.result.endsWith("wins");
           r.value=won?1e5:0; r.text=won?"Wins":"Draw";
         }else{
-          const a=await ask("/go",{...about,ms:150,nodes:25000});
+          const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
           // A win score counts plies, so it is turned into a value above every estimate in men, fewer plies first.
           // With endgame tables the plies of a table win are counted to the table, not to the end of the game.
           if(r.value===undefined){r.value=a.kind==="win"?-Math.sign(a.score)*(1e5-Math.abs(a.score)):-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);}
         }
       }catch{if(r.value===undefined){r.value=-1e6;r.text="No answer";}}
+      // Once for a position, before replies() first shows the moves. A proof changes the mark of the best move, not the places.
+      // A flag, because a position that is left and entered again while estimates are on their way is evaluated twice.
+      if(!at.sorted&&at.replies.every(r=>r.value!==undefined)){at.sorted=true;at.replies.sort((a,b)=>b.value-a.value);}
       if(id===run)replies();
     }
   };
@@ -294,14 +302,16 @@ function replies(){
   const box=$("replies");
   box.hidden=!exploring;
   if(box.hidden)return;
-  // The moves keep their places: somebody may be about to click one.
+  // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const title=document.createElement("p"), all=over()?[]:node.replies||[], ready=all.every(r=>r.value!==undefined);
   // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
   const cap=node.settled==="draw"?0:Infinity, best=ready?Math.max(...all.map(r=>Math.min(r.value,cap))):NaN;
   title.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
-  box.replaceChildren(title,...all.map(r=>{
+  const marks={"…":T("Looking for a proof…"),"?":T("Not settled in {n} s",{n:EACH/1000}),"draw ✓":T("Proven draw, checked a second time")};
+  box.replaceChildren(title,...(ready?all:[]).map(r=>{
     const b=document.createElement("button"), worth=document.createElement("span");
     b.textContent=r.move; worth.textContent=inWords(r.text)+(r.mark?" "+T(r.mark):"")+(r.source?" · "+T(r.source):""); b.append(worth);
+    b.title=marks[r.mark]||"";
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
     if(Math.min(r.value,cap)===best)b.classList.add("best");
     b.value=r.move; b.onclick=()=>show(child(node,r.move,r.state));
@@ -571,7 +581,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
+  let id; if(!editing){id=++run;auto=false;render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
@@ -588,7 +598,11 @@ async function take(i){
     const number=""+(i+1), all=library.length>1&&""+library.length, line=game.node.parent;
     const what=()=>all?T("Game {number} of {all}",{number,all}):line?T("Game imported"):T("Board imported");
     write(told,()=>[what(),versus(game.tags)].filter(Boolean).join(": ").replace(/\.$/,"")+". "+(game.problem?.()??""));
-  }catch(err){const many=library.length>1;write(told,()=>many?T("Game {number}: {why}",{number:""+(i+1),why:cause(err)}):cause(err));}
+  }catch(err){
+    const many=library.length>1;write(told,()=>many?T("Game {number}: {why}",{number:""+(i+1),why:cause(err)}):cause(err));
+    // The estimates that were stopped for the import are asked for again: the moves are not shown without them.
+    if(id===run&&exploring)show(node);
+  }
   $("games").selectedIndex=current;
 }
 const bring=read=>task(async()=>{
