@@ -22,13 +22,14 @@ Who plays can change at any time: player against computer, player against player
 board* turns the board around. The game is kept as a tree, so going back and playing another move begins a variation and
 loses nothing; click a move to see its position, or use the arrow keys, Home and End. Looking at a position stops the
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
-move, the best one marked. A forced win or loss is given in plies, moves of either side, counting the move itself. A win
-known only from the endgame tables has no such count and reads *Wins* or *Loses*. With `play.py`, pointing at a move shows
-the line that the search expects after it. *Delete from here* removes a move and all that follows it.
+move, sorted by that estimate, and the best one marked. A forced win or loss is given in plies, moves of either side,
+counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
+*Wins* or *Loses*. With `play.py`, pointing at a move shows the line that the search expects after it. *Delete from here*
+removes a move and all that follows it.
 
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
 the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
-same for every move not already shown as "Wins" or "Loses", for up to 3 seconds each, until the position is left: ✓ marks
+same for every move not already shown as a win or a loss, for up to 3 seconds each, until the position is left: ✓ marks
 a draw that is proved and checked, ? a move not settled in that time. Of the game before, only the plies without a
 capture or a man's move are counted, and no other drawing rule. It needs `cd puzzles && cargo build --release` and the
 endgame tables, and is not on the website.
