@@ -19,7 +19,9 @@ main { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px; justify-c
 .sq.to::after { content:""; position:absolute; inset:36%; border-radius:50%; background:var(--mark); }
 .sq:focus-visible { outline:3px solid var(--mark); outline-offset:-3px; }
 .sq i { position:absolute; left:4px; bottom:2px; font-style:normal; font-size:11px; color:rgb(255 255 255 / .7); }
-.p { position:absolute; inset:11%; border-radius:50%; display:grid; place-items:center; font-size:min(5vw,34px); }
+.p { position:absolute; inset:11%; border-radius:50%; }
+/* The crown of gif.js, drawn and not written: a character stands at another height in the font of every system. */
+.p.k::before { content:""; position:absolute; inset:30% 25.5%; background:currentColor; clip-path:polygon(9.1% 94.4%,90.9% 94.4%,100% 22.2%,72.7% 55.6%,50% 0,27.3% 55.6%,0 22.2%); }
 .p.w { background:#f8f4e8; color:#8a6a14; box-shadow:inset 0 0 0 4px #ddd3b8,0 2px 3px rgb(0 0 0 / .35); }
 .p.b { background:#2a2725; color:#e8bf4d; box-shadow:inset 0 0 0 4px #4a4542,0 2px 3px rgb(0 0 0 / .35); }
 aside { width:300px; display:flex; flex-direction:column; gap:14px; }
@@ -119,7 +121,6 @@ html {scrollbar-gutter:stable}
 .match #tools {display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 .match #tools button {position:relative;aspect-ratio:1;padding:0;border:0;border-radius:12px;background:var(--dark);font-size:26px;line-height:1}
 .match #tools button:last-child {background:var(--light);color:#7a3b22}
-.match #tools .p {font-size:26px}
 .match #tools button[aria-pressed=true] {box-shadow:0 0 0 3px var(--page),0 0 0 6px #364426}
 .match #film .row {margin-bottom:8px}
 .match #link {margin-bottom:8px}

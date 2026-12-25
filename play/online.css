@@ -6,7 +6,6 @@
 .online form {display:grid;gap:10px;margin:0} .online form label,.online .row > * {min-width:0}
 .online button {font:inherit;color:inherit;cursor:pointer}
 .online input:not([type]),.online #link {display:block;width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:16px;background:#f3ead9;color:var(--ink)}
-.online #board {container-type:inline-size} .online #board .p {font-size:5.2cqi}  /* the crown belongs to the board, not to the window */
 .match.online :is(input,select) {font-size:16px}  /* an iPhone zooms in on anything smaller */
 .online input::placeholder {color:var(--soft);opacity:.75}
 .online .first,.online aside button.first {background:#364426;color:var(--page);border:1px solid #364426;border-radius:16px;padding:10px;font-weight:700}

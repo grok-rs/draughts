@@ -67,7 +67,7 @@ class Board {
       sq.dataset.sq = name;
       const p = at[name];
       sq.ariaLabel = name + (p ? `, ${p.color === "W" ? "white" : "black"} ${p.king ? "king" : "man"}` : "");
-      sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}">${p.king ? "♛" : ""}</span>` : "");
+      sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}${p.king ? " k" : ""}"></span>` : "");
       if (marked.includes(name)) sq.classList.add("last");
       if (can.has(name)) sq.classList.add("can");
       if (here === name || hint === name || (picks && picks[0].path[0] === name)) sq.classList.add("sel");
