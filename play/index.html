@@ -259,8 +259,9 @@ async function evaluate(id){
     try{
       const a=await ask("/settle",{fen:root,moves:[...moves,r.move],ms:PROOF});
       r.proved=a.verdict;
-      // The verdict is for the side that answers the move. Only a draw gets the mark: it alone is checked a second time.
-      if(a.verdict==="draw")r.text=r.estimate+" draw ✓";
+      // The verdict is for the side that answers the move. Only a draw from the proof gets the mark: it alone is checked a second time.
+      // A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
+      if(a.verdict==="draw"){r.value=0;r.text=a.source==="proof"?r.estimate+" draw ✓":"Draw · "+a.source;}
       else if(a.verdict==="unknown")r.text=r.estimate+" ?";
       else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
     }catch(e){
