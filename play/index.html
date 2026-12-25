@@ -218,12 +218,9 @@ async function show(n){
         :T("{score} men",{score:inWords((a.score/100).toFixed(2))}));
       await enter(next,id);
     }
-    if(id===run&&exploring&&!over())await evaluate(id);
   }catch(err){
     if(id!==run)return;
     auto=false; if(node)render(); say(()=>cause(err));
-    // The move that failed stopped the estimates of this position, and the moves are not shown without them.
-    if(node&&exploring&&!over())await evaluate(id);
   }
 }
 async function think(){
@@ -238,17 +235,18 @@ async function think(){
 // and a move that got "No answer" is not asked about again.
 const LATE=15000;
 // What each possible move is worth to the side that makes it: `text` in English, which `replies` translates.
-async function evaluate(id){
-  const at=node, moves=path(at);
+// The estimates belong to the position and are asked for while it is explored on the board: once at a time, whatever else the player does meanwhile.
+// render() starts them, so that "evaluating…" is not shown without them.
+const evaluate=at=>at.estimates??=(async()=>{
+  // The root is kept: another game may be opened between two questions.
+  const moves=path(at), from=root;
   at.replies??=at.state.moves.map(move=>({move,text:"…"}));
   const open=at.replies.filter(r=>r.value===undefined);
   await wait(open.length?250:0);  // not for every position that is only passed
   const work=async()=>{
-    for(let r;id===run&&(r=open.shift());){
-      const about={fen:root,moves:[...moves,r.move]};
-      // A position that is left and entered again while its estimates are on their way is asked about twice.
-      // The answer that comes later does not replace the first: a proof may already stand on it.
-      if(r.value===undefined)try{
+    for(let r;node===at&&exploring&&(r=open.shift());){
+      const about={fen:from,moves:[...moves,r.move]};
+      try{
         r.state=await ask("/state",about,AbortSignal.timeout(LATE));
         if(r.state.result!=="*"){
           const won=r.state.result.endsWith("wins");
@@ -257,28 +255,26 @@ async function evaluate(id){
           const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
           // A win score counts plies, so it is turned into a value above every estimate in men, fewer plies first.
           // With endgame tables the plies of a table win are counted to the table, not to the end of the game.
-          if(r.value===undefined){
-            // A win known only from the endgame tables has a line shorter than its count, and gets no number.
-            // The website has no tables and sends no line.
-            const counted=a.kind==="win"&&!(a.pv&&a.pv.length<Math.abs(a.score));
-            // It stands below every counted win, as in the engine, because nobody knows how long it takes.
-            r.value=a.kind==="win"?-Math.sign(a.score)*((counted?1e5:95e3)-Math.abs(a.score)):-a.score;
-            // The engine counts from the position after the move; the player counts the move too.
-            if(counted)r.plies=Math.abs(a.score)+1;
-            r.text=counted?(r.value>0?"Win {n} ply":"Loss {n} ply"):a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
-            // A hint with the move alone would say nothing.
-            r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";
-          }
+          // A win known only from the endgame tables has a line shorter than its count, and gets no number.
+          // The website has no tables and sends no line.
+          const counted=a.kind==="win"&&!(a.pv&&a.pv.length<Math.abs(a.score));
+          // It stands below every counted win, as in the engine, because nobody knows how long it takes.
+          r.value=a.kind==="win"?-Math.sign(a.score)*((counted?1e5:95e3)-Math.abs(a.score)):-a.score;
+          // The engine counts from the position after the move; the player counts the move too.
+          if(counted)r.plies=Math.abs(a.score)+1;
+          r.text=counted?(r.value>0?"Win {n} ply":"Loss {n} ply"):a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);
+          // A hint with the move alone would say nothing.
+          r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";
         }
-      }catch{if(r.value===undefined){r.value=-1e6;r.text="No answer";}}
-      // Once for a position, before replies() first shows the moves. A proof changes the mark of the best move, not the places.
-      // A flag, because a position that is left and entered again while estimates are on their way is evaluated twice.
-      if(!at.sorted&&at.replies.every(r=>r.value!==undefined)){at.sorted=true;at.replies.sort((a,b)=>b.value-a.value);}
-      if(id===run)replies();
+      }catch{r.value=-1e6;r.text="No answer";}
+      // With the last estimate, before replies() shows the moves. A proof changes the mark of the best move, not the places.
+      if(at.replies.every(r=>r.value!==undefined))at.replies.sort((a,b)=>b.value-a.value);
+      if(node===at)replies();
     }
   };
-  await Promise.all(Array.from({length:4},work));
-}
+  // Whatever goes wrong, the position can be asked about again.
+  try{await Promise.all(Array.from({length:4},work));}finally{at.estimates=null;}
+})();
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
 // Says no more than was established: only a draw is a proof that was checked, see puzzles/src/bin/prove.rs.
@@ -300,6 +296,7 @@ function render(){
   $("pause").disabled=exploring||over()||!computer(turn);
   $("explore").setAttribute("aria-pressed",exploring);
   write($("explore"),()=>exploring?T("Stop exploring"):T("Explore moves"));
+  if(exploring&&!over())evaluate(node);
   buttons(); replies(); tree(); range();
   const must=()=>moves[0]?.includes(":")?" "+T("A capture is required."):"", whose=()=>turn==="W"?T("White to move."):T("Black to move.");
   say(()=>over()?caption(fen,result):
@@ -592,7 +589,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  let id; if(!editing){id=++run;auto=false;render();}  // the game waits meanwhile
+  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
@@ -611,8 +608,6 @@ async function take(i){
     write(told,()=>[what(),versus(game.tags)].filter(Boolean).join(": ").replace(/\.$/,"")+". "+(game.problem?.()??""));
   }catch(err){
     const many=library.length>1;write(told,()=>many?T("Game {number}: {why}",{number:""+(i+1),why:cause(err)}):cause(err));
-    // The estimates that were stopped for the import are asked for again: the moves are not shown without them.
-    if(id===run&&exploring)show(node);
   }
   $("games").selectedIndex=current;
 }
@@ -666,7 +661,7 @@ async function each(at){
   const stop=new AbortController(), moves=path(at), from=root;
   moving={at,stop};
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
-  while(!stop.signal.aborted&&!at.replies?.every(r=>r.value!==undefined))await wait(100);
+  await at.estimates;
   const open=stop.signal.aborted?[]:at.replies.filter(r=>!r.proved&&r.state?.result==="*"&&Math.abs(r.value)<=5e4);
   const work=async()=>{
     for(let r;!stop.signal.aborted&&(r=open.shift());){
