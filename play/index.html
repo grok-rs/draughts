@@ -278,7 +278,9 @@ const PROOF=10000;
 // Says no more than was established: only a draw is a proof that was checked, see puzzles/src/bin/prove.rs.
 const proven=(turn,{verdict,source,move})=>verdict==="unknown"?"Not settled in "+PROOF/1000+" s":
   verdict==="draw"?(source==="proof"?"Proven draw":"Draw"):name(verdict==="win"?turn:turn==="W"?"B":"W")+" wins"+
-  (source==="tables"?", by the endgame tables":source==="search"?", found by the search":"")+(move?" · "+move:"");
+  (source==="tables"?", by the endgame tables":source==="search"?", found by the search":"")+
+  // The move is that of the side to move: for the loser it would stand beside the winner's name.
+  (move&&verdict==="win"?" · "+move:"");
 
 function render(){
   const {fen,moves,result}=node.state, turn=fen[0], byHand=exploring||!auto||!computer(turn);
