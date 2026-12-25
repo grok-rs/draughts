@@ -4,8 +4,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
-  'rvb.js','style.css','women.json']);
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
+  'rvb.js','style.css','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
@@ -100,6 +100,14 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
     part.draw(scene,last ? part.differ(last,scene) : part.whole); full.draw(scene); last = scene;
     assert.ok(Buffer.from(part.pen.data.buffer).equals(Buffer.from(full.pen.data.buffer)));
   }
+}
+// The words under the board are in the language of the link, also when GIFs in several languages are asked for at once.
+{
+  const line = [{fen:initial},{move:'c3-b4'}], codes = ['2','2u','2r'].map(sign => writeCode(line,'W').replace(/^2/,sign));
+  const alone = []; for (const code of codes) alone.push(Buffer.from(await make(code)));
+  assert.deepEqual(codes.map(code => readCode(code).words),['en','uk','ru']);
+  assert.ok(alone.every((gif,i) => alone.every((other,k) => i===k || !gif.equals(other))));
+  (await Promise.all(codes.map(make))).forEach((gif,i) => assert.ok(alone[i].equals(Buffer.from(gif))));
 }
 console.log('Passed GIFs from links.');
 

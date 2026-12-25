@@ -2,6 +2,7 @@
 // database, and time comes from `now`, so tests own the clock. ONLINE.md says what the answers contain.
 import {AsyncLocalStorage} from "node:async_hooks";
 import {createHash, randomInt} from "node:crypto";
+import {WORDS} from "./words.mjs";
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const CLOCKS = {"3+2": {base: 180, inc: 2}, "5+3": {base: 300, inc: 3}, "10+5": {base: 600, inc: 5}, "15+10": {base: 900, inc: 10}};
@@ -408,8 +409,10 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
   const running = room => room.state === "playing" || no("The game is over.", 409);
 
   // Nobody is called like a bot, like the site itself, or like what the page writes in the place of a name.
-  const plain = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), taken = new Set([...bots.bots.map(b => b.name), "Admin", "Administrator", "Moderator", "Bot", "Free place"].map(plain));
-  const nameOf = (name, id) => { const clean = cleanName(name); return clean && !taken.has(plain(clean)) ? clean : guest(id); };
+  const plain = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), reserved = [...bots.bots.map(b => b.name), DELETED.name, "Admin", "Administrator", "Moderator", "Bot", "Free place"];
+  // The pages show these names in other languages, so nobody may have them there either.
+  const taken = new Set(reserved.flatMap(name => [name, ...(WORDS[name] ?? [])]).map(plain)), GUEST = /^(гість|гость) ?\d{4}$/i;
+  const nameOf = (name, id) => { const clean = cleanName(name); return clean && !taken.has(plain(clean)) && !GUEST.test(clean) ? clean : guest(id); };
   const synced = new Map();  // the names that are known to be in the records, so that most greetings need no read
   const acts = {
     async hello({name, where, code, rooms: asks}, me) {

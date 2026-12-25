@@ -10,7 +10,7 @@ letters = {}
 # The sizes are those of gif.js times its ZOOM.
 for name, file, size in (('10px', 'NotoSans-Regular.ttf', 15), ('bold 18px', 'NotoSans-Bold.ttf', 27)):
     font = ImageFont.truetype(FONTS/file, size)
-    for c in 'abcdefgh12345678' if name == '10px' else [chr(n) for n in range(32, 127)] + ['·', '…']:
+    for c in 'abcdefgh12345678' if name == '10px' else [chr(n) for n in [*range(32, 127), *range(0x410, 0x450)]] + list('·…–’«»ЁёІіЇїЄєҐґ'):
         left, top, right, bottom = font.getbbox(c, anchor='ls')
         wide, high = max(0, right - left), max(0, bottom - top)
         image = Image.new('L', (max(1, wide), max(1, high)))

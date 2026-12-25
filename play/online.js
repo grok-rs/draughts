@@ -3,9 +3,8 @@
 const $ = id => document.getElementById(id), SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, AWAY = 90 * SECOND;
 const other = {W: "B", B: "W"}, color = {W: "White", B: "Black"}, seat = {W: "white", B: "black"};
 const main = document.querySelector("main"), wait = ms => new Promise(done => setTimeout(done, ms));
-const count = (n, one, many = one + "s") => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
-const pace = clock => clock ? clock.base / 60 + "+" + clock.inc : "No clock";
-const paceInWords = clock => clock ? `${clock.base / 60} minutes + ${clock.inc} s a move` : "no clock";
+const pace = clock => clock ? clock.base / 60 + "+" + clock.inc : T("No clock");
+const paceInWords = clock => clock ? T("{n} minutes + {s} s a move", {n: clock.base / 60, s: clock.inc}) : T("no clock");
 const minutes = ms => { const s = Math.max(0, Math.ceil(ms / SECOND)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 
 // An element with text or other elements in it.
@@ -40,7 +39,7 @@ async function send(path, body) {
   const answer = await fetch(path, {...how, signal: AbortSignal.timeout(15 * SECOND)});
   const said = await answer.json().catch(() => null);
   if (answer.ok && said) return said;
-  const busy = answer.status === 429, text = said?.error || (busy ? "That was too much at once. Please wait a minute." : "The server does not answer.");
+  const busy = answer.status === 429, text = T(said?.error || (busy ? "That was too much at once. Please wait a minute." : "The server does not answer."));
   throw Object.assign(new Error(text), {status: answer.status, off: said?.off, rests: said?.rests, code: said?.code, told: busy || !!said?.error && (answer.status < 500 || !!said.rests)});
 }
 const act = (what, more) => send("/online/act", {token: token(), act: what, ...more});
@@ -57,7 +56,7 @@ function tell(text) {
   $("told").textContent = text; clearTimeout(telling);
   telling = setTimeout(() => { $("told").textContent = ""; }, 3000 + 60 * text.length);
 }
-const problem = err => tell(err.told || err.off ? err.message : "No connection. Please try again.");
+const problem = err => tell(err.told || err.off ? err.message : T("No connection. Please try again."));
 
 // One thing at a time: a second press of the same button, or of another one, does nothing until there is an answer.
 let working = false;
@@ -69,16 +68,16 @@ async function doing(task) {
   working = false; main.classList.remove("working");
 }
 
-async function copy(text, what) {
+async function copy(text, done) {
   try { await navigator.clipboard.writeText(text); }
   catch {
     const field = make("textarea", {value: text}), now = document.activeElement;
     document.body.append(field); field.select();
-    const done = document.execCommand("copy");
+    const copied = document.execCommand("copy");
     field.remove(); now?.focus();
-    if (!done) return tell("The browser did not allow copying.");
+    if (!copied) return tell(T("The browser did not allow copying."));
   }
-  tell(what + " copied.");
+  tell(done);
 }
 
 
@@ -90,7 +89,6 @@ let hall = null;      // the last answer about the lobby
 let room = null;      // the last answer about the room
 let code = "";        // of the room
 let timer, beats = 0, failed = 0, trouble = "", greeted = 0, touched = Date.now();
-const LOST = "Connection lost, trying again";
 
 // The title of the page. A game of one's own elsewhere that waits comes first: the tab may be behind others.
 let title = "", calls = "";
@@ -107,7 +105,7 @@ function arrive(first) {
 function lay(what) {
   where = what; room = null;
   main.replaceChildren($("t-" + what).content.cloneNode(true)); main.className = what;
-  entitle("Play online: Russian draughts");
+  entitle(T("Play online: Russian draughts"));
   back();
 }
 function go(path, first) {
@@ -143,16 +141,16 @@ async function beat() {
     failed = 0;
   } catch (err) {
     if (at !== visit) return;
-    if (err.rests) return notice("Online play rests until tomorrow", err.message, ["Play the computer", "/"], ["Solve puzzles", "/puzzles"]);
-    if (err.off) return notice("Online play is not switched on yet", "Everything else is ready for you.", ["Play the computer", "/"], ["Solve puzzles", "/puzzles"]);
-    if (err.status === 404 && where === "room") return notice("There is no such room", "It ended some time ago, the invitation has run out, or a letter is missing in the link.", ["Play somebody else", "/online"], ["Play the computer", "/"]);
-    failed++; trouble = err.told ? err.message : LOST;
+    if (err.rests) return notice(T("Online play rests until tomorrow"), err.message, [T("Play the computer"), "/"], [T("Solve puzzles"), "/puzzles"]);
+    if (err.off) return notice(T("Online play is not switched on yet"), T("Everything else is ready for you."), [T("Play the computer"), "/"], [T("Solve puzzles"), "/puzzles"]);
+    if (err.status === 404 && where === "room") return notice(T("There is no such room"), T("It ended some time ago, the invitation has run out, or a letter is missing in the link."), [T("Play somebody else"), "/online"], [T("Play the computer"), "/"]);
+    failed++; trouble = err.told ? err.message : "";
   }
   if (mine === beats && at === visit) later();
 }
 function later() {
   clearTimeout(timer);
-  put($("net"), failed ? trouble : "");
+  put($("net"), failed ? trouble || T("Connection lost, trying again") : "");
   const next = rest(), most = failed ? Math.max(next, Math.min(15 * SECOND, next * 2 ** failed)) : next;
   if (most < Infinity) timer = setTimeout(beat, most);
 }
@@ -191,7 +189,7 @@ async function greet() {
     }
     if (at !== visit) return;
     if (stranger && room) draw();
-    if ($("name")) $("name").placeholder = answer.name;
+    if ($("name")) $("name").placeholder = called(answer);
     back();
   } catch {}  // the questions for news say when the connection is lost
 }
@@ -231,39 +229,42 @@ function back() {
   const mine = where === "notice" ? [] : elsewhere().map(newest).filter(r => !ended.has(r.code));
   // People come first: a bot can wait.
   const r = mine.find(calling) || mine.find(r => r.state === "playing" && !withBot(r)) || mine.find(r => r.state === "open") || mine.find(myMove) || mine[0], foe = r && (r.white?.id === me.id ? r.black : r.white);
-  calls = r && calling(r) ? `● ${named(foe)} waits for your move` : ""; entitle();
+  calls = r && calling(r) ? T("● {name} waits for your move", {name: named(foe)}) : ""; entitle();
   $("mygame").hidden = !r;
   if (!r) return;
   const [text, link] = $("mygame").children;
-  put(text, r.state === "open" ? r.private ? "Your room waits for your friend." : "Your room is open." : myMove(r) ? r.count < 2 ? `${named(foe)} has come and waits for your move.` : `${named(foe)} waits for your move.` : `Your game with ${named(foe)} goes on.`);
-  link.href = "/r/" + r.code; put(link, r.state === "open" ? "Open it" : "Go back");
+  put(text, r.state === "open" ? T(r.private ? "Your room waits for your friend." : "Your room is open.")
+    : T(!myMove(r) ? "Your game with {name} goes on." : r.count < 2 ? "{name} has come and waits for your move." : "{name} waits for your move.", {name: named(foe)}));
+  link.href = "/r/" + r.code; put(link, T(r.state === "open" ? "Open it" : "Go back"));
 }
 
 // Tells the server the name in the field, if it is a new one. The server leaves out signs that a name cannot have.
 async function introduce() {
-  const name = $("name").value.trim().replace(/\s+/g, " ");
+  const typed = $("name").value.trim().replace(/\s+/g, " "), own = me.name || recall("name") || "", name = typed === called({name: own}) ? own : typed;
   if (me.id && me.name && (name ? name === me.name : !recall("name"))) return;
   const answer = await act("hello", {name, where: "lobby", ...(code && {code})});
   keep("name", name && answer.name); me.id = answer.id; me.name = answer.name;
   if (!name || name === answer.name) return;
-  if ($("name")) $("name").value = answer.name;
-  tell(`You play as “${answer.name}”.`);
+  if ($("name")) $("name").value = called(answer);
+  tell(T("You play as “{name}”.", {name: called(answer)}));
 }
 function nameField() {
-  $("name").value = recall("name") || ""; $("name").placeholder = me.name || "Guest";
+  $("name").value = called({name: recall("name") || ""}); $("name").placeholder = called(me) || T("Guest");
   $("name").onchange = () => introduce().catch(() => {});
 }
 const tag = p => "#" + p.id.slice(0, 4);
+// A name as the page shows it. The server gives some in English: those of the bots, of guests and of whoever has gone.
+const called = p => p.bot || p.id === null ? T(p.name) : p.name.replace(/^Guest (\d{4})$/, (all, number) => T("Guest {number}", {number}));
 // A name inside a sentence. The two signs around it keep one that is written from right to left in its place.
-const named = p => p ? `\u2068${p.name}\u2069` : "…";
+const named = p => p ? `\u2068${called(p)}\u2069` : "…";
 // A name that opens a card about the player. `twins` are others nearby: with the same name both get a tag.
 function person(p, twins = []) {
-  if (!p) return make("span", {className: "who none"}, "Free place");
+  if (!p) return make("span", {className: "who none"}, T("Free place"));
   const same = !p.bot && p.id && twins.some(t => t && t.id !== p.id && t.name === p.name);
-  const inside = [make("bdi", {}, p.name), p.bot && make("small", {}, "bot"), same && make("small", {}, tag(p))];
+  const inside = [make("bdi", {}, called(p)), p.bot && make("small", {}, T("bot")), same && make("small", {}, tag(p))];
   return p.bot || !p.id ? make("span", {className: "who"}, ...inside) : make("button", {type: "button", className: "who", onclick: () => card(p)}, ...inside);
 }
-const twoBots = r => r.white?.bot && r.black?.bot && "Two bots";
+const twoBots = r => r.white?.bot && r.black?.bot && T("Two bots");
 // Two names in one line. Where there is no room for both, the longer one is cut. Of two bots the line below tells.
 function pair(a, b, between = "–") {
   const names = [person(a, [b]), person(b, [a])];
@@ -271,23 +272,24 @@ function pair(a, b, between = "–") {
   for (const el of names) if (el.textContent.length > 9) { el.style.flexShrink = el.textContent.length ** 2; el.style.minWidth = "4em"; } else el.style.flexShrink = 0;
   return make("span", {className: "pair"}, names[0], make("span", {}, between), names[1]);
 }
-const tally = p => `${p.won || 0} won, ${p.drawn || 0} drawn, ${p.lost || 0} lost`, sum = p => p ? p.won + p.drawn + p.lost : 0;
+const tally = (p, short) => T(short ? "{won} won, {drawn} drawn, {lost} lost##short" : "{won} won, {drawn} drawn, {lost} lost", {won: String(p.won || 0), drawn: String(p.drawn || 0), lost: String(p.lost || 0)});
+const sum = p => p ? p.won + p.drawn + p.lost : 0;
 
 function record(p) {
-  return [p.games ? `Rating ${Math.round(p.rating)}. ${count(p.games, "rated game")}: ${tally(p)}.` : "No rated games yet.",
-    p.streak > 1 && `${p.streak} wins in a row.`, sum(p.friends) && `Without rating: ${tally(p.friends)}.`, sum(p.bots) && `Against bots: ${tally(p.bots)}.`].filter(Boolean).join(" ");
+  return [p.games ? T("Rating {rating}. {n} rated {n|game|games}: {results}.", {rating: String(Math.round(p.rating)), n: p.games, results: tally(p)}) : T("No rated games yet."), p.streak > 1 && T("{n} wins in a row.", {n: p.streak}),
+    sum(p.friends) && T("Without rating: {results}.", {results: tally(p.friends)}), sum(p.bots) && T("Against bots: {results}.", {results: tally(p.bots)})].filter(Boolean).join(" ");
 }
 async function card(p) {
-  $("cardname").replaceChildren(make("bdi", {}, p.name), make("small", {}, tag(p)));
-  $("cardabout").textContent = "One moment…"; $("cardgames").replaceChildren();
+  $("cardname").replaceChildren(make("bdi", {}, called(p)), make("small", {}, tag(p)));
+  $("cardabout").textContent = T("One moment…"); $("cardgames").replaceChildren();
   if (!$("card").open) $("card").showModal();
   try {
     const about = await send("/online/player?id=" + encodeURIComponent(p.id));
     if (!$("cardname").textContent.endsWith(tag(p))) return;
     $("cardabout").textContent = record(about);
     const now = (hall?.live || []).filter(r => where === "lobby" && [r.white?.id, r.black?.id].includes(p.id));
-    fill($("cardgames"), [...now, ...about.recent], r => r.state ? playing(r) : finished(r), "No finished public games yet.");
-  } catch (err) { $("cardabout").textContent = err.status === 404 ? "Nothing is known about this player." : "No connection. Please try again."; }
+    fill($("cardgames"), [...now, ...about.recent], r => r.state ? playing(r) : finished(r), T("No finished public games yet."));
+  } catch (err) { $("cardabout").textContent = T(err.status === 404 ? "Nothing is known about this player." : "No connection. Please try again."); }
 }
 $("shut").onclick = () => $("card").close();
 $("card").onclick = e => { if (e.target === $("card")) $("card").close(); };  // beside the card
@@ -316,28 +318,32 @@ function fill(box, items, row, empty) {
 const small = (...texts) => make("small", {}, texts.filter(Boolean).join(" · "));
 const ago = time => {
   const m = Math.max(0, Math.floor((serverNow() - time) / MINUTE));
-  return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.floor(m / 60) + " h ago" : count(Math.floor(m / 1440), "day") + " ago";
+  return m < 1 ? T("just now") : m < 60 ? T("{n} min ago", {n: m}) : m < 1440 ? T("{n} h ago", {n: Math.floor(m / 60)}) : T("{n} {n|day|days} ago", {n: Math.floor(m / 1440)});
 };
 const link = (r, text) => make("a", {className: "go", href: "/r/" + r.code}, text);
-const moved = r => r.count ? "move " + (Math.floor(r.count / 2) + 1) : "just begun";
+const moved = r => r.count ? T("move {n}", {n: Math.floor(r.count / 2) + 1}) : T("just begun");
 const upper = text => text ? text[0].toUpperCase() + text.slice(1) : "";
-const ending = r => r.result === "Draw" ? "Draw: " + r.why : r.result ? r.result + ": " + r.why : upper(r.why) || "Called off";
+// Results and reasons come in English and are only turned where they are shown. So is the name of a start, "Opening I-1: ab4".
+const reason = r => r.why ? T(r.why) : "";
+const ending = r => r.result ? T(r.result) + ": " + reason(r) : upper(reason(r)) || T("Called off");
+const begun = r => { const [, name, moves] = /^Opening (.*?): (.*)$/.exec(r.startName) || []; return name ? T("Opening {name}: {moves}", {name, moves}) : T(r.startName); };
 
-const playing = r => make("li", {}, make("div", {}, pair(r.white, r.black), small(twoBots(r) || pace(r.clock), moved(r), r.watchers ? r.watchers + " watching" : "")), link(r, r.mine ? "Go back" : "Watch"));
+const playing = r => make("li", {}, make("div", {}, pair(r.white, r.black), small(twoBots(r) || pace(r.clock), moved(r), r.watchers ? T("{n} watching", {n: r.watchers}) : "")), link(r, T(r.mine ? "Go back" : "Watch")));
 const SCORE = {"White wins": "2-0", "Black wins": "0-2", Draw: "1-1"};
-// "2-0" says little to a newcomer, so the winner comes first and a word says the rest.
+// "2-0" says little to a newcomer, so the winner comes first and a word says the rest. Where a word would need the
+// gender and the case of the names, it is "2:0" after all, but always with the winner first, as in the news about sports.
 const finished = r => {
   const people = r.result === "Black wins" ? [r.black, r.white] : [r.white, r.black];
-  return make("li", {}, make("div", {}, pair(...people, r.result === "Draw" ? "drew with" : "beat"),
-    small(twoBots(r), upper(r.why), r.rated === false && !r.white?.bot && !r.black?.bot && "not rated", r.when || r.ended && ago(r.ended))), link(r, "Look"));
+  return make("li", {}, make("div", {}, pair(...people, T(r.result === "Draw" ? "drew with" : "beat")),
+    small(twoBots(r), upper(reason(r)), r.rated === false && !r.white?.bot && !r.black?.bot && T("not rated"), r.when || r.ended && ago(r.ended))), link(r, T("Look")));
 };
 const waiting = r => {
-  const host = r.white || r.black, free = r.white ? "Black" : "White";
-  return make("li", {}, make("div", {}, person(host), small(pace(r.clock), `you get ${free}`, r.startName !== "Classical" && r.startName)),
-    r.mine ? link(r, "Yours") : make("button", {type: "button", className: "go", onclick: () => doing(async () => { await introduce(); enter(await act("join", {code: r.code})); })}, "Join"));
+  const host = r.white || r.black;
+  return make("li", {}, make("div", {}, person(host), small(pace(r.clock), T(r.white ? "you get Black" : "you get White"), r.startName !== "Classical" && begun(r))),
+    r.mine ? link(r, T("Yours")) : make("button", {type: "button", className: "go", onclick: () => doing(async () => { await introduce(); enter(await act("join", {code: r.code})); })}, T("Join")));
 };
 const says = {lobby: "In the lobby", playing: "Playing", private: "In a private game", watching: "Watching a game", bot: "Playing a bot"};
-const present = p => make("li", {}, make("div", {}, person(p, p.twins), small(p.id === me.id ? "This is you" : says[p.status])), p.code && p.id !== me.id && link(p, "Watch"));
+const present = p => make("li", {}, make("div", {}, person(p, p.twins), small(T(p.id === me.id ? "This is you" : says[p.status] || ""))), p.code && p.id !== me.id && link(p, T("Watch")));
 
 let table = null;     // the board of this page
 let stage = "";       // the game on the board of the lobby
@@ -348,7 +354,7 @@ function start(r) {
   const closed = elsewhere().filter(o => o.state === "open" && !o.private && o.code !== r.code);
   me.rooms = me.rooms.filter(o => !closed.includes(o));
   enter(r);
-  if (closed.length) tell("Your other open room is closed now.");
+  if (closed.length) tell(T("Your other open room is closed now."));
 }
 function openLobby() {
   table = new Board($("board"), () => {}); stage = bots = "";
@@ -371,7 +377,7 @@ function openLobby() {
     };
   };
   begin("create", ({side, clock, start, private: hidden}) => {
-    if (start === "pick" && !field("create", "opening").value) throw Object.assign(new Error("The openings are still loading."), {told: true});
+    if (start === "pick" && !field("create", "opening").value) throw Object.assign(new Error(T("The openings are still loading.")), {told: true});
     return act("create", {side, clock, start: start === "pick" ? +field("create", "opening").value : start, private: !!hidden});
   });
   begin("bot", ({bot, side, clock, start}) => act("bot", {bot, side, clock, start}));
@@ -384,7 +390,7 @@ function openLobby() {
     openings.parentElement.hidden = first.value !== "pick";
     if (first.value !== "pick" || openings.length) return;
     try { openings.append(...(await send("/openings.json")).map(([id, line], i) => new Option(id + " · " + line, i))); }
-    catch { tell("The openings could not be loaded."); first.value = "classic"; openings.parentElement.hidden = true; }
+    catch { tell(T("The openings could not be loaded.")); first.value = "classic"; openings.parentElement.hidden = true; }
   };
   first.onchange();
   field("bot", "bot").onchange = aboutBot;
@@ -397,7 +403,7 @@ function openLobby() {
     await act("forget");
     for (const key of ["token", "name", "past"]) { delete kept[key]; try { localStorage.removeItem("online." + key); } catch {} }
     me.name = ""; me.rooms = [];
-    await whoAmI(); tell("Your data is deleted."); arrive();
+    await whoAmI(); tell(T("Your data is deleted.")); arrive();
   });
   results();
   if (hall) drawLobby();
@@ -421,40 +427,40 @@ function remember({code, white, black, result, why, ended}) {
 // Who waits decides how fast a game begins.
 function hint() {
   const open = (hall?.open || []).filter(r => ![r.white?.id, r.black?.id].includes(me.id)), want = $("quick").elements.pace.value;
-  const same = open.filter(r => (r.clock ? pace(r.clock) : "") === want), host = r => { const p = r.white || r.black, signs = [...p.name]; return named(signs.length > 12 ? {name: signs.slice(0, 11).join("") + "…"} : p); };
+  const same = open.filter(r => (r.clock ? pace(r.clock) : "") === want), host = r => { const p = r.white || r.black, signs = [...called(p)]; return named(signs.length > 12 ? {name: signs.slice(0, 11).join("") + "…"} : p); };
   const [text, rooms] = $("hint").children;
-  put(text, !hall ? "" : same.length ? `${host(same.at(-1))} is waiting. Your game begins at once.`
-    : open.length ? `Nobody waits for this time. ${host(open[0])} waits for ${pace(open[0].clock).toLowerCase()}. `
-    : "Nobody is waiting right now. Open a room and send the link to a friend, or play a bot.");
+  put(text, !hall ? "" : same.length ? T("{name} is waiting. Your game begins at once.", {name: host(same.at(-1))})
+    : !open.length ? T("Nobody is waiting right now. Open a room and send the link to a friend, or play a bot.")
+    : (open[0].clock ? T("Nobody waits for this time. {name} waits for {clock}.", {name: host(open[0]), clock: pace(open[0].clock)}) : T("Nobody waits for this time. {name} waits for no clock.", {name: host(open[0])})) + " ");
   rooms.hidden = !open.length || !!same.length;
 }
 function aboutBot() {
   const b = hall?.bots.find(b => b.id === $("bot").querySelector("select").value);
   if (!b) return;
   const games = b.won + b.drawn + b.lost;
-  put($("bot").querySelector(".about"), hall.botsResting ? "The bots have played a lot and rest until next month." : b.about + (games ? ` Against people: ${tally(b)}.` : ""));
+  put($("bot").querySelector(".about"), hall.botsResting ? T("The bots have played a lot and rest until next month.") : T(b.about) + (games ? " " + T("Against people: {results}.", {results: tally(b)}) : ""));
 }
 function drawLobby() {
   const {online, open, live, recent, top: best, totals} = hall, own = r => [r.white?.id, r.black?.id].includes(me.id);
   const [here, games] = $("now").querySelectorAll("button");
-  $("now").hidden = false; put(here, count(Math.max(1, online.count), "person", "people") + " online"); put(games, count(live.length, "game") + " now");
+  $("now").hidden = false; put(here, T("{n} {n|person|people} online", {n: Math.max(1, online.count)})); put(games, T("{n} {n|game|games} now", {n: live.length}));
   hint(); back();
-  fill($("live"), live.map(r => ({...r, fen: "", left: null, mine: own(r)})), playing, "Nobody is playing right now. Be the first, or let two bots play.");
-  fill($("open"), open.map(r => ({...r, mine: own(r)})), waiting, "No open rooms. Press Play now, and yours stands here for everybody.");
+  fill($("live"), live.map(r => ({...r, fen: "", left: null, mine: own(r)})), playing, T("Nobody is playing right now. Be the first, or let two bots play."));
+  fill($("open"), open.map(r => ({...r, mine: own(r)})), waiting, T("No open rooms. Press Play now, and yours stands here for everybody."));
   const names = online.players.filter((p, i, all) => all.some(q => q !== p && q.name === p.name));
-  fill($("people"), online.players.map(p => ({...p, twins: names.filter(q => q.name === p.name)})), present, "Nobody else is here yet.");
-  fill($("recent"), recent.map(r => ({...r, when: r.ended && ago(r.ended)})), finished, "No public game has ended yet.");
+  fill($("people"), online.players.map(p => ({...p, twins: names.filter(q => q.name === p.name)})), present, T("Nobody else is here yet."));
+  fill($("recent"), recent.map(r => ({...r, when: r.ended && ago(r.ended)})), finished, T("No public game has ended yet."));
   fill($("best"), best.map(p => ({...p, twins: best.filter(q => q.name === p.name).map(({id, name}) => ({id, name}))})),
-    p => make("li", {}, make("div", {}, person(p, p.twins), small(count(p.games, "game"), tally(p))), make("b", {}, Math.round(p.rating))),
-    "Nobody is here yet. Play five rated games, and you are.");
-  put($("totals"), (totals.games ? `${count(totals.games, "game")} by ${count(totals.people, "player")}, ${totals.today.toLocaleString("en")} today, private ones too. ` : "")
-    + "A game counts for the rating as soon as both have moved, if the room was open to everybody. Five a day count with the same person, and none between two at the same internet address.");
+    p => make("li", {}, make("div", {}, person(p, p.twins), small(T("{n} {n|game|games}", {n: p.games}), tally(p, true))), make("b", {}, Math.round(p.rating))),
+    T("Nobody is here yet. Play five rated games, and you are."));
+  put($("totals"), (totals.games ? T("{n} {n|game|games} by {players} {players|player|players}, {today} today, private ones too.", {n: totals.games, players: totals.people, today: totals.today}) + " " : "")
+    + T("A game counts for the rating as soon as both have moved, if the room was open to everybody. Five a day count with the same person, and none between two at the same internet address."));
   const list = JSON.stringify([hall.bots, hall.botsResting]);
   if (bots !== list) {
     const old = JSON.parse(recall("bot") || "{}"), pair = JSON.parse(recall("show") || "{}"), first = !bots;
     for (const [id, name, usual] of [["bot", "bot", old.bot || "learner"], ["show", "white", pair.white || hall.bots.at(-1)?.id], ["show", "black", pair.black || hall.bots.at(-2)?.id]]) {
       const select = $(id).querySelector(`[name=${name}]`), value = first ? usual : select.value;
-      select.replaceChildren(...hall.bots.map(b => new Option(b.name, b.id)));
+      select.replaceChildren(...hall.bots.map(b => new Option(T(b.name), b.id)));
       select.value = value;
       if (select.selectedIndex < 0) select.selectedIndex = 0;
       $(id).querySelector("form > button").disabled = hall.botsResting;
@@ -467,10 +473,10 @@ function drawLobby() {
   $("watch").hidden = !r;
   if (!r) {
     if (last?.fen && table.now?.fen !== last.fen) table.show({fen: last.fen, last: last.last});  // how it ended
-    return put($("shown"), last ? `${named(last.white)} – ${named(last.black)}. ${ending(last)}` : "Nobody is playing right now.");
+    return put($("shown"), last ? `${named(last.white)} – ${named(last.black)}. ${ending(last)}` : T("Nobody is playing right now."));
   }
   const same = r.code === stage;
-  stage = r.code; $("watch").href = "/r/" + r.code; $("watch").textContent = own(r) ? "Go back" : "Watch";
+  stage = r.code; $("watch").href = "/r/" + r.code; $("watch").textContent = T(own(r) ? "Go back" : "Watch");
   put($("shown"), `${named(r.white)} – ${named(r.black)}`);
   if (!same) table.now = null;  // no piece slides from one game into another
   if (table.now?.fen !== r.fen) table.show({fen: r.fen, last: r.last});
@@ -512,27 +518,13 @@ class Table extends Board {
     for (const sq of this.element.querySelectorAll("button")) {
       sq.tabIndex = sq.matches(".can,.to,.sel") ? 0 : -1;
       if (sq.dataset.sq === chosen) sq.ariaPressed = "true";
-      if (sq.matches(".to")) sq.ariaLabel += ", move here";
+      if (sq.matches(".to")) sq.ariaLabel += T(", move here");
     }
     // Whoever chose a piece with a key is taken to where it can go; Escape leads back.
     if (this.keys && chosen) this.element.querySelector(".to")?.focus();
   }
 }
 
-// The position after a move that is known to be possible.
-function after(fen, move) {
-  const at = pieces(fen), path = squares(move), piece = at[path[0]], far = piece.color === "W" ? "8" : "1";
-  delete at[path[0]];
-  if (move.includes(":")) path.slice(1).forEach((to, i) => {
-    let [x, y] = [path[i].charCodeAt(0), +path[i][1]];
-    const [u, v] = [to.charCodeAt(0), +to[1]];
-    while (Math.abs(u - x) > 1) { x += Math.sign(u - x); y += Math.sign(v - y); delete at[String.fromCharCode(x) + y]; }
-  });
-  if (path.slice(1).some(sq => sq[1] === far)) piece.king = true;  // also on the way
-  at[path.at(-1)] = piece;
-  const list = c => Object.keys(at).filter(sq => at[sq].color === c).map(sq => (at[sq].king ? "K" : "") + sq).join(",");
-  return `${other[piece.color]}:W${list("W")}:B${list("B")}`;
-}
 const sorted = fen => fen.split(":").slice(0, 3).map(part => part.slice(1).split(",").sort().join() + part[0]).join(":");
 let line = {key: "", fens: []};  // the positions of the game, worked out here so that looking back asks nobody
 function positions() {
@@ -552,9 +544,9 @@ function openRoom(first) {
   const button = (id, task) => { $(id).onclick = task; };
   const address = () => location.origin + "/r/" + code;
   $("link").value = address(); $("link").onfocus = () => $("link").select();
-  button("copylink", () => copy(address(), "Link")); button("invitelink", () => copy(address(), "Link"));
+  button("copylink", () => copy(address(), T("Link copied."))); button("invitelink", () => copy(address(), T("Link copied.")));
   $("share").hidden = !navigator.share;
-  button("share", () => navigator.share({title: "Russian draughts", text: "Play a game of Russian draughts with me:", url: address()}).catch(() => {}));
+  button("share", () => navigator.share({title: T("Russian draughts"), text: T("Play a game of Russian draughts with me:"), url: address()}).catch(() => {}));
   button("cancel", () => doing(async () => { await act("cancel", {code}); go("/online"); }));
   button("instead", () => go("/online#bot"));  // the room stays: the link may have been sent already
   $("invite").onsubmit = e => { e.preventDefault(); doing(async () => {
@@ -565,7 +557,7 @@ function openRoom(first) {
   button("begin", () => look(0)); button("back", () => look(at() - 1)); button("ahead", () => look(at() + 1)); button("end", () => look(Infinity));
   $("sound").checked = recall("sound") === "on";
   $("sound").onchange = () => { keep("sound", $("sound").checked ? "on" : "off"); knock(); };
-  button("copy", () => copy(asText(), "Game"));
+  button("copy", () => copy(asText(), T("Game copied.")));
   if (first) take(first);
 }
 
@@ -596,8 +588,8 @@ function take(r) {
   if (side() && r.state !== "finished") me.rooms.push(r);
   if (r.state === "finished" && !over) over = old || serverNow() - r.turnAt < 10 * MINUTE ? Date.now() : 1;
   if (old && r.moves.length > old.moves.length && side() && r.fen[0] === side()) step = null;  // the clock runs: back to the game
-  if (old && r.moves.length > old.moves.length) { const by = other[r.fen[0]]; heard = by === side() ? "" : `${color[by]} played ${r.last}.`; }
-  if (old && side() && old.offer === side() && !r.offer && r.state === "playing") tell(`${named(foe())} declined the draw.`);
+  if (old && r.moves.length > old.moves.length) { const by = other[r.fen[0]]; heard = by === side() ? "" : T(by === "W" ? "White played {move}." : "Black played {move}.", {move: r.last}); }
+  if (old && side() && old.offer === side() && !r.offer && r.state === "playing") tell(T("{name} declined the draw.", {name: named(foe())}));
   if (side() && r.private && r.result) remember(r);
   draw();
   if (old && side() && (turn() && !before || old.state !== r.state && (old.state === "open" || r.state === "finished"))) knock();
@@ -622,7 +614,7 @@ async function play(move) {
       if (at !== visit || pending !== mine) return;
       if (err.status === 429) { tell(err.message); await wait(10 * SECOND); continue; }  // too fast: the move is kept and sent later
       if (err.told) { pending = null; draw(); problem(err); return beat(); }
-      put($("net"), LOST);
+      put($("net"), T("Connection lost, trying again"));
       await wait(Math.min(15 * SECOND, SECOND * 2 ** tries));
     }
   }
@@ -635,6 +627,7 @@ function nudge() {
   const show = room[seat[other[c]]].bot, at = visit;
   nudged = key;
   setTimeout(async () => {
+    await table.still;  // a long capture is seen to its end
     if (at !== visit || nudged !== key || room.v + ":" + room.moves.length !== key) return;
     let again = 3 * SECOND;
     try { const answer = await act("think", {code}); if (at === visit) take(answer); }
@@ -677,9 +670,9 @@ function tick() {
   const refocus = holding();
   for (const [id, c] of [["above", other[lower()]], ["under", lower()]]) {
     const [, about, clock] = $(id).children, p = room[seat[c]], gone = away(c), turn = room.state === "playing" && room.fen[0] === c;
-    put(about.lastChild, [p && color[c], p?.bot ? "" : p?.rating && room.rated && (room.gain ? `${p.rating + room.gain[c]} (${signed(room.gain[c])})` : p.fresh ? "new" : p.rating), c === side() && "you", room.state === "playing" && gone && c !== side() && "away for " + Math.max(1, Math.floor(gone / MINUTE)) + " min"].filter(Boolean).join(" · "));
+    put(about.lastChild, [p && T(color[c]), room.state === "playing" && gone && c !== side() && T("away for {n} min", {n: String(Math.max(1, Math.floor(gone / MINUTE)))}), p?.bot ? "" : p?.rating && room.rated && (room.gain ? `${p.rating + room.gain[c]} (${signed(room.gain[c])})` : p.fresh ? T("new") : p.rating), c === side() && T("you")].filter(Boolean).join(" · "));
     const time = room.clock && left(c), hurry = time !== null && time < 20 * SECOND && room.state === "playing";
-    put(clock, room.clock ? hurry && time < 10 * SECOND ? (Math.floor(time / 100) / 10).toFixed(1) : minutes(time) : turn ? "to move" : "");
+    put(clock, room.clock ? hurry && time < 10 * SECOND ? (Math.floor(time / 100) / 10).toFixed(1) : minutes(time) : turn ? T("to move") : "");
     clock.classList.toggle("runs", turn); clock.classList.toggle("hurry", turn && hurry); clock.classList.toggle("quiet", !room.clock);
   }
   deal();
@@ -705,40 +698,41 @@ function deal() {
   let text = "", yes = null, no = null;
   aloud = null;  // where the line counts time, it is said without the numbers
   if (state === "playing" && mine) {
-    const them = foe(), gone = away(other[mine]), first = begins(), mineToMove = room.fen[0] === mine, still = room.clock ? 0 : serverNow() - room.turnAt;
-    const capture = mineToMove && room.legal[0]?.includes(":") ? "You have to capture." : "";
-    if (asking) [text, yes, no] = [room.moves.length < 2 ? "Leave this game? It will count for nobody." : "Resign this game?", [room.moves.length < 2 ? "Yes, leave" : "Yes, resign", () => press("resign")], ["Keep playing", () => { asking = false; }]];
-    else if (room.offer === other[mine]) [text, yes, no] = [`${named(them)} offers a draw.`, ["Accept draw", () => press("draw")], ["Decline", () => press("nodraw")]];
+    const them = foe(), name = named(them), gone = away(other[mine]), first = begins(), mineToMove = room.fen[0] === mine, still = room.clock ? 0 : serverNow() - room.turnAt;
+    const capture = mineToMove && room.legal[0]?.includes(":") ? T("You have to capture.") : "";
+    if (asking) [text, yes, no] = [T(room.moves.length < 2 ? "Leave this game? It will count for nobody." : "Resign this game?"), [T(room.moves.length < 2 ? "Yes, leave" : "Yes, resign"), () => press("resign")], [T("Keep playing"), () => { asking = false; }]];
+    else if (room.offer === other[mine]) [text, yes, no] = [T("{name} offers a draw.", {name}), [T("Accept draw"), () => press("draw")], [T("Decline"), () => press("nodraw")]];
     else if (!room.clock && !them.bot && !mineToMove && (gone > 3 * MINUTE || still > HOUR) && Date.now() > patient) {
-      [text, yes, no] = [still > HOUR ? `${named(them)} has not moved for an hour.` : `${named(them)} has been away for ${count(Math.floor(gone / MINUTE), "minute")}.`, ["Claim the win", () => press("claim")], ["Wait", () => { patient = Date.now() + 3 * MINUTE; }]];
-      aloud = `${named(them)} has been away for a while. You can claim the win.`;
+      [text, yes, no] = [still > HOUR ? T("{name} has not moved for an hour.", {name}) : T("{name} has been away for {n} {n|minute|minutes}.", {name, n: Math.floor(gone / MINUTE)}), [T("Claim the win"), () => press("claim")], [T("Wait"), () => { patient = Date.now() + 3 * MINUTE; }]];
+      aloud = T("{name} has been away for a while. You can claim the win.", {name});
     } else {
-      text = step !== null ? "Looking back. The game goes on: press » to return." : first !== null && mineToMove ? `Make your first move within ${minutes(first)}.` : first !== null ? `${named(them)}${gone ? " is away and" : ""} has ${minutes(first)} for the first move.`
-        : mineToMove && !them.bot && still > 45 * MINUTE && room.moves.length > 1 ? "Please move soon: after an hour your opponent may claim the win." : capture;
-      if (first !== null && step === null) aloud = mineToMove ? "Make your first move." : "";
-      yes = them.bot ? null : room.offer === mine ? ["Draw offered", null] : ["Offer draw", room.moves.length > 1 && (() => press("draw"))];
-      no = ["Resign", () => { asking = true; }];
+      text = step !== null ? T("Looking back. The game goes on: press » to return.") : first !== null && mineToMove ? T("Make your first move within {time}.", {time: minutes(first)})
+        : first !== null ? T(gone ? "{name} is away and has {time} for the first move." : "{name} has {time} for the first move.", {name, time: minutes(first)})
+        : mineToMove && !them.bot && still > 45 * MINUTE && room.moves.length > 1 ? T("Please move soon: after an hour your opponent may claim the win.") : capture;
+      if (first !== null && step === null) aloud = mineToMove ? T("Make your first move.") : "";
+      yes = them.bot ? null : room.offer === mine ? [T("Draw offered"), null] : [T("Offer draw"), room.moves.length > 1 && (() => press("draw"))];
+      no = [T("Resign"), () => { asking = true; }];
     }
   } else if (state === "playing") {
     const n = room.watchers;
-    text = step !== null ? "Looking back. Press » to see the newest move." : "You are watching" + (n > 1 ? ` with ${count(n - 1, "other")}.` : ".");
-    no = ["Lobby", () => go("/online")];
+    text = step !== null ? T("Looking back. Press » to see the newest move.") : n > 1 ? T("You are watching with {n} {n|other|others}.", {n: n - 1}) : T("You are watching.");
+    no = [T("Lobby"), () => go("/online")];
     if (step === null) aloud = "";
   } else if (!room.white || !room.black) {
     // A room that nobody came to. A friend who follows the link too late wants to know what to do.
-    text = mine ? room.why === "nobody came" ? "Nobody came in time." : "" : (room.why === "nobody came" ? "This invitation has run out." : "It was closed before anybody came.") + " Ask your friend for a new link, or open a room yourself.";
-    yes = ["Create a room", () => go("/online#create")]; no = ["Lobby", () => go("/online")];
+    text = mine ? room.why === "nobody came" ? T("Nobody came in time.") : "" : T(room.why === "nobody came" ? "This invitation has run out." : "It was closed before anybody came.") + " " + T("Ask your friend for a new link, or open a room yourself.");
+    yes = [T("Create a room##button"), () => go("/online#create")]; no = [T("Lobby"), () => go("/online")];
   } else {
     const next = room.rematch || {}, rival = mine && foe().id && foe(), late = serverNow() - room.ended > 15 * MINUTE;
-    text = upper(room.why) + "." + (mine && room.gain ? ` Your rating: ${signed(room.gain[mine])}.` : !room.result ? " It counts for nobody." : "");
-    if (next.code) [text, yes] = [mine ? "You played again." : "They play again.", ["See that game", () => go("/r/" + next.code)]];
+    text = upper(reason(room)) + "." + (mine && room.gain ? " " + T("Your rating: {change}.", {change: signed(room.gain[mine])}) : !room.result ? " " + T("It counts for nobody.") : "");
+    if (next.code) [text, yes] = [T(mine ? "You played again." : "They play again."), [T("See that game"), () => go("/r/" + next.code)]];
     else if (rival && !late) {
       const gone = !rival.bot && away(other[mine]);
-      if (next[other[mine]]) text = `${named(rival)} wants to play again.`;
-      else if (gone) text += ` ${named(rival)} has left.`;
-      yes = next[mine] ? gone ? null : ["Waiting…", null] : gone && !next[other[mine]] ? null : [next[other[mine]] ? "Play again" : "Rematch", () => press("rematch")];
-    } else if (rival && next[mine]) text += " The time for a rematch is over.";
-    no = ["Lobby", () => go("/online")];
+      if (next[other[mine]]) text = T("{name} wants to play again.", {name: named(rival)});
+      else if (gone) text += " " + T("{name} has left.", {name: named(rival)});
+      yes = next[mine] ? gone ? null : [T("Waiting…"), null] : gone && !next[other[mine]] ? null : [T(next[other[mine]] ? "Play again" : "Rematch"), () => press("rematch")];
+    } else if (rival && next[mine]) text += " " + T("The time for a rematch is over.");
+    no = [T("Lobby"), () => go("/online")];
   }
   aloud ??= text;
   put($("note"), text);
@@ -770,22 +764,23 @@ function draw() {
   drawSeat($("above"), other[lower()]); drawSeat($("under"), lower());
 
   const names = [room.white, room.black].map(named).join(" – "), host = room.white || room.black, won = room.result?.[0];
-  const say = state === "open" ? mine ? "Waiting for an opponent…" : `${named(host)} invites you to a game.`
-    : state === "playing" ? my ? "Your move." : mine && pending ? "Sending your move…" : room[seat[turn]].bot && mine ? "The bot is thinking…"
-      : `${mine ? "Your opponent" : color[turn]} is ${away(turn) ? "away" : "thinking"}…`
-    : !room.result ? room.white && room.black ? "The game was called off." : "This room is closed." : room.result === "Draw" ? "Draw." : mine ? won === mine ? "You win!" : "You lose." : room.result + ".";
+  const say = state === "open" ? mine ? T("Waiting for an opponent…") : T("{name} invites you to a game.", {name: named(host)})
+    : state === "playing" ? my ? T("Your move.") : mine && pending ? T("Sending your move…") : room[seat[turn]].bot && mine ? T("The bot is thinking…")
+      : mine ? T(away(turn) ? "Your opponent is away…" : "Your opponent is thinking…") : turn === "W" ? T(away(turn) ? "White is away…" : "White is thinking…") : T(away(turn) ? "Black is away…" : "Black is thinking…")
+    : !room.result ? T(room.white && room.black ? "The game was called off." : "This room is closed.") : mine && won !== "D" ? T(won === mine ? "You win!" : "You lose.") : T(room.result) + ".";
   // The word "sending" is only for a slow connection.
   if (pending) setTimeout(() => { if (pending && where === "room") put($("status"), say); }, 700); else put($("status"), say);
   $("status").className = state === "finished" && mine && room.result && room.result !== "Draw" ? won === mine ? "good" : "bad" : "";
-  put($("title"), state === "open" ? "Room " + code : names);
-  entitle(state === "open" ? mine ? "Waiting… · Russian draughts" : `${named(host)} invites you · Russian draughts` : my ? `● Your move · ${named(foe())}` : state === "finished" ? `${say} ${names}` : names);
-  put($("about"), [state === "open" && !mine && `You get ${room.white ? "Black" : "White"}`, paceInWords(room.clock), room.startName === "Classical" ? "classical start" : room.startName, room.rated ? "rated" : room.private ? UNRATED.private : UNRATED[room.unrated]].filter(Boolean).join(" · "));
+  put($("title"), state === "open" ? T("Room {code}", {code}) : names);
+  entitle(state === "open" ? mine ? T("Waiting… · Russian draughts") : T("{name} invites you · Russian draughts", {name: named(host)}) : my ? T("● Your move · {name}", {name: named(foe())}) : state === "finished" ? `${say} ${names}` : names);
+  put($("about"), [state === "open" && !mine && T(room.white ? "You get Black" : "You get White"), paceInWords(room.clock), room.startName === "Classical" ? T("classical start") : begun(room),
+    T((room.rated ? "rated" : room.private ? UNRATED.private : UNRATED[room.unrated]) || "")].filter(Boolean).join(" · "));
   main.classList.toggle("unbegun", state === "open"); $("sound").parentElement.hidden = !mine;
-  const until = state === "open" && new Date(room.due).toLocaleString("en-GB", {weekday: "short", hour: "2-digit", minute: "2-digit"});
-  put($("how"), room.private ? `Send this link to a friend. It works until ${until}. You can leave this page or play a bot meanwhile: when your friend comes, every page of Online tells you.`
-    : "Anybody in the lobby can join now. You can also send this link to a friend. The room closes two minutes after you leave this page.");
+  const until = state === "open" && new Date(room.due).toLocaleString(LOCALES[lang], {...(lang === "en" ? {weekday: "short"} : {day: "numeric", month: "long"}), hour: "2-digit", minute: "2-digit"});
+  put($("how"), room.private ? T("Send this link to a friend. It works until {until}. You can leave this page or play a bot meanwhile: when your friend comes, every page of Online tells you.", {until})
+    : T("Anybody in the lobby can join now. You can also send this link to a friend. The room closes two minutes after you leave this page."));
   $("absent").hidden = !(state === "open" && !mine && away(room.white ? "W" : "B"));
-  put($("absent"), `${named(host)} is not here right now. You can join all the same: ${named(host)} then has ${room.clock ? "half an hour for the first move" : "time to come back"}.`);
+  put($("absent"), T(room.clock ? "{name} is not here right now. You can join all the same: {name} then has half an hour for the first move." : "{name} is not here right now. You can join all the same: {name} then has time to come back.", {name: named(host)}));
   $("waiting").hidden = state !== "open" || !mine; $("invite").hidden = state !== "open" || !!mine;
   $("steps").hidden = $("list").hidden = state === "open";
   $("rotate").parentElement.hidden = state === "open";
@@ -808,7 +803,7 @@ function list(n) {
     if (i + 1 === n) b.setAttribute("aria-current", "true");
     cells.push(b);
   });
-  if (!cells.length) cells.push(make("p", {}, "The moves will stand here."));
+  if (!cells.length) cells.push(make("p", {}, T("The moves will stand here.")));
   const top = box.scrollTop;
   box.replaceChildren(...cells); box.scrollTop = top;
   const here = box.querySelector("[aria-current]");
@@ -848,6 +843,16 @@ async function awake() {
     if (want && (!lock || lock.released)) { lock = {}; lock = await navigator.wakeLock.request("screen"); }
     else if (!want && lock) { const old = lock; lock = null; await old.release?.(); }
   } catch { lock = null; }
+}
+
+// The language has changed. The page is laid anew, but the room, the side below and the place in the game stay, and a move on
+// its way is waited for.
+async function relabel() {
+  for (const at = visit; pending;) { await wait(100); if (at !== visit) return; }
+  const old = {room, step, below};
+  if (where === "notice") return location.reload();
+  arrive(old.room);
+  if (old.room) { ({step, below} = old); draw(); }
 }
 
 const ready = whoAmI();

@@ -10,6 +10,8 @@ main { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px; justify-c
 .sq { position:relative; border:0; padding:0; background:var(--light); font:inherit; }
 .sq.d { background:var(--dark); }
 .sq.last { box-shadow:inset 0 0 0 100px rgb(240 194 75 / .28); }
+.motion { position:absolute; inset:0; z-index:3; pointer-events:none; }
+.motion > span { position:absolute; width:12.5%; height:12.5%; will-change:transform; }
 .way { position:absolute; inset:0; width:100%; height:100%; z-index:4; pointer-events:none; fill:var(--mark); }
 .way polyline { fill:none; stroke:var(--mark); stroke-width:.1; stroke-linecap:round; stroke-linejoin:round; }
 .sq.can { cursor:pointer; }
@@ -37,7 +39,7 @@ label { font-size:14px; color:var(--soft); }
 #list { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; height:210px; overflow:auto;
   font-variant-numeric:tabular-nums; font-size:15px; display:grid; grid-template-columns:2.2em 1fr 1fr; align-content:start; gap:2px 6px; }
 #list span { color:var(--soft); }
-nav { display:flex; gap:14px; font-size:14px; }
+nav { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; font-size:14px; }
 nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight:600; text-decoration:none; }
 #status.good { color:#2f8a4b; } #status.bad { color:#b9472f; }
 #ideas { display:flex; flex-wrap:wrap; gap:6px; } #ideas span { border:1px solid var(--line); border-radius:99px; padding:2px 10px;
@@ -94,6 +96,8 @@ aside #stars button.on { color:var(--mark); }
 .match #settled,.match #settled:empty {display:block;min-height:1.45em}
 .match #replies p {grid-column:1/-1}
 .match #replies button {display:flex;justify-content:space-between;gap:6px;padding:4px 11px;font-size:14px;font-variant-numeric:tabular-nums}
+.match #replies button,.match #game .row button,.match #keep button {padding-inline:6px}
+.match #replies button {white-space:nowrap} .match #replies span {white-space:normal;text-align:right}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
 /* The list gives room to the possible moves, so that nothing below moves when they appear. */
 .match #moves {height:clamp(270px,calc(100vh - 640px),340px);display:flex;flex-direction:column;gap:8px}
@@ -103,6 +107,8 @@ aside #stars button.on { color:var(--mark); }
 .match #list > span {padding:2px 0}
 .match #list .var {grid-column:1/-1;margin-left:14px;padding-left:8px;border-left:2px solid var(--line);font-size:13px}
 .match #list .var button {font-size:13px;padding:1px 4px} .match #list .var span {margin-left:3px}
+.match.match nav .lang {width:auto;margin:-4px 0 -4px auto;padding:4px 2px;border:0;border-radius:6px;background:none;color:var(--soft);font-size:14px;field-sizing:content;cursor:pointer}
+.match nav .lang option {background:var(--page);color:var(--ink)}
 .match aside button:focus-visible,.match select:focus-visible {outline:3px solid #364426;outline-offset:2px}
 .match textarea {display:block;width:100%;font:inherit;font-size:14px;padding:8px 11px;border:1px solid var(--line);border-radius:12px;background:var(--page);color:var(--ink);resize:vertical}
 .match details summary {cursor:pointer;font-size:14px;padding:4px 0}
@@ -136,3 +142,4 @@ html {scrollbar-gutter:stable}
 .match #making,.match #making:empty {display:block;min-height:2.9em}
 .match #status.good {color:#23683a} .match #status.bad {color:#97301b}
 .match #stars button {width:auto;border:0;padding:4px} .match #stars button.on {color:#a8740c}
+@media (max-width:420px) {.match nav {column-gap:9px}}

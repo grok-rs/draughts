@@ -77,8 +77,8 @@ class Gif {
 Gif.table = new Uint16Array(4096 << 8); Gif.used = new Uint32Array(4096);
 
 // What stands under a position when no move is shown.
-const caption = (fen, result = "*") => result === "*" ? (fen[0] === "W" ? "White" : "Black") + " to move" :
-  result.endsWith("wins") ? result : "Draw · " + result;
+const caption = (fen, result = "*") => result === "*" ? T(fen[0] === "W" ? "White to move" : "Black to move") :
+  result.endsWith("wins") ? T(result) : T("Draw · {why}", {why: T(result)});
 
 // The pictures of a line of positions, {fen, move, result}. The first position has no move that counts, the others are
 // reached by theirs. `moving` is the piece on its way, and `faint` tells how much is still seen of the pieces it takes.
@@ -86,7 +86,7 @@ function* scenes(line) {
   const soft = part => (1 - Math.cos(Math.PI * part)) / 2;  // starts and stops slowly
   yield {at: pieces(line[0].fen), text: caption(line[0].fen), time: 130};
   for (let i = 1; i < line.length; i++) {
-    const {fen, move, result} = line[i], path = squares(move), trail = [place(path[0])], text = (line[i - 1].fen[0] === "W" ? "White: " : "Black: ") + move;
+    const {fen, move, result} = line[i], path = squares(move), trail = [place(path[0])], text = T(line[i - 1].fen[0] === "W" ? "White: {move}" : "Black: {move}", {move});
     const {[path[0]]: {color, king}, ...at} = pieces(line[i - 1].fen);
     const moving = {color, king}, faint = {};
     for (const sq of path.slice(1)) {
@@ -199,16 +199,17 @@ function sheet(line, names, below) {
 
 // Moves as a part of a link: who moves and who is below, the position as a number with a digit for each dark square, and
 // the squares of each move. The server makes the GIF from nothing else. Chats keep what a link has shown them, so the number
-// at the beginning has to change with the look of the GIFs; links with an older one, or none, still work.
+// at the beginning has to change with the look of the GIFs; links with an older one, or none, still work. After it stands the
+// language of the words under the board, if it is not English.
 const LONGEST = 60, SQUARES = Array.from({length: 32}, (_, i) => "abcdefgh"[i % 4 * 2 + (i >> 2) % 2] + ((i >> 2) + 1));
 const SIGNS = "abcdefghijklmnopqrstuvwxyz234567", KINDS = ["", "W", "WK", "B", "BK"];
 function writeCode(line, below) {
   const at = pieces(line[0].fen), kind = sq => at[sq] ? KINDS.indexOf(at[sq].color + (at[sq].king ? "K" : "")) : 0;
   const board = SQUARES.reduce((n, sq) => 5n * n + BigInt(kind(sq)), 0n).toString(36);
-  return ["2" + (line[0].fen[0] + below).toLowerCase() + board, ...line.slice(1).map(({move}) => squares(move).map(sq => SIGNS[SQUARES.indexOf(sq)]).join(""))].join("-");
+  return ["2" + ({uk: "u", ru: "r"}[lang] ?? "") + (line[0].fen[0] + below).toLowerCase() + board, ...line.slice(1).map(({move}) => squares(move).map(sq => SIGNS[SQUARES.indexOf(sq)]).join(""))].join("-");
 }
 function readCode(code) {
-  const [, turn, below, board, moves] = /^2?([wb])([wb])([0-9a-z]{1,15})((?:-[a-z2-7]{2,13})+)$/.exec(code) || [];
+  const [, words, turn, below, board, moves] = /^(?:2([ur]?))?([wb])([wb])([0-9a-z]{1,15})((?:-[a-z2-7]{2,13})+)$/.exec(code) || [];
   if (!turn) throw new Error("Not a code");
   const list = moves.slice(1).split("-"), sides = {W: [], B: []};
   if (list.length > LONGEST) throw new Error("Too many moves");
@@ -217,7 +218,7 @@ function readCode(code) {
     const kind = KINDS[n % 5n]; n /= 5n;
     if (kind) sides[kind[0]].unshift(kind.slice(1) + sq);
   }
-  return {fen: `${turn.toUpperCase()}:W${sides.W}:B${sides.B}`, below: below.toUpperCase(),
+  return {fen: `${turn.toUpperCase()}:W${sides.W}:B${sides.B}`, below: below.toUpperCase(), words: {u: "uk", r: "ru"}[words] ?? "en",
     moves: list.map(m => [...m].map(c => SQUARES[SIGNS.indexOf(c)]).join(""))};
 }
 

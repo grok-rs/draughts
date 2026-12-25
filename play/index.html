@@ -4,12 +4,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Russian draughts</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/i18n.js"></script><script src="/words.js"></script>
 <body class="match">
 <main>
   <div id="board" aria-label="Board"></div>
   <aside>
     <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
-    <div><h1>Russian draughts</h1><p>Against {{OPPONENT}}</p></div>
+    <div><h1>Russian draughts</h1><p><span>Against</span> <span>{{OPPONENT}}</span></p></div>
     <div><p id="status" role="status"></p><p id="score"></p></div>
     <div id="game" hidden>
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
@@ -84,6 +85,7 @@
     <p id="told" role="status"></p>
   </aside>
 </main>
+<script>translate();</script>
 <script src="/board.js"></script>
 <script src="/rvb.js"></script>
 <script src="/gif.js"></script>
@@ -94,7 +96,7 @@ const board=new Board($("board"),move=>play(move));
 const mode=()=>$("mode").selectedIndex, human=()=>$("side").value, opponent=()=>human()==="W"?"B":"W";
 const players=()=>$("players").value;
 const computer=color=>players()==="cc"||players()==="pc"&&color!==human();
-const name=color=>color==="W"?"White":"Black", wait=ms=>new Promise(done=>setTimeout(done,ms));
+const wait=ms=>new Promise(done=>setTimeout(done,ms));
 let layout, selected, removed, root, busy=false, editing=true, below="W";
 let checked=null;     // the side whose strategy was checked from the starting position
 // The game is a tree of {move, parent, children, state, note, comment, next}. `node` is the position on the board, `next`
@@ -104,7 +106,11 @@ let tool="W";         // what a click puts on the board in the position editor: 
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
 let run=0;            // goes up with everything the player does, and what was begun before is then dropped
-const say=t=>$("status").textContent=t;
+// What the code writes on the page is given as a function and kept, so that it can be written again in another language.
+const texts=new Map(), write=(el,text=()=>"")=>{texts.set(el,text);el.textContent=text();};
+const say=text=>write($("status"),text), cause=err=>err.text?.()??T(lang!=="en"&&/^info string error/.test(err.message)&&!WORDS[err.message]?"Check the position and moves.":err.message);
+// An estimate is written with a point; only here it gets the signs of the language.
+const inWords=text=>lang==="en"||!/^[+-]?\d+\.\d+$/.test(text)?T(text):text.replace(".",",").replace("-","−")
 
 // Before the game.
 
@@ -113,16 +119,17 @@ function position(){
   return $("first").value+":W"+list("W")+":B"+list("B");
 }
 function preview(){
-  checked=null; $("proof").textContent="";
+  checked=null; write($("proof"));
   root=position(); $("input").value=root;
   board.show({fen:root,below,hint:selected||removed});
   buttons();
-  const one=players()==="pc"?"engine man":"man";
-  say(["Standard starting position.",removed?"Playing without "+removed+".":"Choose one "+one+" to remove.",
-    selected?"Choose an empty dark square.":$("variant").value?"Flying men "+$("variant").selectedOptions[0].text+". "+($("first").value==="W"?"White":"Black")+" moves."
-      :"Choose a variant from the list, or select a man and then its new square.",
-    "Choose an IDF starting position.",
-    !sides()?"Both sides need at least one piece.":tool?"Click squares to place it. Click again to remove it.":"Click pieces to remove them."][mode()]);
+  const variant=$("variant").value&&{variant:$("variant").selectedOptions[0].text};
+  say(()=>[T("Standard starting position."),removed?T("Playing without {square}.",{square:removed})
+      :players()==="pc"?T("Choose one engine man to remove."):T("Choose one man to remove."),
+    selected?T("Choose an empty dark square."):variant?$("first").value==="W"?T("Flying men {variant}. White moves.",variant):T("Flying men {variant}. Black moves.",variant)
+      :T("Choose a variant from the list, or select a man and then its new square."),
+    T("Choose an IDF starting position."),
+    !sides()?T("Both sides need at least one piece."):tool?T("Click squares to place it. Click again to remove it."):T("Click pieces to remove them.")][mode()]);
 }
 const sides=()=>["W","B"].every(c=>Object.values(layout).some(p=>p.color===c));
 function choose(what){
@@ -138,15 +145,15 @@ function edit(s){
   }else if(mode()===2){
     if(layout[s])selected=s;
     else if(selected){
-      if(s[1]===(layout[selected].color==="W"?"8":"1"))return say("A man cannot start on its promotion rank.");
+      if(s[1]===(layout[selected].color==="W"?"8":"1"))return say(()=>T("A man cannot start on its promotion rank."));
       layout[s]=layout[selected];delete layout[selected];selected=null;$("variant").value="";
     }
   }else if(mode()===4){
     const here=layout[s];
     if(tool&&!(here&&here.color===tool[0]&&here.king===(tool.length===2))){
-      if(tool.length===1&&s[1]===(tool==="W"?"8":"1"))return say("Use a king on the promotion rank.");
+      if(tool.length===1&&s[1]===(tool==="W"?"8":"1"))return say(()=>T("Use a king on the promotion rank."));
       if(layout[s]?.color!==tool[0]&&Object.values(layout).filter(p=>p.color===tool[0]).length>=12)
-        return say("Remove a piece first. Each side can have up to 12.");
+        return say(()=>T("Remove a piece first. Each side can have up to 12."));
       layout[s]={color:tool[0],king:tool.length===2};
     }else delete layout[s];
   }else return;
@@ -155,10 +162,10 @@ function edit(s){
 function reset(){
   if(busy)return;
   run++; node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
-  $("setup").hidden=false; $("game").hidden=$("film").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
+  $("setup").hidden=false; $("game").hidden=$("film").hidden=true; write($("told")); write($("new"),()=>T("Reset setup"));
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
   const fen=(mode()===3?$("opening").value:mode()===2?$("variant").value:"")||initial;
-  layout=pieces(fen); $("first").value=fen[0]; $("score").textContent="";
+  layout=pieces(fen); $("first").value=fen[0]; write($("score"));
   preview();
 }
 function buttons(){
@@ -172,7 +179,7 @@ function buttons(){
 async function task(fn){
   if(busy)return;
   busy=true; buttons();
-  try{await fn();}catch(err){say(err.message);}finally{busy=false;buttons();}
+  try{await fn();}catch(err){say(()=>cause(err));}finally{busy=false;buttons();}
 }
 
 // The game.
@@ -205,26 +212,27 @@ async function show(n){
       const a=single?{move:moves[0],source:"Only move"}:await think();
       if(id!==run)return;
       const next=child(node,a.move), least=players()==="cc"?700:single?450:0;
-      await Promise.all([load(next),wait(least-(performance.now()-began))]);
+      await Promise.all([load(next),wait(least-(performance.now()-began)),board.still]);
       if(id!==run)return;
-      next.note=a.source||"Depth "+a.depth+" · "+(a.kind==="win"?"Decisive search estimate":a.kind==="method"?(a.score>0?"Won":"Lost")+" by endgame principle":(a.score/100).toFixed(2)+" men");
+      next.note=()=>a.source?T(a.source):T("Depth {depth}",a)+" · "+(a.kind==="win"?T("Decisive search estimate"):a.kind==="method"?a.score>0?T("Won by endgame principle"):T("Lost by endgame principle")
+        :T("{score} men",{score:inWords((a.score/100).toFixed(2))}));
       await enter(next,id);
     }
     if(id===run&&exploring&&!over())await evaluate(id);
   }catch(err){
     if(id!==run)return;
-    auto=false; if(node)render(); say(err.message);
+    auto=false; if(node)render(); say(()=>cause(err));
   }
 }
 async function think(){
   const about={fen:root,moves:path(node),ms:+$("ms").value,vary:$("vary").checked};
   if(checked===side()){
     try{return await ask("/go",{...about,verified:true});}
-    catch{checked=null;$("proof").textContent="The game has left the checked strategy.";}
+    catch{checked=null;write($("proof"),()=>T("The game has left the checked strategy."));}
   }
   return ask("/go",about);
 }
-// What each possible move is worth to the side that makes it.
+// What each possible move is worth to the side that makes it: `text` in English, which `replies` translates.
 async function evaluate(id){
   const at=node, moves=path(at);
   at.replies??=at.state.moves.map(move=>({move,text:"…"}));
@@ -255,32 +263,32 @@ async function evaluate(id){
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
 // Says no more than was established: only a draw is a proof that was checked, see puzzles/src/bin/prove.rs.
-const proven=(turn,{verdict,source,move})=>verdict==="unknown"?"Not settled in "+PROOF/1000+" s":
-  verdict==="draw"?(source==="proof"?"Proven draw":"Draw"):name(verdict==="win"?turn:turn==="W"?"B":"W")+" wins"+
-  (source==="tables"?", by the endgame tables":source==="search"?", found by the search":"")+
+const proven=(turn,{verdict,source,move})=>verdict==="unknown"?T("Not settled in {n} s",{n:PROOF/1000}):
+  verdict==="draw"?(source==="proof"?T("Proven draw"):T("Draw")):((verdict==="win")===(turn==="W")?T("White wins##proof"):T("Black wins##proof"))+
+  (source==="tables"?T(", by the endgame tables"):source==="search"?T(", found by the search"):"")+
   // The move is that of the side to move: for the loser it would stand beside the winner's name.
   (move&&verdict==="win"?" · "+move:"");
 
 function render(){
   const {fen,moves,result}=node.state, turn=fen[0], byHand=exploring||!auto||!computer(turn);
   board.show({fen,legal:over()||!byHand?[]:moves,last:node.move,below});
-  $("score").textContent=node.note||""; $("note").value=node.comment||"";
-  $("settled").textContent=node.proof||""; left();
+  write($("score"),node.note); $("note").value=node.comment||"";
+  write($("settled"),node.proof); left();
   $("begin").disabled=$("back").disabled=$("cut").disabled=!node.parent;
   $("ahead").disabled=$("end").disabled=!node.children.length;
   $("undo").disabled=!before();
-  $("pause").textContent=auto||!computer(turn)?"Pause":"Continue";
+  write($("pause"),()=>auto||!computer(turn)?T("Pause"):T("Continue"));
   $("pause").disabled=exploring||over()||!computer(turn);
   $("explore").setAttribute("aria-pressed",exploring);
-  $("explore").textContent=exploring?"Stop exploring":"Explore moves";
+  write($("explore"),()=>exploring?T("Stop exploring"):T("Explore moves"));
   buttons(); replies(); tree(); range();
-  const must=moves[0]?.includes(":")?" A capture is required.":"";
-  say(over()?caption(fen,result):
-    exploring?name(turn)+" to move."+must:
-    auto&&forced(node)&&!computer(turn)?"One capture is possible. Playing it…":
-    !computer(turn)?(players()==="pc"?"Your move.":name(turn)+" to move.")+must:
-    !auto?"Computer to move. Press Continue, or make its move yourself.":
-    players()==="cc"?name(turn)+" is thinking…":"The computer is thinking…");
+  const must=()=>moves[0]?.includes(":")?" "+T("A capture is required."):"", whose=()=>turn==="W"?T("White to move."):T("Black to move.");
+  say(()=>over()?caption(fen,result):
+    exploring?whose()+must():
+    auto&&forced(node)&&!computer(turn)?T("One capture is possible. Playing it…"):
+    !computer(turn)?(players()==="pc"?T("Your move."):whose())+must():
+    !auto?T("Computer to move. Press Continue, or make its move yourself."):
+    players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
 }
 function replies(){
   const box=$("replies");
@@ -290,10 +298,10 @@ function replies(){
   const title=document.createElement("p"), all=over()?[]:node.replies||[], ready=all.every(r=>r.value!==undefined);
   // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
   const cap=node.settled==="draw"?0:Infinity, best=ready?Math.max(...all.map(r=>Math.min(r.value,cap))):NaN;
-  title.textContent=over()?"The game is over.":"Moves for "+name(side())+", in men"+(ready&&all.length?", best marked":" · evaluating…");
+  title.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   box.replaceChildren(title,...all.map(r=>{
     const b=document.createElement("button"), worth=document.createElement("span");
-    b.textContent=r.move; worth.textContent=r.text; b.append(worth);
+    b.textContent=r.move; worth.textContent=inWords(r.text)+(r.mark?" "+T(r.mark):"")+(r.source?" · "+T(r.source):""); b.append(worth);
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
     if(Math.min(r.value,cap)===best)b.classList.add("best");
     b.value=r.move; b.onclick=()=>show(child(node,r.move,r.state));
@@ -361,8 +369,8 @@ const following=()=>node.next&&node.children.includes(node.next)?node.next:node.
 function first(){let n=node;while(n.parent)n=n.parent;return n;}
 
 function begin(){
-  editing=false; exploring=false; board.setup=null; $("told").textContent="";
-  $("setup").hidden=true; $("game").hidden=$("film").hidden=false; discard(); $("new").textContent="New game";
+  editing=false; exploring=false; board.setup=null; write($("told"));
+  $("setup").hidden=true; $("game").hidden=$("film").hidden=false; discard(); write($("new"),()=>T("New game"));
 }
 $("start").onclick=()=>task(async()=>{
   const state=await ask("/state",{fen:root,moves:[]});
@@ -391,24 +399,24 @@ $("replies").onpointerover=$("replies").onpointerleave=e=>
 // Copying and importing.
 
 async function copy(text,what){
-  try{await navigator.clipboard.writeText(text);$("told").textContent=what+" copied.";}
+  try{await navigator.clipboard.writeText(text);write($("told"),what);}
   catch{
     $("import").open=true;$("paste").value=text;$("paste").select();
-    $("told").textContent="The browser did not allow copying. The text is selected above.";
+    write($("told"),()=>T("The browser did not allow copying. The text is selected above."));
   }
 }
 $("copy").onclick=()=>{
   let end=first();while(end.children.length)end=end.children[0];
   const how=end.state?.result||"*";
-  copy(writeGame(root,first(),how==="*"?end.said||"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1",first().tags),"Game");
+  copy(writeGame(root,first(),how==="*"?end.said||"*":how==="White wins"?"2-0":how==="Black wins"?"0-2":"1-1",first().tags),()=>T("Game copied."));
 };
-$("copyboard").onclick=()=>copy(editing?root:node.state.fen,"Board");
+$("copyboard").onclick=()=>copy(editing?root:node.state.fen,()=>T("Board copied."));
 const save=(href,download)=>Object.assign(document.createElement("a"),{href,download}).click();
 async function copyPicture(png,file,told){
-  try{await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);told.textContent="Copied. Paste it into a chat.";}
+  try{await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);write(told,()=>T("Copied. Paste it into a chat."));}
   catch{
-    try{save(URL.createObjectURL(await png),file);told.textContent="The browser did not allow copying, so the image was saved as a file.";}
-    catch(err){told.textContent="The image could not be made: "+err.message;}
+    try{save(URL.createObjectURL(await png),file);write(told,()=>T("The browser did not allow copying, so the image was saved as a file."));}
+    catch(err){write(told,()=>T("The image could not be made: {why}",{why:cause(err)}));}
   }
 }
 $("copyimage").onclick=()=>{
@@ -433,7 +441,7 @@ function range(){
   reel=all;
   const names=all.map((n,i)=>((i+late>>1)+1)+((i+late)%2?"… ":". ")+n.move);
   for(const s of ends){
-    s.replaceChildren(...(all.length?names:["No moves yet"]).map(t=>new Option(t)));
+    s.replaceChildren(...(all.length?names:[T("No moves yet")]).map(t=>new Option(t)));
     s.disabled=!all.length;
   }
   $("from").selectedIndex=from<0?(all.indexOf(node)+1)%(all.length||1):from;
@@ -446,9 +454,9 @@ function shootable(done=making){
   making=done;
   $("link").disabled=$("pictures").disabled=!reel.length;
   $("shoot").disabled=done!==null||!reel.length;
-  $("shoot").textContent=done===null?"Make GIF":"Making… "+Math.round(100*done)+" %";
+  write($("shoot"),()=>done===null?T("Make GIF"):T("Making… {n} %",{n:Math.round(100*done)}));
 }
-function discard(){shot++;gif=null;reel=[];$("reel").hidden=true;$("shown").textContent="";shootable(null);}
+function discard(){shot++;gif=null;reel=[];$("reel").hidden=true;write($("shown"));shootable(null);}
 $("film").ontoggle=()=>{if(!editing&&node){reel=[];range();}};
 $("from").onchange=()=>{if($("to").selectedIndex<$("from").selectedIndex)$("to").selectedIndex=$("from").selectedIndex;};
 $("to").onchange=()=>{if($("to").selectedIndex<$("from").selectedIndex)$("from").selectedIndex=$("to").selectedIndex;};
@@ -456,20 +464,21 @@ $("to").onchange=()=>{if($("to").selectedIndex<$("from").selectedIndex)$("from")
 const SITE="https://shashki-champion-4.vercel.app";
 $("link").onclick=async()=>{
   const from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1), shown=$("shown");
-  if(part.length>LONGEST){shown.textContent="Choose up to "+LONGEST+" moves for a link.";return;}
+  if(part.length>LONGEST){write(shown,()=>T("Choose up to {n} moves for a link.",{n:LONGEST}));return;}
   const line=[part[0].parent,...part].map(({move,state})=>({move,fen:state?.fen}));
   const home=["127.0.0.1","localhost"].includes(location.hostname)?SITE:location.origin, url=home+"/gif/"+writeCode(line,below)+".gif";
-  try{await navigator.clipboard.writeText(url);}catch{shown.textContent="The browser did not allow copying. The link is "+url;return;}
-  shown.textContent="Link copied. Making the GIF…";
+  try{await navigator.clipboard.writeText(url);}catch{write(shown,()=>T("The browser did not allow copying. The link is {url}",{url}));return;}
+  const begun=()=>T("Link copied. Making the GIF…");
+  write(shown,begun);
   // Asks for it once, so that it is ready when the chat does.
   const {ok}=await fetch(url).catch(()=>({}));
-  if(shown.textContent.startsWith("Link copied."))shown.textContent=ok?"Link copied. Paste it into Telegram, and the GIF plays there.":"The website could not make this GIF.";
+  if(texts.get(shown)===begun)write(shown,()=>ok?T("Link copied. Paste it into Telegram, and the GIF plays there."):T("The website could not make this GIF."));
 };
 // More boards in one picture could not be read in a chat.
 const MOST=15;
 $("pictures").onclick=()=>{
   const from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1), shown=$("shown");
-  if(part.length>MOST){shown.textContent="Choose up to "+MOST+" moves for pictures, or make a GIF.";return;}
+  if(part.length>MOST){write(shown,()=>T("Choose up to {n} moves for pictures, or make a GIF.",{n:MOST}));return;}
   const names=[...$("from").options].slice(from,to+1).map(o=>o.text);
   const make=async()=>{
     const line=[part[0].parent,...part];
@@ -481,7 +490,7 @@ $("pictures").onclick=()=>{
 $("shoot").onclick=async()=>{
   const id=++shot, from=$("from").selectedIndex, to=$("to").selectedIndex, part=reel.slice(from,to+1);
   const names=[$("from").value,$("to").value], late=root[0]==="B"?1:0;
-  shootable(0); $("shown").textContent="";
+  shootable(0); write($("shown"));
   try{
     const line=[part[0].parent,...part];
     for(const n of line)await load(n);
@@ -490,13 +499,14 @@ $("shoot").onclick=async()=>{
     const file=new File([bytes],"draughts-"+[from,to].map(i=>(i+late>>1)+1).join("-")+".gif",{type:"image/gif"});
     const url=await new Promise((done,fail)=>{const r=new FileReader();r.onload=()=>done(r.result);r.onerror=()=>fail(r.error);r.readAsDataURL(file);});
     if(id!==shot)return;
-    gif={file,url};
-    $("gif").src=url; $("gif").alt=$("shown").textContent=(part.length>1?names.join(" to "):names[0])+", "+Math.ceil(file.size/1000)+" kB";
+    const about=()=>T("{moves}, {size} kB",{moves:part.length>1?T("{from} to {to}",{from:names[0],to:names[1]}):names[0],size:""+Math.ceil(file.size/1000)});
+    gif={file,url,about};
+    $("gif").src=url; $("gif").alt=about(); write($("shown"),about);
     $("sharegif").hidden=!navigator.canShare?.({files:[file]});
     $("reel").hidden=false;
     await $("gif").decode();
     $("reel").scrollIntoView({block:"nearest",behavior:"smooth"});
-  }catch(err){if(id===shot)$("shown").textContent="The GIF could not be made: "+err.message;}
+  }catch(err){if(id===shot)write($("shown"),()=>T("The GIF could not be made: {why}",{why:cause(err)}));}
   if(id===shot)shootable(null);
 };
 // A browser lets no page put a GIF on the clipboard. On one's own computer play.py does it, as a file. A website can
@@ -505,13 +515,13 @@ $("copygif").onclick=async()=>{
   const told=$("shown"), {url}=gif;
   if(["127.0.0.1","localhost"].includes(location.hostname))try{
     await ask("/clip",{gif:url.split(",")[1]});
-    told.textContent="GIF copied. Paste it into a chat or an e-mail.";
+    write(told,()=>T("GIF copied. Paste it into a chat or an e-mail."));
     return;
   }catch{}
   try{
     await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([`<img src="${url}">`],{type:"text/html"})})]);
-    told.textContent="GIF copied for e-mails and documents. For a chat save it and attach the file: a browser lets no website copy that.";
-  }catch{told.textContent="The browser did not allow copying. Save the GIF instead.";}
+    write(told,()=>T("GIF copied for e-mails and documents. For a chat save it and attach the file: a browser lets no website copy that."));
+  }catch{write(told,()=>T("The browser did not allow copying. Save the GIF instead."));}
 };
 $("savegif").onclick=()=>save(gif.url,gif.file.name);
 $("sharegif").onclick=()=>navigator.share({files:[gif.file]}).catch(()=>{});  // also when somebody changes their mind
@@ -542,50 +552,51 @@ async function check({root,first,rest}){
     const used=states.length-1;
     if(used<lines[i].length){
       const end=states.at(-1), written=lines[i][used].move;
-      if(end.result==="*"&&!used&&!i)throw new Error("The first move “"+written+"” is not possible in this position.");
-      top.problem??=end.result==="*"?"Read up to move "+place(used)+": “"+written+"” is not possible there, so the rest is left out."
-        :"The game was over at move "+place(used-1)+" ("+end.result+"), so the rest is left out.";
-    }else if(doubt>0)top.problem??="Move "+place(doubt-1)+" can be read in two ways. “"+states[doubt].move+"” was taken.";
+      if(end.result==="*"&&!used&&!i)throw fault(()=>T("The first move “{move}” is not possible in this position.",{move:written}));
+      top.problem??=()=>end.result==="*"?T("Read up to move {place}: “{move}” is not possible there, so the rest is left out.",{place:place(used),move:written})
+        :T("The game was over at move {place} ({result}), so the rest is left out.",{place:place(used-1),result:T(end.result)});
+    }else if(doubt>0)top.problem??=()=>T("Move {place} can be read in two ways. “{move}” was taken.",{place:place(doubt-1),move:states[doubt].move});
   });
-  if(rest)top.problem??="The end of this game has signs that cannot be read, so it is left out.";
+  if(rest)top.problem??=()=>T("The end of this game has signs that cannot be read, so it is left out.");
   return top;
 }
 // The games of the last import. Each keeps its tree, so what was added to one is still there when it is opened again.
 let library=[], current=-1;
 const versus=({White,Black,Event})=>White||Black?(White||"?")+" – "+(Black||"?"):Event||"";
+const entry=({tags,result},i)=>[i+1+".",versus(tags)||T("Game"),result==="*"?"":result,tags.Round?"· "+tags.Round:"",tags.Date?"· "+tags.Date:""].filter(Boolean).join(" ");
 function shelve(games){
   library=games; current=-1;
   $("choice").hidden=games.length<2;
-  $("games").replaceChildren(...games.map(({tags,result},i)=>
-    new Option([i+1+".",versus(tags)||"Game",result==="*"?"":result,tags.Round?"· "+tags.Round:"",tags.Date?"· "+tags.Date:""].filter(Boolean).join(" "),i)));
+  $("games").replaceChildren(...games.map((game,i)=>new Option(entry(game,i),i)));
 }
 async function take(i){
   const told=$("told"), game=library[i];
   if(!editing){run++;auto=false;render();}  // the game waits meanwhile
-  told.textContent="Importing…";
+  write(told,()=>T("Importing…"));
   try{
     if(!game.node){
       const read=game.read(), top=await check(read);
       let end=top;while(end.children.length)end=end.children[0];
       top.tags=game.tags; game.root=read.root; game.node=end; game.problem=top.problem;
-      if(game.result!=="*"&&!top.problem&&end.parent){end.said=game.result;if(end.state.result==="*")end.note="Result: "+game.result;}
+      if(game.result!=="*"&&!top.problem&&end.parent){end.said=game.result;if(end.state.result==="*")end.note=()=>T("Result: {result}",game);}
     }
     if(library[current])library[current].node=node;
     current=i;
-    root=game.root; checked=null; $("proof").textContent=""; auto=false; node=game.node;
+    root=game.root; checked=null; write($("proof")); auto=false; node=game.node;
     begin(); await show(node);
     $("import").open=false; $("paste").value="";
-    const what=library.length>1?"Game "+(i+1)+" of "+library.length:game.node.parent?"Game imported":"Board imported";
-    told.textContent=[what,versus(game.tags)].filter(Boolean).join(": ").replace(/\.$/,"")+". "+(game.problem||"");
-  }catch(err){told.textContent=(library.length>1?"Game "+(i+1)+": ":"")+err.message;}
+    const number=""+(i+1), all=library.length>1&&""+library.length, line=game.node.parent;
+    const what=()=>all?T("Game {number} of {all}",{number,all}):line?T("Game imported"):T("Board imported");
+    write(told,()=>[what(),versus(game.tags)].filter(Boolean).join(": ").replace(/\.$/,"")+". "+(game.problem?.()??""));
+  }catch(err){const many=library.length>1;write(told,()=>many?T("Game {number}: {why}",{number:""+(i+1),why:cause(err)}):cause(err));}
   $("games").selectedIndex=current;
 }
 const bring=read=>task(async()=>{
   try{
     const games=await read();
-    if(!games.length)throw new Error("Paste a game or a position, or open a file.");
+    if(!games.length)throw fault(()=>T("Paste a game or a position, or open a file."));
     shelve(games);
-  }catch(err){$("told").textContent=err.message;return;}
+  }catch(err){write($("told"),()=>cause(err));return;}
   await take(0);
 });
 $("bring").onclick=()=>bring(()=>readText($("paste").value));
@@ -611,18 +622,19 @@ document.addEventListener("keydown",e=>{
 
 // Not a `task`: the game goes on while the proof is looked for, and the answer stays with its position.
 // Only the line of the answer changes: drawing the board again would drop a piece that was just picked up.
-const told=(at,text)=>{at.proof=text;if(node===at)$("settled").textContent=text;};
+const told=(at,text)=>{at.proof=text;if(node===at)write($("settled"),text);};
 const asked=new Set();
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
 function left(){if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}}
 // The verdict is for the side that answers the move. Only a draw from the proof gets the mark: it alone is checked a second time.
 // A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
-function answer(r,estimate,a){
-  r.proved=a.verdict;
-  if(a.verdict==="draw"){r.value=0;r.text=a.source==="proof"?estimate+" draw ✓":"Draw · "+a.source;}
-  else if(a.verdict==="unknown")r.text=estimate+" ?";
-  else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
+// `mark` stands behind the estimate, and `source` behind a verdict that takes its place.
+function answer(r,a){
+  r.proved=a.verdict; r.mark="";
+  if(a.verdict==="draw"){r.value=0;if(a.source==="proof")r.mark="draw ✓";else{r.text="Draw";r.source=a.source;}}
+  else if(a.verdict==="unknown")r.mark="?";
+  else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=r.value>0?"Win":"Loss";r.source=a.source;}
 }
 async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
@@ -633,14 +645,13 @@ async function each(at){
   const open=stop.signal.aborted?[]:at.replies.filter(r=>!r.proved&&r.state?.result==="*"&&Math.abs(r.value)<=5e4);
   const work=async()=>{
     for(let r;!stop.signal.aborted&&(r=open.shift());){
-      const estimate=r.text;
-      r.text=estimate+" …"; replies();
+      r.mark="…"; replies();
       try{
         const a=await ask("/settle",{fen:from,moves:[...moves,r.move],ms:EACH},stop.signal);
-        answer(r,estimate,a);
+        answer(r,a);
       }catch{
         // Not said in the line of the position, where it would read as its answer: what fails for every move fails for the position too.
-        r.text=estimate; open.length=0;
+        r.mark=""; open.length=0;
       }
       if(node===at)replies();
     }
@@ -658,28 +669,28 @@ $("settle").onclick=async()=>{
   // One position at a time: each click on a new one would otherwise leave a prover running for its whole limit.
   whole?.abort();
   const stop=whole=new AbortController();
-  told(at,"Looking for a proof…");
+  told(at,()=>T("Looking for a proof…"));
   try{
     const a=await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal);
     if(a.verdict!=="unknown"){
       at.settled=a.verdict;
       // each() does not ask again about a move it left with "?", so the answer is written there too.
       const r=at.parent?.replies?.find(r=>r.move===at.move);
-      if(r?.proved==="unknown"){answer(r,r.text.slice(0,-2),a);if(node===at.parent)replies();}
+      if(r?.proved==="unknown"){answer(r,a);if(node===at.parent)replies();}
     }
-    told(at,proven(at.state.fen[0],a));
+    told(at,()=>proven(at.state.fen[0],a));
     if(node===at)replies();
   }
-  catch(e){told(at,stop.signal.aborted?"":e.message);}
+  catch(e){told(at,stop.signal.aborted?undefined:()=>cause(e));}
   asked.delete(at);
 };
 $("prove").onclick=()=>task(async()=>{
-  $("proof").textContent="Checking engine survival…";
+  write($("proof"),()=>T("Checking engine survival…"));
   try{
     const {verdict}=await ask("/prove",{fen:root,moves:[],side:opponent()});
     checked=verdict==="Proven win"||verdict==="Proven survival"?opponent():null;
-    $("proof").textContent="Engine · "+verdict;
-  }catch(e){$("proof").textContent="Check unavailable";throw e;}
+    write($("proof"),()=>T("Engine · {verdict}",{verdict:T(verdict)}));
+  }catch(e){write($("proof"),()=>T("Check unavailable"));throw e;}
 });
 $("mode").onchange=$("opening").onchange=$("variant").onchange=$("new").onclick=reset;
 $("first").onchange=preview;
@@ -688,7 +699,7 @@ $("first").onchange=preview;
 const tables={idf:[],women:[]};
 const fill=(list,rows)=>list.replaceChildren(...rows.map(([id,line,fen])=>new Option(id+" · "+line,fen)));
 $("shuffle").onclick=()=>{
-  if($("variant").length<2)return say("The list is still loading.");
+  if($("variant").length<2)return say(()=>T("The list is still loading."));
   $("variant").selectedIndex=1+Math.floor(Math.random()*($("variant").length-1)); reset();
 };
 $("random").onclick=()=>{$("opening").selectedIndex=Math.floor(Math.random()*$("opening").length);reset();};
@@ -707,12 +718,21 @@ for(const [name,file] of [["idf","/openings.json"],["women","/women.json"]])fetc
   if(name==="idf"){
     const kept=$("variant").value;
     fill($("variant"),rows.filter(([,line])=>line.includes("-")));
-    $("variant").prepend(new Option("Place the men yourself",""));
+    $("variant").prepend(new Option(T("Place the men yourself"),""));
     $("variant").value=kept;
   }
   if($("table").value===name)fill($("opening"),rows);
   if(editing&&(mode()===3||mode()===2))reset();
 });
+// Another language, in the middle of anything: i18n.js has turned what stands in the page, and this turns what the code has written.
+function relabel(){
+  for(const [el,text] of texts)write(el,text);
+  $("variant").options[0].text=T("Place the men yourself");
+  library.forEach((game,i)=>{$("games").options[i].text=entry(game,i);});
+  if(gif)$("gif").alt=gif.about();
+  if(node){replies();range();}
+  board.draw();
+}
 // A game that another page sends here to be looked at.
 const sent=/^#game=(.+)/.exec(location.hash);
 if(sent){history.replaceState(null,"","/");bring(async()=>readText(decodeURIComponent(sent[1])));}

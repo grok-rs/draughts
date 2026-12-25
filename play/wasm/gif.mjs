@@ -1,12 +1,13 @@
 // Answers /gif/<code>.gif with the GIF of some moves, so that a link in a chat shows it. The code holds everything, see
-// `writeCode` in gif.js. build.py makes draw.mjs from board.js and gif.js.
+// `writeCode` in gif.js. build.py makes draw.mjs from board.js, gif.js and the languages.
 import {line} from "./game.mjs";
-import {film, readCode, WIDTH, HEIGHT, ZOOM} from "../private/draw.mjs";
+import {film, readCode, speak, WIDTH, HEIGHT, ZOOM} from "../private/draw.mjs";
 import {Pen} from "../private/pen.mjs";
 
 export async function make(code) {
-  const {fen, below, moves} = readCode(code), {states} = line({fen, moves});
+  const {fen, below, moves, words} = readCode(code), {states} = line({fen, moves});
   if (states.length <= moves.length) throw new Error("Impossible move");
+  speak(words);  // `film` writes all its words before it waits for the first time, so two GIFs do not mix
   return film(states, below, () => {}, new Pen(WIDTH * ZOOM, HEIGHT * ZOOM));
 }
 

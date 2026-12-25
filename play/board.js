@@ -1,4 +1,4 @@
-// The board and the clicks on it, for the game and for the puzzles.
+// The board and the clicks on it, for the game, online play and the puzzles.
 const squares = text => text.split(/[-:]/);
 
 function pieces(fen) {
@@ -11,36 +11,86 @@ function pieces(fen) {
   return found;
 }
 
+// The same position gives the same text, in whatever order it was written, and whoever is to move.
+const looks = fen => Object.entries(pieces(fen)).map(([sq, {color, king}]) => sq + color + king).sort().join();
+// The squares between two on a diagonal.
+function between(from, to) {
+  const [x, y, u, v] = [from.charCodeAt(0), +from[1], to.charCodeAt(0), +to[1]];
+  return Array.from({length: Math.max(0, Math.abs(u - x) - 1)}, (_, i) => String.fromCharCode(x + Math.sign(u - x) * (i + 1)) + (y + Math.sign(v - y) * (i + 1)));
+}
+// The position after a move that is known to be possible.
+function after(fen, move) {
+  const at = pieces(fen), path = squares(move), piece = at[path[0]], far = piece.color === "W" ? "8" : "1";
+  delete at[path[0]];
+  if (move.includes(":")) path.slice(1).forEach((to, i) => { for (const sq of between(path[i], to)) delete at[sq]; });
+  if (path.slice(1).some(sq => sq[1] === far)) piece.king = true;  // also on the way
+  at[path.at(-1)] = piece;
+  const list = c => Object.keys(at).filter(sq => at[sq].color === c).map(sq => (at[sq].king ? "K" : "") + sq).join(",");
+  return `${piece.color === "W" ? "B" : "W"}:W${list("W")}:B${list("B")}`;
+}
+
 class Board {
   // `played` gets the text of the move that the clicks choose.
-  constructor(element, played) { this.element = element; this.played = played; this.picks = null; }
+  constructor(element, played) { this.element = element; this.played = played; this.picks = null; this.still = Promise.resolve(); }
 
   // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
-    const before = this.now?.fen;
+    const before = this.now?.fen, same = before && looks(before) === looks(fen);
+    if (!same) this.rest();
     this.now = {fen, legal, last, below, hint};
     this.picks = null;
+    // Only a move that was just made is seen on its way. Not a step back, or to somewhere else in a game.
+    if (!same && before && last && pieces(before)[last.slice(0, 2)] && looks(after(before, last)) === looks(fen)) this.slide(before, last);
     this.draw();
-    if (last && before && before !== fen) this.slide(before, last);
   }
 
-  // Lets the piece of a move that was just made travel there. Not for steps back, or to somewhere else in a game.
+  // Lets a piece travel to where it now stands, and each man it takes leaves the board when the piece has passed it. They
+  // are copies on a layer above the squares, so the board can be drawn anew meanwhile; the piece itself is hidden so long.
   slide(before, move) {
-    const path = squares(move), at = pieces(this.now.fen), place = name => this.element.querySelector(`[data-sq=${name}]`);
-    const end = path.at(-1), piece = place(end)?.querySelector(".p");
-    if (!piece || pieces(before)[path[0]]?.color !== at[end].color || (path[0] !== end && at[path[0]])) return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const to = place(end).getBoundingClientRect();
-    piece.style.zIndex = 3;
-    piece.animate(path.map(name => {
-      const from = place(name).getBoundingClientRect();
-      return {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`};
-    }), {duration: Math.min(180 * (path.length - 1), 540), easing: path.length > 2 ? "linear" : "ease-out"})
-      .onfinish = () => { piece.style.zIndex = ""; };
+    const at = pieces(before), path = squares(move), {below} = this.now, start = path[0], {color, king} = at[start];
+    const layer = Object.assign(document.createElement("div"), {className: "motion"}), timers = [];
+    const spot = sq => { const x = "abcdefgh".indexOf(sq[0]), y = sq[1] - 1; return below === "W" ? [x, 7 - y] : [7 - x, y]; };
+    const put = (sq, {color, king}) => {
+      const copy = document.createElement("span"), [x, y] = spot(sq);
+      copy.style.left = 12.5 * x + "%"; copy.style.top = 12.5 * y + "%";
+      copy.innerHTML = `<span class="p ${color.toLowerCase()}${king ? " k" : ""}"></span>`;
+      layer.append(copy);
+      return copy;
+    };
+    // A longer way takes longer, but nobody waits long for the longest capture.
+    const legs = path.slice(1).map((to, i) => ({to, over: between(path[i], to)})), time = ({over}) => 170 + 50 * over.length;
+    const whole = legs.reduce((sum, leg) => sum + time(leg), 0), pace = Math.min(1, 1600 / whole), [x, y] = spot(start), LEAVE = 200;
+    const frames = [{transform: "none", offset: 0}];
+    let now = 0;
+    for (const leg of legs) {
+      const long = time(leg) * pace, [u, v] = spot(leg.to);
+      leg.over.forEach((sq, i) => {
+        if (!at[sq] || sq === start) return;
+        // The piece starts and stops softly, so it is over a square at this part of its time.
+        const part = Math.acos(1 - 2 * (i + 1) / (leg.over.length + 1)) / Math.PI;
+        put(sq, at[sq]).animate([{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(.55)"}], {delay: now + long * part, duration: LEAVE, easing: "ease-in", fill: "both"});
+      });
+      now += long;
+      frames.push({transform: `translate(${100 * (u - x)}%, ${100 * (v - y)}%)`, offset: Math.min(1, now / (whole * pace))});
+    }
+    const piece = put(start, {color, king}), crowned = king ? -1 : legs.findIndex(({to}) => to[1] === (color === "W" ? "8" : "1"));
+    piece.animate(frames.map(frame => ({...frame, easing: "cubic-bezier(.37,0,.63,1)"})), {duration: now, fill: "both"});
+    if (crowned >= 0) timers.push(setTimeout(() => piece.firstChild.classList.add("k"), frames[crowned + 1].offset * now));
+    timers.push(setTimeout(() => this.rest(), now + (move.includes(":") ? LEAVE / 2 : 0)));
+    this.element.append(layer);
+    this.still = new Promise(done => { this.motion = {layer, timers, done, below, end: path.at(-1)}; });
+  }
+  // Ends what is moving. `still` can be waited for: it is there when nothing moves any more.
+  rest() {
+    const {motion} = this;
+    if (!motion) return;
+    this.motion = null; motion.timers.forEach(clearTimeout); motion.layer.remove(); motion.done();
+    const piece = this.element.querySelector(`[data-sq=${motion.end}] .p`);
+    if (piece) piece.style.visibility = "";
   }
 
-  // An arrow along a move, or none. Laid over the squares and not drawn with them: draw() makes the squares anew,
-  // and that would cut short the slide of a move that was just made.
+  // An arrow along a move, or none. Laid over the squares, so that nothing has to be drawn anew for it.
   point(move) {
     this.element.querySelector(".way")?.remove();
     if (!move) return;
@@ -57,7 +107,10 @@ class Board {
     const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], p.path.at(-1)]).filter(Boolean));
     const here = picks && picks[0].path[picks[0].at];
     const keep = document.activeElement?.dataset?.sq;
-    this.element.replaceChildren(...Array.from({length: 64}, (_, i) => {
+    if (this.motion && this.motion.below !== below) this.rest();
+    // The layer of a move stays where it is: taken out and put back, its pieces could jump.
+    for (const old of [...this.element.children]) if (old !== this.motion?.layer) old.remove();
+    this.element.prepend(...Array.from({length: 64}, (_, i) => {
       let row = i >> 3, col = i & 7;
       if (below === "W") row = 7 - row; else col = 7 - col;
       const name = "abcdefgh"[col] + (row + 1), dark = (row + col) % 2 === 0;
@@ -66,7 +119,7 @@ class Board {
       if (!dark) return sq;
       sq.dataset.sq = name;
       const p = at[name];
-      sq.ariaLabel = name + (p ? `, ${p.color === "W" ? "white" : "black"} ${p.king ? "king" : "man"}` : "");
+      sq.ariaLabel = name + (p ? ", " + (p.color === "W" ? p.king ? T("white king") : T("white man") : p.king ? T("black king") : T("black man")) : "");
       sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}${p.king ? " k" : ""}"></span>` : "");
       if (marked.includes(name)) sq.classList.add("last");
       if (can.has(name)) sq.classList.add("can");
@@ -75,7 +128,16 @@ class Board {
       sq.onclick = () => this.click(name);
       return sq;
     }));
+    const coming = this.motion && this.element.querySelector(`[data-sq=${this.motion.end}] .p`);
+    if (coming) coming.style.visibility = "hidden";
     if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+  }
+
+  // A chosen move is seen at once. The page asks the server meanwhile, and shows the old position again if that fails.
+  make(move) {
+    const {fen, below} = this.now;
+    this.show({fen: after(fen, move), last: move, below});
+    this.played(move);
   }
 
   click(name) {
@@ -84,10 +146,10 @@ class Board {
     if (!legal.length) return;
     if (this.picks) {
       const done = this.picks.find(p => p.path[p.at] === name && p.at === p.path.length - 1);
-      if (done) return this.played(done.text);
+      if (done) return this.make(done.text);
       const next = this.picks.flatMap(p => p.path[p.at + 1] === name ? [{...p, at: p.at + 1}]
         : p.path.at(-1) === name ? [{...p, at: p.path.length - 1}] : []);
-      if (next.length === 1) return this.played(next[0].text);
+      if (next.length === 1) return this.make(next[0].text);
       if (next.length) { this.picks = next; return this.draw(); }
     }
     const own = legal.filter(m => m.startsWith(name));
@@ -113,6 +175,9 @@ function listMoves(element, moves, startsBlack=false) {
   }));
   element.scrollTop = 1e6;
 }
+
+// An error for people to read. `text` says it again when the language of the page has changed.
+const fault = text => Object.assign(new Error(text()), {text});
 
 // Games as text, in PDN: headers, moves, (variations) and {comments}. A game is a tree of {move, comment, children};
 // the first child continues the line and the others are variations.
@@ -152,7 +217,7 @@ function readPosition(text) {
   for (const part of fen.split(":").slice(1, 3)) {
     for (const item of part.slice(1).split(",").filter(Boolean)) {
       const [, king, square] = /^(K?)([a-h][1-8]|[1-9]|[12]\d|3[0-2])$/i.exec(item) || [];
-      if (!square) throw new Error(`“${item}” is not a square. Squares are written like c3, and kings like Kc3.`);
+      if (!square) throw fault(() => T("“{item}” is not a square. Squares are written like c3, and kings like Kc3.", {item}));
       sides[part[0].toUpperCase()].push((king ? "K" : "") + (/^\d/.test(square) ? field(+square) : square.toLowerCase()));
     }
   }
@@ -188,11 +253,11 @@ function readTags(text) {
 function readGame(text) {
   [text = ""] = splitGames(text);
   const {FEN, Result, GameType, SetUp, ...tags} = readTags(text);
-  if (GameType && !/^25\b/.test(GameType)) throw new Error("This is not a game of Russian draughts.");
+  if (GameType && !/^25\b/.test(GameType)) throw fault(() => T("This is not a game of Russian draughts."));
   let rest = text.replace(TOKEN, t => isTag(t) ? " " : t).trim(), root = START, result = RESULT.test(Result) ? Result : "*";
   if (FEN) {
     root = readPosition(FEN);
-    if (!root) throw new Error("The position in the FEN header cannot be read.");
+    if (!root) throw fault(() => T("The position in the FEN header cannot be read."));
   }
   const lead = /^[WB]:\s*[WB][^:]*:\s*[WB](\s*K?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*(:[HF]\d+)*\.?(?=\s|$)/i.exec(rest);
   if (lead) { root = readPosition(lead[0]); rest = rest.slice(lead[0].length); }
@@ -203,10 +268,10 @@ function readGame(text) {
       const said = token.replace(/^[{;]|\}$/g, "").trim();
       if (said) at.comment = at.comment ? at.comment + "\n" + said : said;
     } else if (token === "(") {
-      if (!at.parent) throw new Error("A variation begins before the first move.");
+      if (!at.parent) throw fault(() => T("A variation begins before the first move."));
       open.push(at); at = at.parent;
     } else if (token === ")") {
-      if (!open.length) throw new Error("A bracket closes that was never opened.");
+      if (!open.length) throw fault(() => T("A bracket closes that was never opened."));
       at = open.pop();
     } else if (RESULT.test(token)) {
       if (!open.length && token !== "*") result = token;
@@ -214,12 +279,12 @@ function readGame(text) {
       let move = token.replace(/^\d+[.…]+|^[.…]+/, "").replace(/[!?+#]+$/, "").toLowerCase();
       if (!move) continue;
       if (/^([1-9]|[12]\d|3[0-2])([-:x×*]([1-9]|[12]\d|3[0-2]))+$/.test(move)) move = move.replace(/\d+/g, n => field(+n));
-      if (!/^[a-h][1-8]?([-:x×*]?[a-h][1-8])+$/.test(move)) throw new Error(`“${token}” is not a move.`);
+      if (!/^[a-h][1-8]?([-:x×*]?[a-h][1-8])+$/.test(move)) throw fault(() => T("“{token}” is not a move.", {token}));
       const next = {move, parent: at, children: []};
       at.children.push(next); at = next;
     }
   }
-  if (open.length) throw new Error("A variation is not closed.");
+  if (open.length) throw fault(() => T("A variation is not closed."));
   return {root, first, tags, result};
 }
 

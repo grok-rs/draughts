@@ -1,13 +1,12 @@
-// The page of online play works out by itself what a move does to the position. Here are its answers next to those of the
+// The pages work out by themselves what a move does to the position. Here are their answers next to those of the
 // engine, in random games. Run play/wasm/build.py first.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {runInNewContext} from "node:vm";
 
-const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("online.js");
-const part = page.slice(page.indexOf("function after(fen"), page.indexOf("let line = {key"));
-const {START, after, sorted} = runInNewContext(source("board.js") + '\nconst other = {W: "B", B: "W"};\n' + part + "\n;({START, after, sorted})");
+const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("online.js"), part = page.slice(page.indexOf("const sorted = fen"), page.indexOf("let line = {key"));
+const {START, after, sorted} = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + '\n' + part + "\n;({START, after, sorted})");
 const openings = JSON.parse(source("openings.json"));
 process.chdir(fileURLToPath(new URL("wasm/target/site", import.meta.url)));
 const {game} = await import("./wasm/target/site/api/game.mjs");

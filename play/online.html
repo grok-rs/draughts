@@ -13,6 +13,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/style.css">
+<script src="/i18n.js"></script><script src="/words.js"></script>
 <link rel="stylesheet" href="/online.css">
 <body class="match online">
 <main tabindex="-1"></main>
@@ -26,7 +27,7 @@
       <fieldset id="pace"><legend>Minutes each + seconds per move</legend><div>
         <label><input type="radio" name="pace" value="3+2">3+2</label><label><input type="radio" name="pace" value="5+3">5+3</label>
         <label><input type="radio" name="pace" value="10+5" checked>10+5</label><label><input type="radio" name="pace" value="15+10">15+10</label>
-        <label><input type="radio" name="pace" value="">No clock</label>
+        <label><input type="radio" name="pace" value=""><span data-note="short">No clock</span></label>
       </div></fieldset>
       <button class="first">Play now</button>
       <p id="hint"><span></span><button type="button" class="jump" value="open" hidden>See open rooms</button></p>
@@ -34,7 +35,7 @@
     <details id="create" name="how"><summary>Create a room</summary><form>
       <label>Who can join<select name="private"><option value="1">Only people with the link</option><option value="">Everybody</option></select></label>
       <div class="row"><label>You play<select name="side"><option value="random">Either side</option><option value="W">White</option><option value="B">Black</option></select></label>
-        <label>Time<select name="clock"><option>3+2</option><option>5+3</option><option selected>10+5</option><option>15+10</option><option value="">No clock</option></select></label></div>
+        <label>Time<select name="clock"><option>3+2</option><option>5+3</option><option selected>10+5</option><option>15+10</option><option value="" data-note="short">No clock</option></select></label></div>
       <label>Start<select name="start"><option value="classic">Classical</option><option value="random">Random opening</option><option value="pick">Choose an opening…</option></select></label>
       <label hidden>Opening<select name="opening"></select></label>
       <button class="first">Create the room</button>
@@ -43,7 +44,7 @@
       <label>Bot<select name="bot"></select></label>
       <p class="about"></p>
       <div class="row"><label>You play<select name="side"><option value="random">Either side</option><option value="W">White</option><option value="B">Black</option></select></label>
-        <label>Time<select name="clock"><option value="">No clock</option><option>3+2</option><option>5+3</option><option>10+5</option><option>15+10</option></select></label></div>
+        <label>Time<select name="clock"><option value="" data-note="short">No clock</option><option>3+2</option><option>5+3</option><option>10+5</option><option>15+10</option></select></label></div>
       <label>Start<select name="start"><option value="classic">Classical</option><option value="random">Random opening</option></select></label>
       <button class="first">Play this bot</button>
     </form></details>
@@ -121,6 +122,7 @@
   <p id="net" role="status"></p><p id="told" role="status"></p>
   <div id="mygame" hidden><span role="status"></span><a class="go"></a></div>
 </div>
+<script>translate();</script>
 <script src="/board.js"></script>
 <script src="/online.js"></script>
 </body></html>

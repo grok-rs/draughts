@@ -5,7 +5,7 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const {START, writeGame, readGame, readPosition, readFile, readText, splitGames} = runInNewContext(
-  source("board.js") + source("rvb.js") + "\n;({START, writeGame, readGame, readPosition, readFile, readText, splitGames})", {TextDecoder});
+  source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + source("rvb.js") + "\n;({START, writeGame, readGame, readPosition, readFile, readText, splitGames})", {TextDecoder});
 const shape = n => [n.move, n.comment, n.children.map(shape)];
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 

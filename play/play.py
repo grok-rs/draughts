@@ -34,6 +34,8 @@ FILES = {
     "/puzzles": ("puzzles.html", "text/html"),
     "/composer.js": ("composer.js", "text/javascript"),
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
+    "/i18n.js": ("i18n.js", "text/javascript"),
+    "/words.js": ("words.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
     "/rvb.js": ("rvb.js", "text/javascript"),
     "/gif.js": ("gif.js", "text/javascript"),
@@ -245,12 +247,14 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") in self.server.hosts
 
     def do_GET(self):
-        if not self.local() or self.path not in FILES:
+        path = self.path.partition("?")[0]
+        if not self.local() or path not in FILES:
             return self.answer(404, "text/plain", b"not found")
-        name, kind = FILES[self.path]
+        name, kind = FILES[path]
         if not (HERE / name).exists():
             return self.answer(404, "text/plain", b"not built")
-        page = (HERE / name).read_bytes().replace(b"{{OPPONENT}}", self.server.opponent.encode())
+        # The name of a file is no text to translate, so it stands apart from the word before it.
+        page = (HERE / name).read_bytes().replace(b"{{OPPONENT}}", self.server.opponent.replace("network ", "network</span> <span>").encode())
         self.answer(200, kind if kind == "application/wasm" else kind + "; charset=utf-8", page)
 
     def do_POST(self):

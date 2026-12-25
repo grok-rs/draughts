@@ -58,6 +58,16 @@ game is a start position of two bitboards and one byte per move: its number in t
 program that wrote it, which is `listed` in `play.py` and `wasm/game.mjs`. All 84 games replay to the end with that order.
 Games that begin with kings are refused, because none was there to learn from.
 
+## Languages
+
+The pages speak English, Ukrainian and Russian. The first visit takes the language of the browser, the menu beside the links
+changes it, and `?lang=uk` in an address sets it. The texts in the code are English; `words.js` has the other two under
+them, and `T` in `i18n.js` finds them. The servers answer in English only, and the pages translate that, too. A text without
+words stays English. `node play/test_words.mjs` finds missing and unused words, wrong plural forms and mixed-up letters.
+
+To add a text, write it as `T("{n} {n|move|moves}", {n})` in the code, or plainly in the HTML, and give it its words. The GIFs
+behind links are written on the server, which has its letters from `wasm/letters.py`; the link says in which language.
+
 ## Puzzles
 
 `/puzzles` has the [collection](../puzzles) and *Make a new puzzle*. That runs the composer in the browser, in up to four
@@ -169,6 +179,7 @@ node play/wasm/check.mjs
 node play/wasm/check-bots.mjs
 node play/wasm/check-online.mjs
 node play/test_online.mjs
+node play/test_words.mjs
 ```
 
 Only the generated directory `play/wasm/target/site` is the Vercel project.

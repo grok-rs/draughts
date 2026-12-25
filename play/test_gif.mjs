@@ -4,7 +4,8 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
-const {Gif, scenes, reduce} = runInNewContext(source("board.js") + source("gif.js") + "\n;({Gif, scenes, reduce})");
+const languages = source("i18n.js").split("// From here on only for pages")[0];
+const {Gif, scenes, reduce} = runInNewContext(languages + source("board.js") + source("gif.js") + "\n;({Gif, scenes, reduce})");
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 
 // The whole pictures in a file, with their times. Pixels of the color that is named as transparent stay as they were.

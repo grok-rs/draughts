@@ -10,6 +10,8 @@
 .online input::placeholder {color:var(--soft);opacity:.75}
 .online .first,.online aside button.first {background:#364426;color:var(--page);border:1px solid #364426;border-radius:16px;padding:10px;font-weight:700}
 .online aside button:disabled {opacity:.55}
+/* Two in a row on a phone, where not every language is as short as English: less at the sides, and one line stands in the middle beside two. */
+.match.online .row :is(button,.button) {padding-inline:4px} .online .row .button {display:grid;place-content:center}
 .online .button {display:block;text-align:center;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:10px}
 .online .button:hover {box-shadow:inset 0 0 0 2px #606c38}
 .online main.working {cursor:progress} .online main.working .first {opacity:.7}

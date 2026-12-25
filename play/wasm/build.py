@@ -49,9 +49,9 @@ def build():
         assert page.count(a) == 1
         page = page.replace(a, b)
     (OUT/'public/puzzles.html').write_text(linked(page))
-    for asset in ('style.css','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
+    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
-    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + ' · Endgames by principle, no tables')
+    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + '</span> · <span>Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
     # The website has no prover: play.py starts it as a program beside the engine.
     assert page.count('id="proving"') == 1
@@ -65,8 +65,10 @@ def build():
         shutil.copyfile(HERE/asset, OUT/'api'/asset)
     for asset in ('pen.mjs','letters.json','rooms.mjs','store.mjs','bots.mjs'):
         shutil.copyfile(HERE/asset, OUT/'private'/asset)
-    (OUT/'private/draw.mjs').write_text((PLAY/'board.js').read_text() + (PLAY/'gif.js').read_text()
-                                        + '\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
+    (OUT/'private/words.mjs').write_text((PLAY/'words.js').read_text() + 'export {WORDS};\n')
+    languages = (PLAY/'i18n.js').read_text().partition('// From here on only for pages')[0]
+    (OUT/'private/draw.mjs').write_text(languages + ''.join((PLAY/name).read_text() for name in ('words.js','board.js','gif.js'))
+                                        + '\nexport const speak = code => { lang = code; };\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
     config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30),('online',10)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),

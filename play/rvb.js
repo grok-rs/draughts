@@ -32,12 +32,12 @@ function readTables(bytes, wanted) {
     return out;
   };
   const rows = (page, seen = new Set()) => {
-    if (seen.has(page) || page < 1 || page * size > bytes.length) throw new Error("The database is damaged.");
+    if (seen.has(page) || page < 1 || page * size > bytes.length) throw fault(() => T("The database is damaged."));
     seen.add(page);
     const start = (page - 1) * size, head = start + (page === 1 ? 100 : 0), kind = bytes[head], count = view.getUint16(head + 3);
     const cells = Array.from({length: count}, (_, i) => start + view.getUint16(head + (kind === 5 ? 12 : 8) + 2 * i));
     if (kind === 5) return [...cells.map(at => view.getUint32(at)), view.getUint32(head + 8)].flatMap(p => rows(p, seen));
-    if (kind !== 13) throw new Error("The database is damaged.");
+    if (kind !== 13) throw fault(() => T("The database is damaged."));
     return cells.map(at => {
       let length, id; [length, at] = number(at); [id, at] = number(at);
       const least = ((usable - 12) * 32 / 255 | 0) - 23, most = usable - 35, some = least + (length - least) % (usable - 4);
@@ -64,7 +64,7 @@ function readTables(bytes, wanted) {
 // that wrote the file. The server knows the order of that list, see `listed` in wasm/game.mjs and play.py.
 function readRvb(bytes) {
   const {BParty: games, P_name = [], Event: events = [], Site: sites = []} = readTables(bytes, ["BParty", "P_name", "Event", "Site"]);
-  if (!games) throw new Error("There are no games in this database.");
+  if (!games) throw fault(() => T("There are no games in this database."));
   const names = rows => { const all = new Map(rows.map(r => [r.Code, String(r.Name ?? "")])); return code => all.get(code) || ""; };
   const player = names(P_name), event = names(events), site = names(sites), two = n => String(n).padStart(2, "0");
   return games.map(g => {
@@ -79,10 +79,10 @@ function readRvb(bytes) {
 }
 
 function readMoves({Pos_mas: data, Kom_name: notes}) {
-  if (!data || data.length < 16) throw new Error("This game has no moves that can be read.");
+  if (!data || data.length < 16) throw fault(() => T("This game has no moves that can be read."));
   // Two bitboards, b8 first and g1 last. White men cannot stand on b8, so that bit says whose turn it is.
   const men = from => Array.from({length: 32}, (_, i) => i).filter(i => (data[from + (i >> 3)] >> (i & 7) & 1) && (from || i > 3)).map(i => field(i + 1));
-  if (data.subarray(8, 16).some(Boolean)) throw new Error("This game begins with kings, which cannot be read yet.");
+  if (data.subarray(8, 16).some(Boolean)) throw fault(() => T("This game begins with kings, which cannot be read yet."));
   const first = {parent: null, children: []}, said = String(notes ?? "").split("@").map(t => t.trim());
   let at = first, rest = 0;
   for (const [i, b] of data.subarray(16).entries()) {
