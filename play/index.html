@@ -644,14 +644,18 @@ async function each(at){
 $("settle").onclick=async()=>{
   const at=node;
   if(exploring&&!over()&&!moving)each(at);
-  // A second click is ignored while the position is asked about.
-  if(asked.has(at))return;
+  // A second click is ignored while the position is asked about, and after an answer that settles it: asking again could only lose it.
+  if(asked.has(at)||at.settled)return;
   asked.add(at);
   // One position at a time: each click on a new one would otherwise leave a prover running for its whole limit.
   whole?.abort();
   const stop=whole=new AbortController();
   told(at,"Looking for a proof…");
-  try{told(at,proven(at.state.fen[0],await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal)));}
+  try{
+    const a=await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal);
+    if(a.verdict!=="unknown")at.settled=a.verdict;
+    told(at,proven(at.state.fen[0],a));
+  }
   catch(e){told(at,stop.signal.aborted?"":e.message);}
   asked.delete(at);
 };
