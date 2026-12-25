@@ -6,7 +6,8 @@
 //! move, or a `search` that ends on them at a depth it finished; the search alone never ends on a draw. A draw is
 //! a `proof` in two parts by `Judge::holds`, that White cannot win and that Black cannot. `checked` says whether
 //! the two pass a check here without the engine, and is null when there are not both: nothing checks a win or a
-//! loss a second time. The game before the position is not used, nor a draw counter in the FEN.
+//! loss a second time. A win or a loss counts the plies without progress from the counter in the FEN. The game
+//! before the position is not used: repetitions, three kings against one and the five-move ending are not seen.
 //!
 //! `--truth DIR` adds what other tables say, to test proofs found with smaller ones.
 
@@ -190,8 +191,8 @@ fn main() {
     let mut unreadable = false;
     for (n, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
         match line.parse::<Position>() {
-            // A proof is about the position alone, so the plies without progress that led to it do not count.
-            Ok(p) => positions.push(Position { quiet_plies: 0, ..p }),
+            // The counter of the FEN stays: a win that needs more plies than it leaves is a draw in that game.
+            Ok(p) => positions.push(p),
             Err(e) => {
                 eprintln!("line {}: {e}", n + 1);
                 unreadable = true;

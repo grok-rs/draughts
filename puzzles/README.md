@@ -54,7 +54,9 @@ people, and nobody can know whether a harder puzzle exists.
 `prove` asks the same question about any position, for both sides: a win or a loss from the tables or from a search that
 ends on them, or a draw, when `refute.rs` proves that White cannot win and that Black cannot. A draw is checked once
 more without the engine; a win or a loss from the search is not. Every answer names its `source`. It answers `unknown`
-when its time is up.
+when its time is up. A win or a loss counts the plies without a capture or a man's move from the counter in the FEN
+(`W:WKd2,Kd4,Kf6:BKc7:28`), and nothing else of the game before: not repetitions, nor the moves already made of three
+kings against one or of a five-move ending. A draw holds whatever came before.
 
 ```
 printf 'W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7\n' > positions.txt
