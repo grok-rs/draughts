@@ -6,8 +6,8 @@
 //! move, or a `search` that ends on them at a depth it finished; the search alone never ends on a draw. A draw is
 //! a `proof` in two parts by `Judge::holds`, that White cannot win and that Black cannot. `checked` says whether
 //! the two pass a check here without the engine, and is null when there are not both: nothing checks a win or a
-//! loss a second time. A win or a loss counts the plies without progress from the counter in the FEN. The game
-//! before the position is not used: repetitions, three kings against one and the five-move ending are not seen.
+//! loss a second time. Of the game before, only the plies without a capture or a man's move are counted, from the
+//! counter in the FEN, and no other drawing rule.
 //!
 //! `--truth DIR` adds what other tables say, to test proofs found with smaller ones.
 

@@ -15,7 +15,7 @@
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
       <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. A win or a loss does not count repetitions, nor the moves already made of three kings against one or of a five-move ending.">Prove</button></div>
+      <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
         <div id="replies" aria-label="Possible moves" hidden></div>
@@ -154,7 +154,7 @@ function edit(s){
 }
 function reset(){
   if(busy)return;
-  run++; node=null; left(); shelve([]); editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
+  run++; node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; selected=removed=null; board.setup=edit;
   $("setup").hidden=false; $("game").hidden=$("film").hidden=true; $("told").textContent=""; $("new").textContent="Reset setup";
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
   const fen=(mode()===3?$("opening").value:mode()===2?$("variant").value:"")||initial;

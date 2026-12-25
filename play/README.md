@@ -26,9 +26,10 @@ move, the best one marked. *Delete from here* removes a move and all that follow
 
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
 the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
-same for every move, for up to 3 seconds each, until the position is left. A win or a loss counts the moves without a capture or a man's move so far, but
-not repetitions, nor the moves already made of three kings against one or of a five-move ending. It needs `cd puzzles && cargo build --release` and the endgame tables, and is not
-on the website.
+same for every move not already shown as "Wins" or "Loses", for up to 3 seconds each, until the position is left: ✓ marks
+a draw that is proved and checked, ? a move not settled in that time. Of the game before, only the plies without a
+capture or a man's move are counted, and no other drawing rule. It needs `cd puzzles && cargo build --release` and the
+endgame tables, and is not on the website.
 
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a

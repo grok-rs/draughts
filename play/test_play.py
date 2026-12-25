@@ -81,14 +81,18 @@ class PlayTests(unittest.TestCase):
         self.addCleanup(page.close)
         self.addCleanup(browser.close)
         ask = lambda: answers.append(prover.settle(self.engine.state([], start()), 1000, page)['verdict'])
+        began = time.monotonic()
+        ask()
+        alone = time.monotonic() - began
         threads = [threading.Thread(target=ask) for _ in range(2)]
         began = time.monotonic()
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        self.assertEqual(answers, ['unknown', 'unknown'])
-        self.assertLess(time.monotonic() - began, 1.8)
+        self.assertEqual(answers, ['unknown'] * 3)
+        # One after another, the two would take twice the time of one.
+        self.assertLess(time.monotonic() - began, 1.5 * alone)
 
     def test_a_page_that_hangs_up_stops_its_proof(self):
         prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []
