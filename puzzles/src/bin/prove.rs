@@ -72,7 +72,8 @@ fn word(outcome: Outcome) -> &'static str {
     }
 }
 
-/// The search of `play/play.py`: with the endgame principles it reaches its proofs sooner.
+/// The search of `play/play.py`: with the endgame principles it reaches its proofs sooner. But its table keeps every
+/// number of quiet plies apart: a win found with more plies left must not be taken with fewer.
 fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option<Arc<Network>>) -> Engine {
     let mut search = Options {
         hash_kb: 128 << 10,
@@ -84,7 +85,7 @@ fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option
         ..Default::default()
     };
     search.end_scale.cap = 110;
-    assert!(search.params.set("pace", 1) && search.params.set("soft_pieces", 24));
+    assert!(search.params.set("pace", 1) && search.params.set("soft_pieces", 24) && search.params.set("end_clock", 2));
     Engine::new(&search).expect("memory for the search")
 }
 
@@ -344,5 +345,22 @@ mod tests {
         let mut engine = engine(&small, &None, &None);
         let p = "W:Wc1,Ke1,Kf2,Kc3,Ke3,Kd4,f4,Ka5,Kb6,Kc7,Kh8:BKb2,d2,Kg3,Kg5,Kd6,h6,a7,Ke7,Kg7,Kb8".parse().unwrap();
         assert_eq!(answer(&mut engine, &mut judge, &small, p, Duration::ZERO).verdict, "unknown");
+    }
+
+    /// White wins with 20 plies played and no longer with 22: a win found with more plies left is not taken with fewer.
+    #[test]
+    fn a_win_that_comes_too_late_is_not_claimed() {
+        let Ok(tables) = Tables::open("../shashki/db") else {
+            eprintln!("skipped: no endgame tables");
+            return;
+        };
+        let tables = Arc::new(tables);
+        let mut judge = Judge::new(Some(tables.clone()));
+        let mut engine = engine(&tables, &None, &None);
+        for (played, verdict) in [(20, "loss"), (22, "unknown")] {
+            let p: Position = format!("B:WKa1,Kc1,Ka3:Ba5,c5,d6,Ke7:{played}").parse().unwrap();
+            let a = answer(&mut engine, &mut judge, &tables, p, Duration::from_secs(2));
+            assert_eq!(a.verdict, verdict, "{played}");
+        }
     }
 }

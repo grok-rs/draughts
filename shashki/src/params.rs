@@ -71,7 +71,9 @@ params! {
     /// 1: where the network for endings says how long a win takes
     /// (`Options::end_network`), the table keeps every number of quiet plies
     /// apart. It saves plies in long searches and none in short ones.
-    end_clock: 1, 0..=1, 1;
+    /// 2: everywhere, for a prover: a win found with more plies left is then
+    /// never taken with fewer.
+    end_clock: 1, 0..=2, 1;
     /// 1: a search limited by nodes, with more than 7 pieces, gives its nodes to
     /// the moves that need them (`search::Pace`).
     pace: 0, 0..=1, 1;
