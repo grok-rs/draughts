@@ -16,7 +16,6 @@ import select
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -116,18 +115,18 @@ class Prover:
             raise ValueError("Build the prover first: cd puzzles && cargo build --release")
         if "tables" not in self.files:
             raise ValueError("Proofs need the endgame tables in shashki/db")
-        with tempfile.NamedTemporaryFile("w") as f:
-            f.write(state["fen"] + "\n")
-            f.flush()
-            command = [PROVE, f.name, "--ms", str(ms)] + [word for name, path in self.files.items() for word in ("--" + name, path)]
-            with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
-                # The prover writes once, its answer, and a page sends nothing after its question. So the prover can be read when it
-                # answered or failed, and the page when it hung up: it left the position, and the proof would run to its limit for nobody.
-                # Opening the tables and the network takes 0.03 s when they were read before; the rest is for a cold disk.
-                ready = select.select([process.stdout, page], [], [], ms / 1000 + 10)[0]
-                if page in ready or not ready:
-                    process.kill()
-                output = process.stdout.read()
+        # The position goes through a pipe: Ctrl+C during a proof would leave a file behind.
+        command = [PROVE, "/dev/stdin", "--ms", str(ms)] + [word for name, path in self.files.items() for word in ("--" + name, path)]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+            process.stdin.write(state["fen"] + "\n")
+            process.stdin.close()
+            # The prover writes once, its answer, and a page sends nothing after its question. So the prover can be read when it
+            # answered or failed, and the page when it hung up: it left the position, and the proof would run to its limit for nobody.
+            # Opening the tables and the network takes 0.03 s when they were read before; the rest is for a cold disk.
+            ready = select.select([process.stdout, page], [], [], ms / 1000 + 10)[0]
+            if page in ready or not ready:
+                process.kill()
+            output = process.stdout.read()
         if page in ready:
             return None
         if not ready:
@@ -280,7 +279,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.proofs[canonical,request["side"]] = verdict,nodes
                 result = {"verdict": verdict}
             elif self.path == "/settle":
-                result = self.server.prover.settle(self.server.engine.state(moves, fen), min(max(int(request["ms"]), 100), 60000), self.connection)
+                result = self.server.prover.settle(self.server.rules.state(moves, fen), min(max(int(request["ms"]), 100), 60000), self.connection)
                 # Nobody reads the answer to a page that hung up.
                 if result is None:
                     return
@@ -365,6 +364,8 @@ def main():
     book = HERE / "book.json"
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)
+    # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
+    server.rules = Engine({})
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

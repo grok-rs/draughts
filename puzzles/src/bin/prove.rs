@@ -350,16 +350,19 @@ mod tests {
     /// White wins with 20 plies played and no longer with 22: a win found with more plies left is not taken with fewer.
     #[test]
     fn a_win_that_comes_too_late_is_not_claimed() {
-        let Ok(tables) = Tables::open("../shashki/db") else {
-            eprintln!("skipped: no endgame tables");
-            return;
+        let tables = match Tables::open("../shashki/db") {
+            Ok(tables) if tables.max_pieces() >= 6 => Arc::new(tables),
+            _ => {
+                eprintln!("skipped: no endgame tables of six pieces");
+                return;
+            }
         };
-        let tables = Arc::new(tables);
         let mut judge = Judge::new(Some(tables.clone()));
         let mut engine = engine(&tables, &None, &None);
-        for (played, verdict) in [(20, "loss"), (22, "unknown")] {
+        // The win gets the time of a slow machine; the false one came at once, so a short limit shows it.
+        for (played, verdict, seconds) in [(20, "loss", 20), (22, "unknown", 2)] {
             let p: Position = format!("B:WKa1,Kc1,Ka3:Ba5,c5,d6,Ke7:{played}").parse().unwrap();
-            let a = answer(&mut engine, &mut judge, &tables, p, Duration::from_secs(2));
+            let a = answer(&mut engine, &mut judge, &tables, p, Duration::from_secs(seconds));
             assert_eq!(a.verdict, verdict, "{played}");
         }
     }

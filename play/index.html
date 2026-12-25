@@ -288,13 +288,14 @@ function replies(){
   if(box.hidden)return;
   // The moves keep their places: somebody may be about to click one.
   const title=document.createElement("p"), all=over()?[]:node.replies||[], ready=all.every(r=>r.value!==undefined);
-  const best=ready?Math.max(...all.map(r=>r.value)):NaN;
+  // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
+  const cap=node.settled==="draw"?0:Infinity, best=ready?Math.max(...all.map(r=>Math.min(r.value,cap))):NaN;
   title.textContent=over()?"The game is over.":"Moves for "+name(side())+", in men"+(ready&&all.length?", best marked":" · evaluating…");
   box.replaceChildren(title,...all.map(r=>{
     const b=document.createElement("button"), worth=document.createElement("span");
     b.textContent=r.move; worth.textContent=r.text; b.append(worth);
     if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
-    if(r.value===best)b.classList.add("best");
+    if(Math.min(r.value,cap)===best)b.classList.add("best");
     b.onclick=()=>show(child(node,r.move,r.state));
     return b;
   }));
@@ -611,6 +612,14 @@ const asked=new Set();
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
 function left(){if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}}
+// The verdict is for the side that answers the move. Only a draw from the proof gets the mark: it alone is checked a second time.
+// A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
+function answer(r,estimate,a){
+  r.proved=a.verdict;
+  if(a.verdict==="draw"){r.value=0;r.text=a.source==="proof"?estimate+" draw ✓":"Draw · "+a.source;}
+  else if(a.verdict==="unknown")r.text=estimate+" ?";
+  else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
+}
 async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
   const stop=new AbortController(), moves=path(at), from=root;
@@ -624,12 +633,7 @@ async function each(at){
       r.text=estimate+" …"; replies();
       try{
         const a=await ask("/settle",{fen:from,moves:[...moves,r.move],ms:EACH},stop.signal);
-        r.proved=a.verdict;
-        // The verdict is for the side that answers the move. Only a draw from the proof gets the mark: it alone is checked a second time.
-        // A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
-        if(a.verdict==="draw"){r.value=0;r.text=a.source==="proof"?estimate+" draw ✓":"Draw · "+a.source;}
-        else if(a.verdict==="unknown")r.text=estimate+" ?";
-        else{r.value=a.verdict==="loss"?9e4:-9e4;r.text=(r.value>0?"Win":"Loss")+" · "+a.source;}
+        answer(r,estimate,a);
       }catch{
         // Not said in the line of the position, where it would read as its answer: what fails for every move fails for the position too.
         r.text=estimate; open.length=0;
@@ -653,8 +657,14 @@ $("settle").onclick=async()=>{
   told(at,"Looking for a proof…");
   try{
     const a=await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal);
-    if(a.verdict!=="unknown")at.settled=a.verdict;
+    if(a.verdict!=="unknown"){
+      at.settled=a.verdict;
+      // each() does not ask again about a move it left with "?", so the answer is written there too.
+      const r=at.parent?.replies?.find(r=>r.move===at.move);
+      if(r?.proved==="unknown"){answer(r,r.text.slice(0,-2),a);if(node===at.parent)replies();}
+    }
     told(at,proven(at.state.fen[0],a));
+    if(node===at)replies();
   }
   catch(e){told(at,stop.signal.aborted?"":e.message);}
   asked.delete(at);
