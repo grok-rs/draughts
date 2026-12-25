@@ -95,8 +95,9 @@ class Board {
     this.element.querySelector(".way")?.remove();
     if (!move) return;
     const way = squares(move).map(name => {
-      const sq = this.element.querySelector(`[data-sq=${name}]`);
-      return `${sq.offsetLeft / sq.offsetWidth + .5},${sq.offsetTop / sq.offsetHeight + .5}`;
+      // From the order of the squares: their places in pixels are rounded, which puts the arrow off centre.
+      const i = [...this.element.children].indexOf(this.element.querySelector(`[data-sq=${name}]`));
+      return `${(i & 7) + .5},${(i >> 3) + .5}`;
     });
     this.element.insertAdjacentHTML("beforeend", `<svg class="way" viewBox="0 0 8 8"><marker id="tip" viewBox="0 0 4 4" refX="2.5" refY="2" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L4 2L0 4z"/></marker><polyline points="${way.join(" ")}" marker-end="url(#tip)"/></svg>`);
   }
