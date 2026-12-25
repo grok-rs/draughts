@@ -623,11 +623,16 @@ document.addEventListener("keydown",e=>{
 });
 
 // Not a `task`: the game goes on while the proof is looked for, and the answer stays with its position.
+const asked=new Set();
 $("settle").onclick=async()=>{
   const at=node;
+  // A second click would stop the proof of the first and show that as the answer.
+  if(asked.has(at))return;
+  asked.add(at);
   at.proof="Looking for a proof…"; render();
   try{at.proof=proven(at.state.fen[0],await ask("/settle",{fen:root,moves:path(at),ms:PROOF}));}
   catch(e){at.proof=e.message;}
+  asked.delete(at);
   if(node===at)render();
 };
 $("proveall").onchange=()=>{if(exploring&&!over())show(node);};
