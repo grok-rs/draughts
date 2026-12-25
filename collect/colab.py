@@ -99,10 +99,15 @@ def close(s,n,why):
         time.sleep(10)
     else: log('MACHINE STILL OPEN',n); return
     s['machines'].pop(n); save(s); log(n,'closed:',why)
-def text(k,p):
-    a=P.about(k,dict(p,files=p['names'])); return a.replace('A file unpacks to about half a gigabyte','A file unpacks to about 130 MB').replace(f'Part {int(k)} of the',f'Colab part {int(k)} of the')
-ref=lambda k:f'{P.INDEX}-colab-{int(k):03}'
+ref=lambda k:f'{P.INDEX}-colab-{int(k):03}'; title=lambda k:f'Russian draughts self-play positions, Colab {int(k):03}'
+def rows(s,x): return {y:(s['shards'][y]['positions'],s['shards'][y]['bytes']) for y in x['names']}
+def dress(s):
+    for k,x in s['parts'].items():
+        if x['state']!='public' or x.get('page',True): continue
+        try: P.page.dress(P.kaggle,SHARDS.with_name('colab-page'),ref(k),title(k),f'Colab part {int(k)}',x,rows(s,x),'Google Colab'); x['page']=True; save(s); log('page:',ref(k))
+        except Exception as e: log('no page yet:',e)
 def publish(s):
+    dress(s)
     p=next(((k,x) for k,x in s['parts'].items() if x['state']!='public'),None)
     if p is None:
         used={y for x in s['parts'].values() for y in x['names']}; free=sorted(set(s['shards'])-used)
@@ -115,12 +120,12 @@ def publish(s):
             if not all([bring(y) for y in x['names']]): log('a shard could not be fetched, again later'); return
             for y in x['names']: shutil.copy(SHARDS/y,f/y)
             shutil.copy(C/'dataset/read_positions.py',f); (f/'totals.json').write_text(json.dumps({**{a:x[a] for a in('positions','searches','games','bytes')},'shards':len(want)}))
-            P.meta(f,ref(k),f'Russian draughts self-play positions, Colab {int(k):03}',f"{x['positions']/1e6:.0f} million positions with search scores and game results",text(k,x)); c,o=P.kaggle('datasets','create','-p',f,'--public','-q',limit=3*3600)
+            P.meta(f,ref(k),title(k),P.page.subtitle(x),P.page.about(ref(k),title(k),f'Colab part {int(k)}',x,rows(s,x))); c,o=P.kaggle('datasets','create','-p',f,'--public','-q',limit=3*3600)
             if c or 'being created' not in o: log('not sent',ref(k),' '.join(o.split())[-200:]); return
         x['state']='sent'; save(s); log('sent',ref(k))
     have=P.listed(ref(k))
     if 'totals.json' in have and all(have.get(a)==b for a,b in want.items()):
-        x['state']='public'; save(s); shutil.rmtree(f,ignore_errors=True); [drop(y) for y in x['names']]; log('public:',ref(k),f"{x['positions']:,} positions")
+        x.update(state='public',page=False); save(s); shutil.rmtree(f,ignore_errors=True); [drop(y) for y in x['names']]; log('public:',ref(k),f"{x['positions']:,} positions"); dress(s)
 def failed(s,yes): s['bad']=s.get('bad',0)+1 if yes else 0; s['badtime']=time.time(); save(s)
 def tick(s):
     stop=(D/'stop').exists(); x=sessions(); u=units()
