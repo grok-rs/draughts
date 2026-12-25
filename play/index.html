@@ -234,6 +234,9 @@ async function think(){
   }
   return ask("/go",about);
 }
+// Longer than the longest "Engine thinks": a move the computer was thinking about when Explore was switched on still holds the engine,
+// and a move that got "No answer" is not asked about again.
+const LATE=15000;
 // What each possible move is worth to the side that makes it: `text` in English, which `replies` translates.
 async function evaluate(id){
   const at=node, moves=path(at);
@@ -246,12 +249,12 @@ async function evaluate(id){
       // A position that is left and entered again while its estimates are on their way is asked about twice.
       // The answer that comes later does not replace the first: a proof may already stand on it.
       if(r.value===undefined)try{
-        r.state=await ask("/state",about);
+        r.state=await ask("/state",about,AbortSignal.timeout(LATE));
         if(r.state.result!=="*"){
           const won=r.state.result.endsWith("wins");
           r.value=won?1e5:0; r.text=won?"Wins":"Draw";
         }else{
-          const a=await ask("/go",{...about,ms:150,nodes:25000});
+          const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
           // A win score counts plies, so it is turned into a value above every estimate in men, fewer plies first.
           // With endgame tables the plies of a table win are counted to the table, not to the end of the game.
           if(r.value===undefined){r.value=a.kind==="win"?-Math.sign(a.score)*(1e5-Math.abs(a.score)):-a.score; r.text=a.kind==="win"?(r.value>0?"Wins":"Loses"):a.kind==="method"?(r.value>0?"Wins by method":"Loses by method"):(r.value>0?"+":"")+(r.value/100).toFixed(2);}
