@@ -222,6 +222,8 @@ async function show(n){
   }catch(err){
     if(id!==run)return;
     auto=false; if(node)render(); say(()=>cause(err));
+    // The move that failed stopped the estimates of this position, and the moves are not shown without them.
+    if(node&&exploring&&!over())await evaluate(id);
   }
 }
 async function think(){
@@ -576,7 +578,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
+  let id; if(!editing){id=++run;auto=false;render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
@@ -596,7 +598,7 @@ async function take(i){
   }catch(err){
     const many=library.length>1;write(told,()=>many?T("Game {number}: {why}",{number:""+(i+1),why:cause(err)}):cause(err));
     // The estimates that were stopped for the import are asked for again: the moves are not shown without them.
-    if(!editing&&exploring)show(node);
+    if(id===run&&exploring)show(node);
   }
   $("games").selectedIndex=current;
 }
