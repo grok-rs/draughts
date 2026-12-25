@@ -38,7 +38,7 @@ class Board {
     const before = this.now?.fen, same = before && looks(before) === looks(fen);
     if (!same) this.rest();
     this.now = {fen, legal, last, below, hint};
-    this.picks = null;
+    this.picks = this.pointed = null;
     // Only a move that was just made is seen on its way. Not a step back, or to somewhere else in a game.
     if (!same && before && last && pieces(before)[last.slice(0, 2)] && looks(after(before, last)) === looks(fen)) this.slide(before, last);
     this.draw();
@@ -91,7 +91,9 @@ class Board {
   }
 
   // An arrow along a move, or none. Laid over the squares, so that nothing has to be drawn anew for it.
+  // draw() takes it away with the squares and lays it again; show() forgets it, as a move of the position before.
   point(move) {
+    this.pointed = move;
     this.element.querySelector(".way")?.remove();
     if (!move) return;
     const way = squares(move).map(name => {
@@ -131,6 +133,7 @@ class Board {
     const coming = this.motion && this.element.querySelector(`[data-sq=${this.motion.end}] .p`);
     if (coming) coming.style.visibility = "hidden";
     if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+    this.point(this.pointed);
   }
 
   // A chosen move is seen at once. The page asks the server meanwhile, and shows the old position again if that fails.
