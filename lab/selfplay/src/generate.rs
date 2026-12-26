@@ -11,19 +11,36 @@
 //! way. They differ much from those of the games: half of them are two or more
 //! men up or down, against a seventh. Each gets the score of a search of its
 //! own, and no result.
+//!
+//! In a large collection most games run into boards of other games, and so do
+//! their searches. `--part I/N` gives every process its own Nth of all boards,
+//! by a hash: it opens only with those, writes only those of the visited, and
+//! none twice. Processes with different I then never repeat each other there,
+//! without knowing of each other. The positions between are not chosen, so
+//! those of the games can still repeat.
+//!
+//! With `--endings` some games start from boards that searches of the other
+//! games came across: 9 to 14 pieces and nobody knows yet who wins. That gives
+//! results to boards that good moves do not lead to.
+//!
+//! With `--small` a second file gets boards that the tables cover. Where the
+//! tables end the games no game has them, but an engine without tables asks its
+//! network about them all the time.
+//!
+//! `game.rs` plays, `boards.rs` knows the part and the endings that wait.
 
-use shashki::bitboard::{RANK_1, RANK_8};
-use shashki::board::{Board, Color, Position, White};
-use shashki::egdb::Tables;
-use shashki::engine::{Engine, Limits, Options};
-use shashki::eval::nnue::Network;
-use shashki::movegen::has_capture;
-use shashki::score::is_decisive;
+use crate::boards::{Part, Random};
+use crate::game::{Player, Rules};
 use crate::sample::Sample;
+use shashki::board::Position;
+use shashki::egdb::Tables;
+use shashki::engine::Options;
+use shashki::eval::nnue::Network;
 use std::error::Error;
+use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -38,33 +55,51 @@ usage: selfplay generate --out FILE [options]
   --seed N           any 64-bit number; different seeds give different games, default 1
   --visited N        positions from each search, besides that of the game, default 0
   --visited-nodes N  search nodes for each of them, default 2000
+  --tables-end N     a game with N pieces or fewer ends with the result of the tables, default 0
+  --plies A-B        random moves of an opening, default 10-16
+  --level N          an opening is played if a search scores it below N, default 400
+  --part I/N         openings and visited positions only from part I of N, I below N, each
+                     board once; with N far above nodes / 40 too few are left to visit
+  --known FILE       with --part: positions written before, whose boards are not used
+                     again; may be repeated
+  --endings N        percent of the games that start from an ending found by searches of
+                     the others, default 0; needs --visited
+  --ending-doubt N   in those games: search nodes for visited positions that seem neither
+                     drawn nor decided, default as many as for the others
+  --small FILE       also boards of few pieces, about 4 a game, as `selfplay teacher
+                     --distance` has them; needs --tables
   --option NAME=N    a number of the search, see `shashki params`; may be repeated
 FILE appears when it is complete.";
 
-/// Share of games, in 1/16, that start from a random placement.
-const PLACEMENT_SHARE: u64 = 3;
-/// Scores beyond this all mean "won" to the trainer.
-const SCORE_CAP: i32 = 3000;
+/// The memory of a part has 2^this bits, 512 MiB. A hundred million boards in
+/// it hide one new board in 43.
+const PART_BITS: u32 = 32;
 
-struct Random(u64);
-
-impl Random {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (self.0 ^ self.0 >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ z >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ z >> 31
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n
-    }
+/// What the command line says.
+struct Settings {
+    out: PathBuf,
+    positions: u64,
+    threads: usize,
+    seed: u64,
+    starts: Vec<Position>,
+    rules: Rules,
+    /// Which part, of how many.
+    part: Option<(u64, u64)>,
+    known: Vec<String>,
+    small: Option<PathBuf>,
+    options: Options,
 }
 
-pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
-    let (mut out, mut positions, mut nodes, mut threads, mut seed) = (None, 1_000_000u64, 5000u64, 1usize, 1u64);
-    let (mut visited, mut visited_nodes) = (0usize, 2000u64);
-    let mut starts = Vec::<Position>::new();
-    let mut options = Options::default();
+/// The two numbers of `A-B` or `I/N`.
+fn pair(value: &str, separator: char) -> Option<(u64, u64)> {
+    let (a, b) = value.split_once(separator)?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+fn parse(args: &[String]) -> Result<Settings, Box<dyn Error>> {
+    let (mut out, mut positions, mut threads, mut seed) = (None, 1_000_000u64, 1usize, 1u64);
+    let (mut rules, mut starts, mut options) = (Rules::default(), Vec::<Position>::new(), Options::default());
+    let (mut part, mut known, mut small) = (None, Vec::new(), None);
     let mut words = args.iter();
     while let Some(flag) = words.next() {
         let value = words.next().ok_or(USAGE)?;
@@ -78,13 +113,23 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             }
             "--out" => out = Some(PathBuf::from(value)),
             "--positions" => positions = number()?,
-            "--nodes" => nodes = number()?,
+            "--nodes" => rules.nodes = number()?,
             "--threads" => threads = number()?.max(1) as usize,
             "--seed" => seed = number()?,
-            "--visited" => visited = number()? as usize,
-            "--visited-nodes" => visited_nodes = number()?,
+            "--visited" => rules.visited = number()? as usize,
+            "--visited-nodes" => rules.visited_nodes = number()?,
             "--tables" => options.tables = Some(Arc::new(Tables::open(value)?)),
             "--network" => options.network = Some(Arc::new(Network::load(value)?)),
+            "--tables-end" => rules.tables_end = number()?.min(32) as u32,
+            "--plies" => {
+                rules.plies = pair(value, '-').filter(|(a, b)| a <= b && *b <= 1000).ok_or(format!("need A-B: {value}"))?;
+            }
+            "--level" => rules.level = number()?.min(i32::MAX as u64) as i32,
+            "--part" => part = Some(pair(value, '/').filter(|(i, n)| i < n).ok_or(format!("need I/N, I below N: {value}"))?),
+            "--known" => known.push(value.clone()),
+            "--endings" => rules.endings = number()?,
+            "--ending-doubt" => rules.ending_doubt = number()?,
+            "--small" => small = Some(PathBuf::from(value)),
             "--option" => {
                 let set = value.split_once('=').is_some_and(|(name, number)| {
                     number.parse().is_ok_and(|number| options.params.set(name, number))
@@ -96,23 +141,66 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             _ => return Err(format!("unknown option: {flag}\n{USAGE}").into()),
         }
     }
-    // At 5000 nodes a move, searches get as deep with 128 KiB as with 4 MiB,
-    // and what fits into the second-level cache is 5% faster.
-    options.hash_kb = (nodes / 40).clamp(128, 4096) as usize;
-    let path = out.ok_or(USAGE)?;
-    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
-    let partial = path.with_extension("part");
-    let file = Mutex::new(std::fs::File::create(&partial).map_err(failed)?);
-    let small = Options { hash_kb: (visited_nodes / 40).clamp(128, 4096) as usize, ..options.clone() };
+    let covered = options.tables.as_ref().map_or(0, |t| t.max_pieces());
+    let wrong = [
+        (rules.tables_end > covered, "--tables-end needs --tables with so many pieces"),
+        (rules.level == 0, "--level 0 leaves no opening"),
+        (part.is_none() && !known.is_empty(), "--known goes with --part"),
+        (part.is_some() && !starts.is_empty(), "--part cannot choose among --starts"),
+        (rules.endings > 100, "--endings is a percentage"),
+        (rules.endings > 0 && rules.visited == 0, "--endings needs --visited: the endings are among those positions"),
+        (rules.endings == 0 && rules.ending_doubt > 0, "--ending-doubt goes with --endings"),
+        (small.is_some() && covered == 0, "--small needs --tables"),
+    ];
+    if let Some((_, message)) = wrong.iter().find(|(wrong, _)| *wrong) {
+        return Err((*message).into());
+    }
+    Ok(Settings { out: out.ok_or(USAGE)?, positions, threads, seed, starts, rules, part, known, small, options })
+}
+
+/// A file that has its name only when it is complete.
+struct Output {
+    path: PathBuf,
+    partial: PathBuf,
+    file: Mutex<File>,
+}
+
+impl Output {
+    fn create(path: PathBuf, extension: &str) -> Result<Output, String> {
+        let partial = path.with_extension(extension);
+        let file = File::create(&partial).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Output { path, partial, file: Mutex::new(file) })
+    }
+
+    /// One write per game keeps the file whole and the samples of a game together.
+    fn write(&self, samples: &[Sample]) -> Result<(), String> {
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_bytes()).collect();
+        self.file.lock().expect("writers do not panic").write_all(&bytes).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    fn finish(self) -> Result<(), String> {
+        std::fs::rename(&self.partial, &self.path).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+}
+
+pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let Settings { out, positions, threads, seed, starts, rules, part, known, small, options } = parse(args)?;
+    let part = part.map(|(index, of)| Arc::new(Part::new(index, of, PART_BITS)));
+    for file in &known {
+        part.as_ref().expect("parse has seen to it").learn(file).map_err(|e| format!("{file}: {e}"))?;
+    }
+    let file = Output::create(out, "part")?;
+    let small = small.map(|path| Output::create(path, "small-part")).transpose()?;
     let players = (0..threads)
         .map(|_| {
-            // A second engine, so that the games are the same as without it.
-            let judge = if visited > 0 { Some(Engine::new(&small)?) } else { None };
-            Ok(Player { engine: Engine::new(&options)?, nodes, judge, visited, visited_nodes, starts: starts.clone() })
+            let mut player = Player::new(&rules, &options, small.is_some())?;
+            (player.starts, player.part) = (starts.clone(), part.clone());
+            Ok(player)
         })
         .collect::<Result<Vec<_>, std::collections::TryReserveError>>()?;
 
     let (written, games) = (AtomicU64::new(0), AtomicU64::new(0));
+    let (from_endings, small_boards) = (AtomicU64::new(0), AtomicU64::new(0));
     let start = Instant::now();
     std::thread::scope(|scope| {
         let workers: Vec<_> = players
@@ -120,15 +208,19 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             .enumerate()
             .map(|(i, mut player)| {
                 let (file, written, games, tables) = (&file, &written, &games, options.tables.as_deref());
+                let (small, from_endings, small_boards) = (&small, &from_endings, &small_boards);
                 // Mixed, so that neighbouring seeds share no games.
                 let mut random = Random(Random(seed ^ Random(i as u64).next()).next());
-                scope.spawn(move || -> std::io::Result<()> {
+                scope.spawn(move || -> Result<(), String> {
                     while written.load(Relaxed) < positions {
-                        let samples = play(&mut player, tables, &mut random);
-                        // One write per game keeps the file whole and the
-                        // samples of a game together.
-                        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_bytes()).collect();
-                        file.lock().expect("writers do not panic").write_all(&bytes)?;
+                        let samples = player.play(tables, &mut random);
+                        file.write(&samples)?;
+                        from_endings.fetch_add(player.from_ending as u64, Relaxed);
+                        if let Some(small) = small {
+                            small.write(&player.small)?;
+                            small_boards.fetch_add(player.small.len() as u64, Relaxed);
+                            player.small.clear();
+                        }
                         let n = written.fetch_add(samples.len() as u64, Relaxed) + samples.len() as u64;
                         let g = games.fetch_add(1, Relaxed) + 1;
                         if g.is_multiple_of(10_000) {
@@ -141,227 +233,51 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             })
             .collect();
         workers.into_iter().try_for_each(|w| w.join().expect("game thread panicked"))
-    })
-    .map_err(failed)?;
-    std::fs::rename(&partial, &path).map_err(failed)?;
+    })?;
+    file.finish()?;
+    if rules.endings > 0 {
+        println!("{} games from endings", from_endings.into_inner());
+    }
+    if let Some(small) = small {
+        small.finish()?;
+        println!("{} boards of few pieces", small_boards.into_inner());
+    }
+    // The last line is for programs.
     let (games, positions) = (games.into_inner(), written.into_inner());
     println!("{games} games, {positions} positions, {:.0}/s", positions as f64 / start.elapsed().as_secs_f64());
     Ok(())
-}
-
-/// A starting position that is neither finished nor decided.
-fn opening(engine: &mut Engine, random: &mut Random) -> Position {
-    loop {
-        let p = if random.below(16) < PLACEMENT_SHARE { placement(random) } else { random_moves(random) };
-        if p.legal_moves().is_empty() {
-            continue;
-        }
-        engine.set_position(p, &[]);
-        if engine.go(&Limits::nodes(2000), |_| {}).score.abs() < 400 {
-            return p;
-        }
-    }
-}
-
-fn random_moves(random: &mut Random) -> Position {
-    let mut p = Position::START;
-    // Fewer than ten random plies lead to so few positions that games repeat.
-    for _ in 0..10 + random.below(7) {
-        let moves = p.legal_moves();
-        if moves.is_empty() {
-            break;
-        }
-        p = p.make(moves[random.below(moves.len() as u64) as usize]);
-    }
-    p
-}
-
-/// Equal or nearly equal numbers of pieces on random squares, some crowned.
-fn placement(random: &mut Random) -> Position {
-    let mut b = Board { white: 0, black: 0, kings: 0 };
-    let men = 3 + random.below(6) as u32;
-    let kings = random.below(5);
-    for is_white in [true, false] {
-        let count = men + random.below(4).saturating_sub(2) as u32;
-        let promotion = if is_white { RANK_8 } else { RANK_1 };
-        let mut placed = 0;
-        while placed < count {
-            let bit = 1u32 << random.below(32);
-            if b.occupied() & bit != 0 {
-                continue;
-            }
-            if random.below(16) < kings {
-                b.kings |= bit;
-            } else if bit & promotion != 0 {
-                continue;
-            }
-            if is_white { b.white |= bit } else { b.black |= bit }
-            placed += 1;
-        }
-    }
-    let side = if random.below(2) == 0 { Color::White } else { Color::Black };
-    Position { board: b, side, quiet_plies: 0 }
-}
-
-/// The board with the side to move turned to White.
-fn own_view(p: &Position) -> Board {
-    if p.side == Color::White { p.board } else { p.board.flipped() }
-}
-
-struct Player {
-    starts: Vec<Position>,
-    engine: Engine,
-    nodes: u64,
-    /// Searches the positions visited by `engine`.
-    judge: Option<Engine>,
-    visited: usize,
-    visited_nodes: u64,
-}
-
-impl Player {
-    /// Some of the positions evaluated since the last call, with scores.
-    fn visited(&mut self, random: &mut Random) -> Vec<Sample> {
-        let Some(judge) = &mut self.judge else { return Vec::new() };
-        // About four times as many as needed, to choose from. Not a divisor of
-        // anything, so that the choice does not follow the shape of the tree.
-        let interval = (self.nodes / (4 * self.visited as u64)) as u32 | 1;
-        let mut boards = self.engine.visited(interval);
-        let mut samples = Vec::new();
-        while samples.len() < self.visited && !boards.is_empty() {
-            let board = boards.swap_remove(random.below(boards.len() as u64) as usize);
-            let stop = Arc::new(AtomicBool::new(false));
-            let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(self.visited_nodes) };
-            judge.set_position(Position { board, side: Color::White, quiet_plies: 0 }, &[]);
-            let info = judge.go(&limits, |info| stop.store(is_decisive(info.score), Relaxed));
-            if info.depth > 0 {
-                let score = info.score.clamp(-SCORE_CAP, SCORE_CAP) as i16;
-                samples.push(Sample { board, score, result: 0, visited: true });
-            }
-        }
-        samples
-    }
-}
-
-/// Plays one game and returns its quiet positions with the result filled in,
-/// and those visited by its searches.
-fn play(player: &mut Player, _tables: Option<&Tables>, random: &mut Random) -> Vec<Sample> {
-    let (engine, nodes) = (&mut player.engine, player.nodes);
-    let start = if player.starts.is_empty() {
-        opening(engine, random)
-    } else {
-        player.starts[random.below(player.starts.len() as u64) as usize]
-    };
-    player.visited(random);
-    let engine = &mut player.engine;
-    engine.new_game();
-    let stop = Arc::new(AtomicBool::new(false));
-    let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(nodes) };
-    let mut moves = Vec::new();
-    let mut boards = Vec::new();
-    let mut samples: Vec<(Color, Sample)> = Vec::new();
-    let mut visited = Vec::new();
-    let result = loop {
-        let engine = &mut player.engine;
-        engine.set_position(start, &moves);
-        let p = *engine.position();
-        let view = own_view(&p);
-        let for_white = |own: i8| if p.side == Color::White { own } else { -own };
-        let legal = p.legal_moves();
-        if legal.is_empty() {
-            break for_white(-1);
-        }
-        boards.push(p);
-        if shashki::game::draw(&boards).is_some() {
-            break 0;
-        }
-        let capturing = has_capture::<White>(&view);
-        let best = if capturing && legal.len() == 1 {
-            // Nothing to decide, and positions with captures are not recorded.
-            legal[0]
-        } else {
-            // A proven result does not change with more depth.
-            stop.store(false, Relaxed);
-            let info = engine.go(&limits, |info| stop.store(is_decisive(info.score), Relaxed));
-            // Without a finished depth the score means nothing.
-            let score = if info.depth > 0 { info.score } else { 0 };
-            if !capturing && info.depth > 0 {
-                let score = score.clamp(-SCORE_CAP, SCORE_CAP) as i16;
-                samples.push((p.side, Sample { board: view, score, result: 0, visited: false }));
-            }
-            let best = info.best().expect("there are legal moves");
-            if !is_decisive(score) {
-                visited.extend(player.visited(random));
-            }
-            best
-        };
-        moves.push(best);
-    };
-    samples
-        .into_iter()
-        .map(|(side, s)| Sample { result: if side == Color::White { result } else { -result }, ..s })
-        .chain(visited)
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The search is deterministic, so a repeated opening is a repeated game.
-    #[test]
-    fn openings_rarely_repeat() {
-        let mut random = Random(9);
-        let boards: std::collections::HashSet<_> = (0..20_000).map(|_| random_moves(&mut random).board).collect();
-        assert!(boards.len() > 19_800, "{} of 20000 openings are different", boards.len());
+    fn read(line: &str) -> Result<Settings, String> {
+        let args: Vec<_> = format!("--out x {line}").split_whitespace().map(String::from).collect();
+        parse(&args).map_err(|e| e.to_string())
     }
 
-    fn player(nodes: u64, visited: usize) -> Player {
-        let engine = || Engine::new(&Options { hash_kb: 128, ..Default::default() }).unwrap();
-        Player { starts: Vec::new(), engine: engine(), nodes, judge: (visited > 0).then(engine), visited, visited_nodes: 300 }
+    /// Without the options for the collection the games are those of before.
+    #[test]
+    fn every_option_is_off_by_default() {
+        let old = Rules { nodes: 5000, visited: 0, visited_nodes: 2000, plies: (10, 16), level: 400, tables_end: 0, endings: 0, ending_doubt: 0 };
+        let s = read("").unwrap();
+        assert_eq!(s.rules, old);
+        assert!(s.part.is_none() && s.small.is_none() && s.known.is_empty() && s.starts.is_empty());
+        let s = read("--nodes 700 --visited 3 --visited-nodes 90").unwrap();
+        assert_eq!(s.rules, Rules { nodes: 700, visited: 3, visited_nodes: 90, ..old });
     }
 
-    /// They come on top of the same games, are quiet, and are other positions.
     #[test]
-    fn visited_positions_come_on_top() {
-        let (mut plain, mut more) = (player(1000, 0), player(1000, 2));
-        let (mut a, mut b) = (Random(11), Random(11));
-        let (mut games, mut seen) = (Vec::new(), Vec::new());
-        for _ in 0..40 {
-            let game = play(&mut plain, None, &mut a);
-            let all = play(&mut more, None, &mut b);
-            // The choice among the visited uses random numbers of its own game only.
-            b = Random(a.0);
-            let (visited, rest): (Vec<_>, Vec<_>) = all.into_iter().partition(|s| s.visited);
-            assert_eq!(rest, game);
-            games.extend(game);
-            seen.extend(visited);
+    fn options_are_read_and_checked() {
+        let s = read("--visited 4 --plies 12-20 --level 200 --part 3/96 --known a --known b --endings 23 --ending-doubt 20000").unwrap();
+        assert_eq!(s.rules, Rules { visited: 4, plies: (12, 20), level: 200, endings: 23, ending_doubt: 20000, ..Rules::default() });
+        assert_eq!((s.part, s.known), (Some((3, 96)), vec!["a".to_string(), "b".to_string()]));
+        for wrong in [
+            "--plies 12", "--plies 20-12", "--level 0", "--part 96/96", "--part 3", "--known a", "--endings 23", "--visited 4 --endings 101",
+            "--visited 4 --ending-doubt 9000", "--small y", "--tables-end 6", "--plies",
+        ] {
+            assert!(read(wrong).is_err(), "{wrong}");
         }
-        assert!(seen.len() > games.len(), "{} {}", seen.len(), games.len());
-        assert!(seen.iter().all(|s| s.board.is_valid() && s.result == 0 && !has_capture::<White>(&s.board)));
-        // Few of them are positions of a game.
-        let boards: std::collections::HashSet<_> = games.iter().map(|s| s.board).collect();
-        assert!(seen.iter().filter(|s| boards.contains(&s.board)).count() * 4 < seen.len());
-        // The scores are for the side to move.
-        let agree = seen.iter().filter(|s| s.board.white.count_ones() > s.board.black.count_ones() + 1);
-        assert!(agree.clone().filter(|s| s.score > 0).count() * 10 > 8 * agree.count());
-    }
-
-    /// Labels are from the side to move's view at every ply.
-    #[test]
-    fn labels_have_the_right_sign() {
-        let mut player = player(500, 0);
-        let mut random = Random(5);
-        let (mut agree, mut disagree) = (0, 0);
-        for _ in 0..40 {
-            for s in play(&mut player, None, &mut random) {
-                assert!(s.board.is_valid() && !has_capture::<White>(&s.board));
-                let material = |pieces: u32| (pieces.count_ones() + 2 * (pieces & s.board.kings).count_ones()) as i32;
-                let ahead = material(s.board.white) - material(s.board.black);
-                if ahead.abs() >= 2 && s.result != 0 {
-                    if ahead.signum() == s.result as i32 { agree += 1 } else { disagree += 1 }
-                }
-            }
-        }
-        assert!(agree > 5 * disagree, "{agree} {disagree}");
     }
 }

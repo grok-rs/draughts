@@ -9,7 +9,8 @@ def colab(): f=OUT/'colab.json'; return json.loads(f.read_text()) if f.exists() 
 def data(state,now):
     points=json.loads((D/'history.json').read_text()); n=points[-1][1]
     for x in sorted([x for x in state.values() if x['state']=='done' and x.get('total')]+list(colab().values()),key=lambda x:x['end']): n+=x['total']['positions']; points.append([int(x['end']),n])
-    return dict(total=n,label=says(n),updated=int(now),running=sum(x['state']=='running' for x in state.values()),points=points)
+    few=sum(x['total'].get('small',0) for x in [*state.values(),*colab().values()] if x.get('total') and x.get('state','done')=='done')
+    return dict(**({'small':few} if few else {}),total=n,label=says(n),updated=int(now),running=sum(x['state']=='running' for x in state.values()),points=points)
 def nice(top):
     p=10**(len(str(int(top*1000)))-4); return next(s*p for s in(.1,.2,.25,.5,1,2,2.5,5,10) if 5*s*p>=top)
 def chart(d,theme):
@@ -26,7 +27,7 @@ def chart(d,theme):
 def write(state): 
     OUT.mkdir(exist_ok=True); d=data(state,time.time()); (OUT/'growth.json').write_text(json.dumps(d,separators=(',',':'))+'\n')
     for t in COLORS: (OUT/f'growth-{t}.svg').write_text(chart(d,t))
-    status.write(state,OUT,d['label']); return d
+    status.write(state,OUT,d['label'],d.get('small',0)); return d
 def git(*c): r=subprocess.run(['git',*c],cwd=OUT,capture_output=True,text=True,timeout=120); assert r.returncode==0,(r.stdout+r.stderr)[-300:]; return r.stdout
 def publish(state):
     """One commit, replaced each time, on a branch of its own: `main` is never touched."""

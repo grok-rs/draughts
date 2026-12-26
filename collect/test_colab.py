@@ -2,13 +2,18 @@
 import json,os,re,shutil,sys,tempfile,time,types
 from pathlib import Path
 import numpy as np
-import colab as L
+import colab as L,recipe as R
+R.RECIPE,R.BEFORE,R.COLAB,R.HOLD=1,1,1,()
 T=Path(tempfile.mkdtemp(dir=sys.argv[1])); L.D,L.SHARDS,L.STATE,L.CLI=T,T/'tmp/shards',T/'state.json',T/'cli'; (T/'tmp').mkdir(); os.environ['COLAB_TOKEN']='{"refresh_token":"x"}'; L.time.sleep=lambda s:None; ns={}; exec('import subprocess,sys\nimport numpy as np\n'+(L.C/'store.py').read_text(),ns); rng=np.random.default_rng(1)
 inner=[L.P.read_positions.square(x,y) for y in range(1,7) for x in range(y%2,8,2)]; r=np.zeros(2000,ns['R'])
 for q in r: s=rng.permutation(inner)[:10]; q['white']=sum(1<<int(x) for x in s[:5]); q['black']=sum(1<<int(x) for x in s[5:])
-r['visited']=rng.random(2000)<.8; r['result']=np.where(r['visited']==1,0,rng.choice([-1,0,0,1],2000)); good=ns['pack'](r); w=dict(units=70.,open={},cut=False,bad=False,sets={},answer=True,store={},keeps=True)
+r['visited']=rng.random(2000)<.8; r['result']=np.where(r['visited']==1,0,rng.choice([-1,0,0,1],2000)); good=ns['pack'](r)
+# Boards of few pieces, for the second recipe: every shard has the same.
+r=np.zeros(300,ns['R'])
+for q in r: s=rng.permutation(inner)[:4]; q['white']=sum(1<<int(x) for x in s[:2]); q['black']=sum(1<<int(x) for x in s[2:]); q['result']=1; q['score']=700
+r,_=ns['once'](r); few=len(r); tiny=ns['pack'](r); w=dict(units=70.,open={},cut=False,bad=False,sets={},answer=True,store={},keeps=True)
 class Popen:
-    def __init__(s,c,stdin=None,**k): compile(stdin.read(),'cell','exec'); w['cells']=w.get('cells',0)+1
+    def __init__(s,c,stdin=None,**k): t=stdin.read(); compile(t,'cell','exec'); w['cells']=w.get('cells',0)+1; w['open'][c[3]]['made']=int(re.search(r'RECIPE=(\d+);',t)[1])
     def kill(s): pass
     def wait(s): pass
 def sh(*c,limit=0,**k):
@@ -30,7 +35,8 @@ def sh(*c,limit=0,**k):
     if c[1]=='new': w['open'][c[3]]=dict(n=0,done=False); return 0,'READY'
     if c[1]=='stop': w['open'].pop(c[3],None); return 0,''
     m=w['open'][c[3]]; f=Path(c[5])
-    if c[4].endswith('log'): f.write_text('5 built\n'+''.join('T '+json.dumps(dict(job=1,positions=2000*i,searches=1600*i,games=10*i,bytes=len(good)*i,shards=i))+'\n' for i in range(1,m['n']+1))+('exit 0\n' if m['done'] else ''))
+    if c[4].endswith('log'): f.write_text('5 built\n'+''.join('T '+json.dumps(dict(job=1,recipe=m['made'],positions=2000*i,searches=1600*i,games=10*i,bytes=len(good)*i,shards=i,**(dict(small=few*i,small_bytes=len(tiny)*i) if m['made']==2 else {})))+'\n' for i in range(1,m['n']+1))+('exit 0\n' if m['done'] else ''))
+    elif 'small-' in c[4]: b=bytearray(tiny); w.get('badsmall') and b.__setitem__(len(b)//2,b[len(b)//2]^255); f.write_bytes(b)
     else: b=bytearray(good[:len(good)//2] if w['cut'] else good); w['bad'] and b.__setitem__(len(b)//2,b[len(b)//2]^255); f.write_bytes(b)
     return 0,''
 def kaggle(*c,limit=0):
@@ -57,4 +63,12 @@ old=set(w['open']); [m.update(seen=time.time()-3*3600) for m in s['machines'].va
 s['bad']=3; s['badtime']=time.time(); w['open'].clear(); L.tick(s); ok('after three failures a pause, and the problem is told',not w['open'] and 'three failed' in told()['problem']); s['badtime']-=7*3600; L.tick(s); ok('then one machine is tried',len(w['open'])==1)
 [m.update(n=1,done=True) for m in w['open'].values()]; L.tick(s); L.tick(s); ok('it worked: two play again',len(w['open'])==2 and not told()['problem'])
 w['open'].clear(); w['far']=True; L.tick(s); ok('a visit that fails stops nothing',len(w['open'])==2 and not any(m.get('visited') for m in s['machines'].values())); w['far']=False; L.tick(s); ok('and is made at the next look',all(m.get('visited') for m in s['machines'].values()))
+# A second recipe on new machines: names and parts keep the two apart.
+s=L.load(); R.RECIPES[2]=dict(R.RECIPES[1],short='a second way',options=[['--small','{small}']]); R.COLAB=2; w['units']=70.; [m.update(done=True) for m in w['open'].values()]; L.tick(s); more(2); L.tick(s); two=[y for y in s['shards'] if R.of(y)==2]; ok('shards of the new recipe carry its number',len(two)==4 and all(y.endswith('-r2.zst') for y in two))
+for _ in range(4): L.tick(s)
+used=lambda n:[x for x in s['parts'].values() if x.get('recipe',1)==n and x['state']=='public']; ok('the last of the old recipe is published apart',sum(len(x['names']) for x in s['parts'].values())==len(s['shards'])-4 and all({R.of(y) for y in x['names']}=={x['recipe']} for x in s['parts'].values()) and not used(2))
+for _ in range(20): more(); L.tick(s)
+ok('and forty of the new one make a part that says so',len(used(2))==1 and len(used(2)[0]['names'])==40 and 'By recipe 2 of the collection' in w['text'])
+x=used(2)[0]; files=next(f for f in w['sets'].values() if any('-r2' in y for y in f)); ok('with their boards of few pieces in one file, each once and not counted',x['small']['boards']==few and files[x['small']['file']]==x['small']['bytes'] and x['positions']==80000 and f'{few:,} more boards' in w['text']); ok('and nothing of it is left in the store',not {y for a in x['names'] for y in(a,R.small(a))}&set(w['store']) and any(y.startswith('small-') for y in w['store']))
+w['badsmall']=True; more(); L.tick(s); new=list(s['shards'])[-1]; ok('damaged ones are left out, their shard stays','small' not in s['shards'][new] and R.small(new) not in w['store'] and new in w['store']); w['badsmall']=False
 shutil.rmtree(T); print('all fine')

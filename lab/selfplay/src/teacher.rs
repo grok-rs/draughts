@@ -68,6 +68,13 @@ fn label(outcome: Outcome) -> i8 {
     }
 }
 
+/// What the tables say about a board with White to move: the result, and as
+/// score how near it is.
+pub fn solved(tables: &Tables, board: Board) -> Option<Sample> {
+    let outcome = tables.outcome(&Position { board, side: Color::White, quiet_plies: 0 })?;
+    Some(Sample { board, score: distance_score(outcome), result: label(outcome), visited: false })
+}
+
 pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     const USAGE: &str = "usage: teacher TABLES TRAIN HELD SEED PERCENT [--distance] [--pieces N]";
     let [dir, train, held, seed, scale, options @ ..] = args else {
@@ -102,22 +109,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             {
                 continue;
             }
-            let p = Position {
-                board,
-                side: Color::White,
-                quiet_plies: 0,
-            };
-            let outcome = tables.outcome(&p).ok_or("uncovered board")?;
-            let result = label(outcome);
-            counts[(result + 1) as usize] += 1;
+            let sample = solved(&tables, board).ok_or("uncovered board")?;
+            counts[(sample.result + 1) as usize] += 1;
             // The trainer reads result directly, and with `--distance` also
             // the score. No fitted score or game outcome.
-            let sample = Sample {
-                board,
-                result,
-                score: if distance { distance_score(outcome) } else { 0 },
-                visited: false,
-            };
+            let sample = Sample { score: if distance { sample.score } else { 0 }, ..sample };
             let file = if seen.len() % 20 == 1 {
                 &mut held
             } else {

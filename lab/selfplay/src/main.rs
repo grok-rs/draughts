@@ -1,6 +1,8 @@
 //! Training data for the shashki engine.
 
+mod boards;
 mod evaluate;
+mod game;
 mod generate;
 mod rescore;
 mod sample;

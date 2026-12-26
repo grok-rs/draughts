@@ -6,7 +6,7 @@ import base64,hashlib,json,os,re,shutil,subprocess,sys,time
 from pathlib import Path
 import numpy as np
 C=Path(__file__).resolve().parent; D=Path(os.environ.get('COLAB_DIR',C/'colab-state')); os.environ.setdefault('STATE_DIR',str(D/'unused')); sys.dont_write_bytecode=True; sys.path.insert(0,str(C))
-import publish as P
+import publish as P,recipe as R
 MACHINES,FLOOR,HOURS,FIRST,PART=2,20,11,4,40; REPO='grok-rs/draughts'; RELEASE='colab-shards'; CLI=Path.home()/'.config/colab-cli'
 SHARDS=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'colab-shards'; STATE=D/'state.json'
 def log(*t): print(time.strftime('%F %T'),re.sub(r'[\w./+=-]{45,}','***',' '.join(map(str,t))),flush=True)  # the log is public: nothing that could be a key
@@ -20,9 +20,7 @@ def sessions():
     """Names of the open machines, or None if Colab did not answer."""
     c,o=sh('colab','sessions',limit=90); return set(re.findall(r'\[([\w-]+)\]',o))-{'colab'} if c==0 else None
 def job(j):
-    t=(C/'job.py').read_text()
-    for a,b in(('@PATCH@',(C/'patch.py').read_text()),('@STORE@',(C/'store.py').read_text()),('@JOB@',str(j)),('@HOURS@',str(HOURS)),('(4000000,32000000)','(2000000,8000000)')): assert t.count(a)==1,a; t=t.replace(a,b)
-    return t
+    t=R.text(R.COLAB,j,HOURS); a='(4000000,32000000)'; assert t.count(a)==1; return t.replace(a,'(2000000,8000000)')
 def cell(j):
     """The job runs beside the notebook, so a lost connection does not end it; the cell waits for it, so the machine counts as busy."""
     return f'''import os,subprocess,time
@@ -72,7 +70,7 @@ def visit(s):
                 m['visited']=time.time(); save(s); log(n,'visited, its cell is',k['execution_state']); break
             except Exception as e: log(n,'could not be visited:',type(e).__name__); time.sleep(10)
 def start(s):
-    j=s['next']; n=f'plays-{j}'; s['next']+=1; s['machines'][n]=dict(job=j,start=time.time(),got=0); save(s)
+    j=s['next']; n=f'plays-{j}'; s['next']+=1; s['machines'][n]=dict(job=j,start=time.time(),got=0,recipe=R.COLAB); save(s)
     c,o=sh('colab','new','-s',n); keep()  # at once, so that no machine is forgotten
     if n not in(sessions() or ()): log('no machine:',' '.join(o.split())[-160:]); s['machines'].pop(n); save(s); sh('colab','stop','-s',n); return False
     hold(n,cell(j)); log(n,'plays'); return True
@@ -82,13 +80,19 @@ def fetch(s,n,m):
     if not f.exists(): return None
     t=f.read_text(); m.update(line=t.strip().splitlines()[-1][-200:] if t.strip() else '',seen=time.time()) if t.strip().splitlines()[-1:]!=[m.get('line')] else None; told=[json.loads(x) for x in re.findall(r'^T (\{.*\})$',t,re.M)]; SHARDS.mkdir(exist_ok=True)
     for i in range(m['got'],len(told)):
-        name=f"big-{m['job']:05}-{i:02}.zst"; q=SHARDS/(name+'.part'); q.unlink(missing_ok=True); sh('colab','download','-s',n,'/content/out/'+name,q,limit=900); old=told[i-1] if i else dict.fromkeys(told[i],0); new={k:told[i][k]-old[k] for k in('positions','searches','games','bytes')}
+        name=f"big-{m['job']:05}-{i:02}{R.tag(told[i].get('recipe',1))}.zst"; q=SHARDS/(name+'.part'); q.unlink(missing_ok=True); sh('colab','download','-s',n,'/content/out/'+name,q,limit=900); old=told[i-1] if i else dict.fromkeys(told[i],0); new={k:told[i][k]-old[k] for k in('positions','searches','games','bytes','small','small_bytes') if k in told[i]}; y=R.small(name)
         if not q.exists() or q.stat().st_size!=new['bytes']: log(name,'did not arrive whole, again later'); return t
+        if 'small' in new:
+            # They come first: with the shard the machine has nothing more to give. Damaged ones are left out, the shard is not.
+            u=SHARDS/(y+'.part'); u.unlink(missing_ok=True); sh('colab','download','-s',n,'/content/out/'+y,u,limit=900)
+            if not u.exists() or u.stat().st_size!=new['small_bytes']: log(y,'did not arrive whole, again later'); return t
+            try: assert P.check_small(u)==new['small']; u.rename(SHARDS/y)
+            except Exception as e: log('REFUSED',y,e); u.unlink(); new.pop('small'); new.pop('small_bytes')
         try: assert P.check(q)==new['positions']; good=True
-        except Exception as e: log('REFUSED',name,e); q.unlink(); good=False
+        except Exception as e: log('REFUSED',name,e); q.unlink(); (SHARDS/y).unlink(missing_ok=True); good=False
         if good:
             q.rename(SHARDS/name)
-            if not put(name): log(name,'could not be stored, again later'); return t
+            if not all(put(a) for a in([y] if 'small' in new else [])+[name]): log(name,'could not be stored, again later'); return t
             s['shards'][name]=new; log(name,f"{new['positions']:,} positions")
         m['got']=i+1; save(s)
     return t
@@ -110,22 +114,28 @@ def publish(s):
     dress(s)
     p=next(((k,x) for k,x in s['parts'].items() if x['state']!='public'),None)
     if p is None:
-        used={y for x in s['parts'].values() for y in x['names']}; free=sorted(set(s['shards'])-used)
-        if len(free)<(PART if s['parts'] else FIRST): return
-        k=str(len(s['parts'])+1); names=free[:PART]; p=(k,dict(state='chosen',names=names,**{a:sum(s['shards'][y][a] for y in names) for a in('positions','searches','games','bytes')})); s['parts'][k]=p[1]; save(s)
+        used={y for x in s['parts'].values() for y in x['names']}; free={}
+        for y in sorted(set(s['shards'])-used): free.setdefault(R.of(y),[]).append(y)
+        # One recipe a part; what is left of one that is no longer played makes a smaller part.
+        played={R.COLAB}|{m.get('recipe',1) for m in s['machines'].values()}; n=next((n for n,y in sorted(free.items()) if n not in R.HOLD and (len(y)>=(PART if s['parts'] else FIRST) or n not in played)),None)
+        if n is None: return
+        k=str(len(s['parts'])+1); names=free[n][:PART]; p=(k,dict(state='chosen',recipe=n,names=names,**{a:sum(s['shards'][y][a] for y in names) for a in('positions','searches','games','bytes')})); s['parts'][k]=p[1]; save(s)
     k,x=p; f=SHARDS.with_name('colab-part'); want={y:s['shards'][y]['bytes'] for y in x['names']}
     if x['state']=='chosen':
         if not P.listed(ref(k)):
             shutil.rmtree(f,ignore_errors=True); f.mkdir()
-            if not all([bring(y) for y in x['names']]): log('a shard could not be fetched, again later'); return
+            tiny=[R.small(y) for y in x['names'] if 'small' in s['shards'][y]]
+            if not all([bring(y) for y in x['names']+tiny]): log('a shard could not be fetched, again later'); return
             for y in x['names']: shutil.copy(SHARDS/y,f/y)
-            shutil.copy(C/'dataset/read_positions.py',f); (f/'totals.json').write_text(json.dumps({**{a:x[a] for a in('positions','searches','games','bytes')},'shards':len(want)}))
+            if tiny: x['small']=P.few([SHARDS/y for y in tiny],f/f"small-colab-{int(k):03}{R.tag(x.get('recipe',1))}.zst"); save(s)
+            shutil.copy(C/'dataset/read_positions.py',f); (f/'totals.json').write_text(json.dumps({**{a:x[a] for a in('positions','searches','games','bytes')},'shards':len(want),'recipe':x.get('recipe',1),**({'small':x['small']['boards'],'small_bytes':x['small']['bytes']} if tiny else {})}))
             P.meta(f,ref(k),title(k),P.page.subtitle(x),P.page.about(ref(k),title(k),f'Colab part {int(k)}',x,rows(s,x))); c,o=P.kaggle('datasets','create','-p',f,'--public','-q',limit=3*3600)
             if c or 'being created' not in o: log('not sent',ref(k),' '.join(o.split())[-200:]); return
         x['state']='sent'; save(s); log('sent',ref(k))
     have=P.listed(ref(k))
+    if x.get('small'): want[x['small']['file']]=x['small']['bytes']
     if 'totals.json' in have and all(have.get(a)==b for a,b in want.items()):
-        x.update(state='public',page=False); save(s); shutil.rmtree(f,ignore_errors=True); [drop(y) for y in x['names']]; log('public:',ref(k),f"{x['positions']:,} positions"); dress(s)
+        x.update(state='public',page=False); save(s); shutil.rmtree(f,ignore_errors=True); [drop(z) for y in x['names'] for z in([R.small(y)] if 'small' in s['shards'][y] else [])+[y]]; log('public:',ref(k),f"{x['positions']:,} positions"); dress(s)
 def failed(s,yes): s['bad']=s.get('bad',0)+1 if yes else 0; s['badtime']=time.time(); save(s)
 def tick(s):
     stop=(D/'stop').exists(); x=sessions(); u=units()
@@ -134,7 +144,7 @@ def tick(s):
     for n,m in list(s['machines'].items()):
         if n not in x: log(n,'is gone, shards kept:',m['got']); s['machines'].pop(n); save(s); continue
         t=fetch(s,n,m); age=time.time()-m['start']; told=len(re.findall(r'^T \{',t or '',re.M))
-        if t and re.search(r'^exit -?\d+$',t,re.M) and (m['got']>=told or age>13*3600): close(s,n,'finished' if 'exit 0' in t else 'the job failed: '+' '.join(t.split())[-200:]); failed(s,'exit 0' not in t)
+        if t and re.search(r'^exit -?\d+$',t,re.M) and (m['got']>=told or age>13*3600): good='exit 0' in t and 'STOPPED EARLY' not in t; close(s,n,'finished' if good else 'the job failed: '+' '.join(t.split())[-200:]); failed(s,not good)
         elif stop or u<=FLOOR: close(s,n,'stopped' if stop else f'{u} units left')
         elif age>13*3600 or time.time()-m.get('seen',m['start'])>2.5*3600: close(s,n,'nothing new from it for too long'); failed(s,True)
     # After three failures in a row one machine is tried every six hours.
