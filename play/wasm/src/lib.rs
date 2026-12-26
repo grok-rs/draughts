@@ -175,10 +175,14 @@ fn search(
     let mut params = Params::default();
     let mut end_network = None;
     if style == Style::Champion6 {
-        params.set("pace", 1);
+        let p = moves.iter().fold(start, |p, &m| p.make(m));
+        // With `pace` a search ends at depth 1 when there is one move. That is
+        // enough to play it, but Explore needs its score: a sacrifice that wins
+        // would read as a loss.
+        let choice = p.legal_moves().into_iter().count() > 1;
+        params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
         // Only the weaker side asks it, so the others need not wait for it.
-        let p = moves.iter().fold(start, |p, &m| p.make(m));
         let weak = match p.side {
             Color::White => weaker::<White>(&p.board),
             Color::Black => weaker::<Black>(&p.board),
