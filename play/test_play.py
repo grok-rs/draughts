@@ -96,18 +96,26 @@ class PlayTests(unittest.TestCase):
         self.addCleanup(page.close)
         self.addCleanup(browser.close)
         ask = lambda: answers.append(prover.settle(self.engine.state([], start()), 1000, page)['verdict'])
-        began = time.monotonic()
-        ask()
-        alone = time.monotonic() - began
+        # No clock, which a crowded machine bends: a prover that has started is held until the other has started too.
+        # One after another, the first would be held until the barrier gives up.
+        both, popen = threading.Barrier(2, timeout=5), subprocess.Popen
+
+        def held(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            try:
+                both.wait()
+            except threading.BrokenBarrierError:
+                pass
+            return process
+
         threads = [threading.Thread(target=ask) for _ in range(2)]
-        began = time.monotonic()
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        self.assertEqual(answers, ['unknown'] * 3)
-        # One after another, the two would take twice the time of one.
-        self.assertLess(time.monotonic() - began, 1.5 * alone)
+        with mock.patch.object(play.subprocess, 'Popen', held):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertFalse(both.broken)
+        self.assertEqual(answers, ['unknown'] * 2)
 
     def test_a_page_that_hangs_up_stops_its_proof(self):
         prover, answers = Prover({'tables': str(SHASHKI/'db'), 'network': str(SHASHKI/'nets/champion.bin')}), []

@@ -22,6 +22,9 @@ main { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px; justify-c
 .sq:focus-visible { outline:3px solid var(--mark); outline-offset:-3px; }
 .sq i { position:absolute; left:4px; bottom:2px; font-style:normal; font-size:11px; color:rgb(255 255 255 / .7); }
 .p { position:absolute; inset:11%; border-radius:50%; }
+/* Squares, pieces and the crown are all background, which forced colours and a print without backgrounds take away.
+   The pieces are named too, for those that stand outside the board. */
+#board, .p { forced-color-adjust:none; print-color-adjust:exact; }
 /* The crown of gif.js, drawn and not written: a character stands at another height in the font of every system. */
 .p.k::before { content:""; position:absolute; inset:30% 25.5%; background:currentColor; clip-path:polygon(9.1% 94.4%,90.9% 94.4%,100% 22.2%,72.7% 55.6%,50% 0,27.3% 55.6%,0 22.2%); }
 .p.w { background:#f8f4e8; color:#8a6a14; box-shadow:inset 0 0 0 4px #ddd3b8,0 2px 3px rgb(0 0 0 / .35); }

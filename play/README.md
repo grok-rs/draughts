@@ -4,10 +4,13 @@ From the project root, with Rust 1.100+ and Lean 4.34.1 installed, run
 
 ```sh
 (cd shashki && cargo build --release --bins --example survive)
+(cd puzzles && cargo build --release)
 (cd proofs && lake build Shashki cert)
 python3 play/test_play.py
 python3 play/play.py
 ```
+
+The tests of *Prove* also need the endgame tables in `shashki/db`, built as in the [root README](../README.md).
 
 The board supports classical play, removing any one engine man, relocating men before play,
 the [IDF 780-entry table](https://idf64.org/tables-of-draw/), the women's table of 2016 and a full editor. White starts
@@ -24,8 +27,8 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move, sorted by that estimate, and the best one marked. A forced win or loss is given in plies, moves of either side,
 counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
-*Wins* or *Loses*. With `play.py`, pointing at a move shows the line that the search expects after it. *Delete from here*
-removes a move and all that follows it.
+*Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
+the line that the search expects after it. *Delete from here* removes a move and all that follows it.
 
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
 the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
