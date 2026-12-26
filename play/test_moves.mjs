@@ -11,8 +11,8 @@ const world = runInNewContext(source("i18n.js").split("// From here on only for 
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(")
-  + "\n;({ended, searched, worth, reads, evaluate, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortSignal});
-const {ended, searched, worth, reads, evaluate, speak, on, off} = world;
+  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortSignal});
+const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -39,6 +39,14 @@ assert.equal(reads(cp, checked), "+0.30 draw ✓"); assert.equal(reads(cp, {verd
 assert.equal(reads(cp, {verdict: "asking"}), "+0.30 …"); assert.equal(reads(cp, {verdict: "unknown"}), "+0.30 ?");
 assert.ok(worth({kind: "win", score: 1}) > worth(cp, lost) && worth(cp, lost) > worth({kind: "method", score: 6500}));
 assert.equal(worth(cp, checked), 0); assert.equal(worth(cp, {verdict: "unknown"}), 30); assert.equal(worth(cp, {verdict: "asking"}), 30);
+// What settles a position is known wherever its fen and result are met again, at a move too and with the position deleted, but not before a win of the search.
+// The rest stays with the question.
+const quiet = {fen: "W:WKa1:BKh8:4", result: "*"}, position = {state: quiet}, move = {state: {...quiet}, estimate: cp, proof: {verdict: "unknown"}};
+learn(position, {verdict: "asking"}); assert.equal(proofAt(position).verdict, "asking"); assert.equal(proofOf(move).verdict, "unknown");
+learn(position, lost); assert.equal(proofOf(move), lost); assert.equal(proofAt({state: {...quiet}}), lost);
+learn(move, undefined); assert.equal(proofOf(move), lost);
+assert.equal(proofOf({...move, estimate: {kind: "win", score: 2, plies: 3}}), undefined);
+for (const other of [{...quiet, fen: "W:WKa1:BKh8:6"}, {...quiet, fen: "W:WKa1:BKh8"}, {...quiet, result: "Draw by repetition"}]) assert.equal(proofAt({state: other}), undefined);
 
 // The estimates of a position: asked for once at a time, sorted with the last one, and "No answer" stays.
 const go = score => ({kind: "cp", score, pv: []}), open = {result: "*"};
@@ -52,6 +60,12 @@ assert.equal(asks.length, 5); assert.equal(drawn.at(-1), "c,a,b");
 on(here, {"/state b": open, "/go b": go(-500)});
 await evaluate(here); assert.equal(asks.length, 5);
 assert.deepEqual(here.replies.map(r => r.move), ["c", "a", "b"]);
+// A proof that is known before the estimates does not change the places.
+const proved = {fen: "W:WKa1:BKh8:9", result: "*"}, known = {moves: [], children: [], state: {moves: ["a", "b"]}};
+learn({state: proved}, lost);
+on(known, {"/state a": proved, "/go a": go(10), "/state b": open, "/go b": go(-10)}); await evaluate(known);
+assert.deepEqual(known.replies.map(r => r.move), ["b", "a"]);
+asks.length = 5;
 // Nothing is asked about a position that is not on the board, or not explored.
 const other = {moves: ["a"], children: [], state: {moves: ["d"]}};
 await evaluate(other); assert.equal(other.replies[0].estimate, undefined); assert.equal(asks.length, 5);
