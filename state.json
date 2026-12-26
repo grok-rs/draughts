@@ -1,0 +1,210 @@
+{
+ "next": 50119,
+ "machines": {
+  "plays-50117": {
+   "job": 50117,
+   "start": 1798277013.9523442,
+   "got": 4,
+   "visited": 1798297276.7707443,
+   "line": "19313 19 15557 games, 2000079 positions, 2032/s",
+   "seen": 1798297251.1801214
+  },
+  "plays-50118": {
+   "job": 50118,
+   "start": 1798277065.046996,
+   "got": 2,
+   "visited": 1798297300.1688693,
+   "line": "19369 11 15734 games, 2000151 positions, 1160/s",
+   "seen": 1798297252.1134565
+  }
+ },
+ "shards": {
+  "big-50111-00.zst": {
+   "positions": 8000760,
+   "searches": 6253638,
+   "games": 62645,
+   "bytes": 30909989
+  },
+  "big-50112-00.zst": {
+   "positions": 8001206,
+   "searches": 6253975,
+   "games": 62555,
+   "bytes": 30886477
+  },
+  "big-50111-01.zst": {
+   "positions": 8000819,
+   "searches": 6254033,
+   "games": 62730,
+   "bytes": 30870498
+  },
+  "big-50112-01.zst": {
+   "positions": 8001071,
+   "searches": 6255034,
+   "games": 62645,
+   "bytes": 30892886
+  },
+  "big-50111-02.zst": {
+   "positions": 8000910,
+   "searches": 6255245,
+   "games": 62401,
+   "bytes": 30892910
+  },
+  "big-50112-02.zst": {
+   "positions": 8001021,
+   "searches": 6255539,
+   "games": 62597,
+   "bytes": 30902316
+  },
+  "big-50111-03.zst": {
+   "positions": 8000928,
+   "searches": 6253839,
+   "games": 62554,
+   "bytes": 30905773
+  },
+  "big-50113-00.zst": {
+   "positions": 8000997,
+   "searches": 6252011,
+   "games": 62355,
+   "bytes": 30908438
+  },
+  "big-50114-00.zst": {
+   "positions": 8000954,
+   "searches": 6254030,
+   "games": 62604,
+   "bytes": 30900301
+  },
+  "big-50113-01.zst": {
+   "positions": 8001045,
+   "searches": 6253637,
+   "games": 62719,
+   "bytes": 30869249
+  },
+  "big-50114-01.zst": {
+   "positions": 8000910,
+   "searches": 6254562,
+   "games": 62400,
+   "bytes": 30921421
+  },
+  "big-50113-02.zst": {
+   "positions": 8000963,
+   "searches": 6253940,
+   "games": 62414,
+   "bytes": 30906286
+  },
+  "big-50114-02.zst": {
+   "positions": 8000952,
+   "searches": 6253805,
+   "games": 62473,
+   "bytes": 30855553
+  },
+  "big-50113-03.zst": {
+   "positions": 8000592,
+   "searches": 6253978,
+   "games": 62447,
+   "bytes": 30911724
+  },
+  "big-50114-03.zst": {
+   "positions": 8000880,
+   "searches": 6253660,
+   "games": 62766,
+   "bytes": 30933750
+  },
+  "big-50115-00.zst": {
+   "positions": 8000886,
+   "searches": 6254582,
+   "games": 62423,
+   "bytes": 30930799
+  },
+  "big-50116-00.zst": {
+   "positions": 8000821,
+   "searches": 6254212,
+   "games": 62599,
+   "bytes": 30902528
+  },
+  "big-50115-01.zst": {
+   "positions": 8000944,
+   "searches": 6253005,
+   "games": 62457,
+   "bytes": 30912632
+  },
+  "big-50116-01.zst": {
+   "positions": 8001052,
+   "searches": 6254628,
+   "games": 62554,
+   "bytes": 30905398
+  },
+  "big-50115-02.zst": {
+   "positions": 8000990,
+   "searches": 6254332,
+   "games": 62815,
+   "bytes": 30890355
+  },
+  "big-50116-02.zst": {
+   "positions": 8000921,
+   "searches": 6254844,
+   "games": 62509,
+   "bytes": 30907564
+  },
+  "big-50115-03.zst": {
+   "positions": 8001072,
+   "searches": 6254782,
+   "games": 62528,
+   "bytes": 30861319
+  },
+  "big-50117-00.zst": {
+   "positions": 8000876,
+   "searches": 6254540,
+   "games": 62503,
+   "bytes": 30853432
+  },
+  "big-50118-00.zst": {
+   "positions": 8000802,
+   "searches": 6254844,
+   "games": 62474,
+   "bytes": 30876743
+  },
+  "big-50117-01.zst": {
+   "positions": 8001035,
+   "searches": 6253277,
+   "games": 62291,
+   "bytes": 30947786
+  },
+  "big-50117-02.zst": {
+   "positions": 8000675,
+   "searches": 6253047,
+   "games": 62673,
+   "bytes": 30898934
+  },
+  "big-50118-01.zst": {
+   "positions": 8001217,
+   "searches": 6253331,
+   "games": 62764,
+   "bytes": 30894439
+  },
+  "big-50117-03.zst": {
+   "positions": 8001248,
+   "searches": 6255783,
+   "games": 62571,
+   "bytes": 30871567
+  }
+ },
+ "parts": {
+  "1": {
+   "state": "public",
+   "names": [
+    "big-50111-00.zst",
+    "big-50111-01.zst",
+    "big-50112-00.zst",
+    "big-50112-01.zst"
+   ],
+   "positions": 32003856,
+   "searches": 25016680,
+   "games": 250575,
+   "bytes": 123559850,
+   "page": true
+  }
+ },
+ "silent": 0,
+ "units": 66.32,
+ "playing": 1798297300.1702566
+}
