@@ -1,0 +1,133 @@
+// Explore: what a move is worth, how it reads, and when its estimates are asked for.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+
+const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("index.html");
+const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
+const asks = [], drawn = [], limits = [];
+const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
+  + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null;\nconst path = n => n.moves, $ = () => ({value: 12}), wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
+  + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
+  + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
+  + part("function left(){", "async function each(")
+  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off} = world;
+const plain = value => JSON.parse(JSON.stringify(value));
+
+// The engine speaks for the side that answers the move, the list for the side that makes it.
+assert.deepEqual(plain(searched({kind: "cp", score: -12, pv: ["a1-b2"]})), {kind: "cp", score: 12});
+assert.deepEqual(plain(searched({kind: "win", score: -4, pv: ["a", "b", "c", "d"]})), {kind: "win", score: 4, plies: 5});
+assert.deepEqual(plain(searched({kind: "win", score: -9, pv: ["a"]})), {kind: "win", score: 9});  // from the tables
+assert.deepEqual(plain(searched({kind: "win", score: 3})), {kind: "win", score: -3, plies: 4});   // the website sends no line
+assert.equal(ended({result: "White wins"}).kind, "won"); assert.equal(ended({result: "Draw by repetition"}).kind, "drawn");
+
+// Best first, and every kind in its place.
+const order = [{kind: "won"}, {kind: "win", score: 2, plies: 3}, {kind: "win", score: 6, plies: 7}, {kind: "win", score: 1}, {kind: "method", score: 2600},
+  {kind: "cp", score: 30}, {kind: "drawn"}, {kind: "cp", score: -30}, {kind: "method", score: -2600}, {kind: "win", score: -1}, {kind: "win", score: -6, plies: 7},
+  {kind: "win", score: -2, plies: 3}, {kind: "failed"}];
+assert.deepEqual([...order].reverse().sort((a, b) => worth(b) - worth(a)), order);
+assert.deepEqual(order.map(e => reads(e)), ["Wins", "Win 3 ply", "Win 7 ply", "Wins", "Wins by method", "+0.30", "Draw", "-0.30", "Loses by method", "Loses",
+  "Loss 7 ply", "Loss 3 ply", "No answer"]);
+assert.equal(reads(undefined), "…");
+speak("ru"); assert.equal(reads({kind: "cp", score: -30}), "−0,30"); assert.equal(reads({kind: "win", score: 2, plies: 3}), "Выигрыш за 3 полухода"); speak("en");
+
+// A verdict is for the side that answers. Between the wins of the search and the estimates; all draws alike.
+const cp = {kind: "cp", score: 30}, lost = {verdict: "loss", source: "tables"}, checked = {verdict: "draw", source: "proof"};
+assert.equal(reads(cp, lost), "Win · tables"); assert.equal(reads(cp, {verdict: "win", source: "search"}), "Loss · search");
+assert.equal(reads(cp, checked), "+0.30 draw ✓"); assert.equal(reads(cp, {verdict: "draw", source: "tables"}), "Draw · tables");
+assert.equal(reads(cp, {verdict: "asking"}), "+0.30 …"); assert.equal(reads(cp, {verdict: "unknown"}), "+0.30 ?");
+assert.ok(worth({kind: "win", score: 1}) > worth(cp, lost) && worth(cp, lost) > worth({kind: "method", score: 6500}));
+assert.equal(worth(cp, checked), 0); assert.equal(worth(cp, {verdict: "unknown"}), 30); assert.equal(worth(cp, {verdict: "asking"}), 30);
+// What settles a position is known wherever its fen and result are met again, at a move too and with the position deleted, but not before a win of the search.
+// The rest stays with the question.
+const quiet = {fen: "W:WKa1:BKh8:4", result: "*"}, position = {state: quiet}, move = {state: {...quiet}, estimate: cp, proof: {verdict: "unknown"}};
+learn(position, {verdict: "asking"}); assert.equal(proofAt(position).verdict, "asking"); assert.equal(proofOf(move).verdict, "unknown");
+learn(position, lost); assert.equal(proofOf(move), lost); assert.equal(proofAt({state: {...quiet}}), lost);
+learn(move, undefined); assert.equal(proofOf(move), lost);
+assert.equal(proofOf({...move, estimate: {kind: "win", score: 2, plies: 3}}), undefined);
+for (const other of [{...quiet, fen: "W:WKa1:BKh8:6"}, {...quiet, fen: "W:WKa1:BKh8"}, {...quiet, result: "Draw by repetition"}]) assert.equal(proofAt({state: other}), undefined);
+
+// The estimates of a position: asked for once at a time, sorted with the last one, and "No answer" stays.
+const go = score => ({kind: "cp", score, pv: []}), open = {result: "*"};
+const here = {moves: [], children: [], state: {moves: ["a", "b", "c"]}};
+on(here, {"/state a": open, "/go a": go(10), "/state b": open, "/state c": {result: "Black wins"}});
+const first = evaluate(here); assert.equal(evaluate(here), first);
+await first;
+assert.equal(here.estimates, null);
+assert.deepEqual(here.replies.map(r => [r.move, r.estimate.kind]), [["c", "won"], ["a", "cp"], ["b", "failed"]]);
+assert.equal(asks.length, 5); assert.equal(drawn.at(-1), "c,a,b");
+on(here, {"/state b": open, "/go b": go(-500)});
+await evaluate(here); assert.equal(asks.length, 5);
+assert.deepEqual(here.replies.map(r => r.move), ["c", "a", "b"]);
+// A proof that is known before the estimates does not change the places.
+const proved = {fen: "W:WKa1:BKh8:9", result: "*"}, known = {moves: [], children: [], state: {moves: ["a", "b"]}};
+learn({state: proved}, lost);
+on(known, {"/state a": proved, "/go a": go(10), "/state b": open, "/go b": go(-10)}); await evaluate(known);
+assert.deepEqual(known.replies.map(r => r.move), ["b", "a"]);
+asks.length = 5;
+// Nothing is asked about a position that is not on the board, or not explored.
+const other = {moves: ["a"], children: [], state: {moves: ["d"]}};
+await evaluate(other); assert.equal(other.replies[0].estimate, undefined); assert.equal(asks.length, 5);
+// A position that is left and entered again while a request hangs: four new workers ask for what is open, at once.
+const hung = () => { let answer, fail; const a = new Promise((yes, no) => { answer = yes; fail = no; }); a.catch(() => {}); return Object.assign(a, {answer, fail}); };
+const turn = () => new Promise(done => setTimeout(done)), since = n => asks.slice(n).sort().join();
+const back = {moves: [], children: [], state: {moves: ["a", "b", "c", "d", "e", "f"]}}, every = Object.fromEntries([..."abcdef"].map(m => ["/state " + m, open]));
+const old = {...every, "/go a": hung(), "/go b": hung(), "/go c": hung(), "/go d": hung()};
+on(back, old);
+const stuck = evaluate(back); await turn();
+assert.equal(since(5), "/go a,/go b,/go c,/go d,/state a,/state b,/state c,/state d");
+on(here, {}); assert.equal(back.estimates, null);
+const again = {...every, "/go a": go(-10), "/go b": hung(), "/go c": go(-30), "/go d": go(-40), "/go e": hung(), "/go f": hung()};
+on(back, again);
+const fresh = evaluate(back); assert.notEqual(fresh, stuck); assert.equal(evaluate(back), fresh);
+await turn();
+// a, c and d were answered and their workers went on to e and f: all four work. Nothing of this needed the old requests.
+assert.equal(since(13), "/go a,/go b,/go c,/go d,/go e,/go f,/state a,/state b,/state c,/state d,/state e,/state f");
+assert.deepEqual(plain(back.replies.map(r => r.estimate?.score)), [10, null, 30, 40, null, null]);
+// The old run ends without taking the new one with it, and its late answer and late failure change nothing.
+again["/go b"].answer(go(-20)); again["/go e"].answer(go(-50)); await turn();
+const seen = drawn.length;
+old["/go a"].answer(go(-999)); old["/go b"].fail(new Error("late")); old["/go c"].fail(new Error("late")); old["/go d"].answer(go(-999));
+await stuck;
+assert.equal(back.estimates, fresh); assert.equal(asks.length, 25); assert.equal(drawn.length, seen);
+assert.deepEqual(plain(back.replies.map(r => [r.move, r.estimate?.score])), [["a", 10], ["b", 20], ["c", 30], ["d", 40], ["e", 50], ["f", null]]);
+const shown = drawn.length;
+again["/go f"].answer(go(-5)); await fresh;
+assert.equal(back.estimates, null); assert.equal(drawn.length, shown + 1);
+assert.deepEqual(back.replies.map(r => [r.move, r.estimate.score]), [["e", 50], ["d", 40], ["c", 30], ["b", 20], ["a", 10], ["f", 5]]);
+// "No answer" is asked about again only when that is said, and then once.
+const asked = asks.length;
+on(here, {"/state b": open, "/go b": go(-500)}); await evaluate(here); assert.equal(asks.length, asked);
+await evaluate(here, true); assert.deepEqual(asks.slice(asked), ["/state b", "/go b"]);
+await evaluate(here); assert.equal(asks.length, asked + 2);
+// Moves that are shown keep their places when "No answer" gets its answer, until the position is entered again.
+const two = {moves: [], children: [], state: {moves: ["a", "b", "c"]}};
+on(two, {"/state a": open, "/go a": go(10)}); await evaluate(two);
+on(two, {"/state b": open, "/go b": go(-50), "/state c": open, "/go c": go(-60)}); drawn.length = 0; await evaluate(two, true);
+assert.deepEqual([...new Set(drawn)], ["a,b,c"]); assert.deepEqual(two.replies.map(r => r.estimate.kind), ["cp", "cp", "cp"]);
+assert.deepEqual(arrange(two).map(r => r.move), ["c", "b", "a"]);
+// Moves that are not shown yet wait for the new answer too, and take their places with it.
+const late = {moves: [], children: [], state: {moves: ["b", "a"]}, replies: [{move: "b"}, {move: "a", estimate: {kind: "failed"}}]};
+on(late, {"/state a": open, "/go a": go(-90), "/state b": open, "/go b": go(-10)}); await evaluate(late, true);
+assert.deepEqual(late.replies.map(r => r.move), ["a", "b"]);
+// A late failure of a run that was forgotten does not take the place of an answer, and a late answer takes the place of "No answer".
+const mixed = {moves: [], children: [], state: {moves: ["a", "b"]}}, first2 = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
+on(mixed, first2); const lost2 = evaluate(mixed); await turn();
+on(here, {}); on(mixed, {"/state a": open, "/go a": go(-1), "/state b": open}); await evaluate(mixed);
+assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.kind])), [["a", "cp"], ["b", "failed"]]);
+first2["/go a"].fail(new Error("late")); first2["/go b"].answer(go(-2)); await lost2;
+assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.score])), [["a", 1], ["b", 2]]);
+// What the old run still gets while the position is off the board is written, and is not asked for again.
+const away = {moves: [], children: [], state: {moves: ["a", "b"]}}, slow = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
+on(away, slow); const gone = evaluate(away); await turn();
+on(here, {}); slow["/go a"].answer(go(-7)); slow["/go b"].fail(new Error("late")); await gone;
+assert.deepEqual(plain(away.replies.map(r => [r.move, r.estimate])), [["a", {kind: "cp", score: 7}], ["b", {kind: "failed"}]]);
+const before = asks.length; on(away, {}); await evaluate(away); assert.equal(asks.length, before);
+// Switching Explore off forgets the run too.
+on(back, {}); const last = evaluate(back); off(); on(back, {}); assert.equal(back.estimates, null); await last;
+on(other, {}); await evaluate(other); assert.equal(asks.length, before);
+// A request is given up at its limit.
+assert.ok(limits.length && limits.every(l => l.ms === 15000));
+const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
+console.log("Passed the estimates and proofs of the possible moves.");

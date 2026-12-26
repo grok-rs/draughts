@@ -102,6 +102,24 @@ aside #stars button.on { color:var(--mark); }
 .match #replies button,.match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button {white-space:nowrap} .match #replies span {white-space:normal;text-align:right}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
+.match #replies:not([hidden]) {grid-template-columns:1fr;gap:2px}
+.match #replies button {padding-block:1px;padding-inline:8px 14px}
+.match #replies small {display:inline-block;min-width:3.6em;margin-left:6px;font-size:11px;font-weight:400;color:#a33;text-align:right}
+.match #replies .best small {color:#cfd8c4}
+.match #replies button {justify-content:flex-start} .match #replies button>span {margin-left:auto}
+.match #replies button::before {content:"";flex:none;width:.9em;color:#2a8a2a;font-weight:700}
+.match #replies .played::before {content:"✓"}
+.match #replies .deeper>span {opacity:.5} .match #replies .deeper>span::before {content:"… "}
+.match #deeper:not([hidden]) {display:inline-flex;align-items:center;gap:4px;font-size:13px}
+.match #deeper button {padding:2px 7px;font-size:13px;min-width:0}
+.match #base:not([hidden]) {display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:6px}
+.match #base label {display:inline-flex;flex-direction:row;align-items:center;gap:6px;width:auto} .match #base select {padding:2px 4px;font-size:13px;width:auto;min-width:0}
+.match #base small {opacity:.7}
+.match #proving .row {align-items:center;justify-content:flex-start;gap:8px}
+.match #proving #settle {flex:none;width:auto;min-width:0;padding:2px 10px;font-size:13px}
+.match #deeper .done {background:#364426;color:var(--page);border-color:#364426;opacity:.75}
+.match #deeper .running {outline:2px solid #364426;outline-offset:1px}
+.match #replies .best.played::before {color:#9fe09f}
 /* The list gives room to the possible moves, so that nothing below moves when they appear. */
 .match #moves {height:clamp(270px,calc(100vh - 640px),340px);display:flex;flex-direction:column;gap:8px}
 .match #list {flex:1;height:auto;min-height:0;gap:1px 6px;scrollbar-gutter:stable}

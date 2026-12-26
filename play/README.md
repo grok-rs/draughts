@@ -36,6 +36,7 @@ same for every move not already shown as a win or a loss, for up to 3 seconds ea
 a draw that is proved and checked, ? a move not settled in that time. Of the game before, only the plies without a
 capture or a man's move are counted, and no other drawing rule. It needs `cd puzzles && cargo build --release` and the
 endgame tables, and is not on the website.
+`node play/test_moves.mjs` tests the estimates and the proofs of the moves.
 
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a

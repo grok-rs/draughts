@@ -38,7 +38,8 @@ class Board {
     const before = this.now?.fen, same = before && looks(before) === looks(fen);
     if (!same) this.rest();
     this.now = {fen, legal, last, below, hint};
-    this.picks = this.pointed = null;
+    this.picks = null;
+    if (before !== fen) this.pointed = null;
     // Only a move that was just made is seen on its way. Not a step back, or to somewhere else in a game.
     if (!same && before && last && pieces(before)[last.slice(0, 2)] && looks(after(before, last)) === looks(fen)) this.slide(before, last);
     this.draw();
@@ -161,6 +162,9 @@ class Board {
     this.draw();
   }
 }
+
+// Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
+const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 
 async function ask(path, body, signal) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
