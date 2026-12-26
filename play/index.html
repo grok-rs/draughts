@@ -16,7 +16,7 @@
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
       <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
+      <div id="proving"><div id="base" hidden><label>Baseline depth<select id="depth"><option>8</option><option>10</option><option selected>12</option><option>14</option><option>16</option></select></label><small>plies, at every position</small></div><div class="row"><span id="deeper" hidden><span title="Searches all moves of this position again, to this depth in plies. For this position only.">Deeper</span><button value="14">14</button><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Solve</button></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
         <div id="replies" aria-label="Possible moves" hidden><p></p></div>
@@ -313,9 +313,9 @@ function evaluate(at,again){
           // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
           if(r.state.result!=="*"){if(unanswered(r))r.estimate=ended(r.state);}
           else{
-            const a=await ask("/go",{...about,ms:150,nodes:25000},within(LATE));
+            const a=await ask("/go",{...about,ms:5000,nodes:25000,depth:+$("depth").value},within(LATE));
             // A hint with the move alone would say nothing.
-            if(unanswered(r)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
+            if(unanswered(r)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);r.depth=a.depth;}
           }
         }catch{r.estimate??={kind:"failed"};}
         // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
@@ -328,6 +328,24 @@ function evaluate(at,again){
     try{await Promise.all(Array.from({length:4},work));}finally{if(at.estimates===own)at.estimates=null;}
   })();
   return own;
+}
+// PROTOTYPE. A deeper search of all moves of one position, one after another: the engine answers one question at a time anyway.
+let deep=null;
+const deepens=r=>r.estimate?.kind==="cp"&&!proofOf(r);
+async function deepen(at,depth){
+  deep?.stop.abort();
+  const mine=deep={at,depth,stop:new AbortController}, moves=path(at), from=root;
+  replies();
+  for(const r of at.replies.filter(r=>deepens(r)&&(r.depth||0)<depth)){
+    try{
+      const a=await ask("/go",{fen:from,moves:[...moves,r.move],ms:10000,depth},mine.stop.signal);
+      if(deep!==mine)return;
+      if(deepens(r)&&a.depth>(r.depth||0)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);r.depth=a.depth;}
+    }catch{if(deep!==mine)return;}
+    if(node===at)replies();
+  }
+  deep=null; arrange(at);
+  if(node===at)replies();
 }
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
@@ -363,7 +381,7 @@ function render(){
 }
 function replies(){
   const box=$("replies"), at=node;
-  box.hidden=!exploring;
+  box.hidden=!exploring; $("deeper").hidden=$("base").hidden=!exploring;
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
@@ -374,6 +392,9 @@ function replies(){
   const plain=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r)), top=ready?all.find(r=>value(r)===best):null;
   const lost=r=>top&&plain(top)&&plain(r)?inWords("-"+((top.estimate.score-r.estimate.score)/100).toFixed(2)):"";
   box.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
+  const depths=all.filter(deepens).map(r=>r.depth||0), low=Math.min(...depths), high=Math.max(...depths), running=deep?.at===at?deep.depth:0;
+  if(ready&&depths.length)box.firstChild.textContent+=" · "+T("depth {n}",{n:low===high?""+low:low+"–"+high});
+  for(const b of $("deeper").querySelectorAll("button")){b.classList.toggle("done",depths.length>0&&low>=+b.value);b.classList.toggle("running",running===+b.value);b.disabled=!ready||!depths.length||low>=+b.value;}
   const shown=(ready?all:[]).map(r=>{
     const p=proofOf(r), v=p?.verdict;
     if(!r.button){
@@ -385,7 +406,8 @@ function replies(){
     b.lastChild.textContent=reads(r.estimate,p);
     if(lost(r))b.lastChild.append(Object.assign(document.createElement("small"),{textContent:lost(r),title:T("Worse than the best move by this much")}));
     b.classList.toggle("played",at.children[0]?.move===r.move);
-    b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
+    b.classList.toggle("deeper",running>0&&deepens(r)&&(r.depth||0)<running);
+    b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line,r.depth&&deepens(r)?T("Depth {depth}",{depth:r.depth}):""].filter(Boolean).join("\n");
     b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
     b.classList.toggle("best",value(r)===best);
     return b;
@@ -720,6 +742,7 @@ const told=(at,proof)=>{
 function left(){
   if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}
   if(evaluated&&!(node===evaluated&&exploring)){evaluated.estimates=null;evaluated=null;}
+  if(deep&&!(node===deep.at&&exploring)){deep.stop.abort();deep=null;}
 }
 async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
@@ -743,6 +766,7 @@ async function each(at){
   await Promise.all([work(),work()]);
   if(moving?.stop===stop)moving=null;
 }
+for(const b of $("deeper").querySelectorAll("button"))b.onclick=()=>deepen(node,+b.value);
 $("settle").onclick=async()=>{
   const at=node;
   if(exploring&&!over()&&!moving)each(at);
