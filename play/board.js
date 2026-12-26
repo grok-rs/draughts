@@ -163,6 +163,9 @@ class Board {
   }
 }
 
+// Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
+const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
+
 async function ask(path, body, signal) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
   const answer = await r.json();

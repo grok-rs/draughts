@@ -36,7 +36,7 @@ async function whoAmI() {
 // Talking to the server. An error that the server explains has `told`; the others are a lost connection.
 async function send(path, body) {
   const how = body && {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
-  const answer = await fetch(path, {...how, signal: AbortSignal.timeout(15 * SECOND)});
+  const answer = await fetch(path, {...how, signal: within(15 * SECOND)});
   const said = await answer.json().catch(() => null);
   if (answer.ok && said) return said;
   const busy = answer.status === 429, text = T(said?.error || (busy ? "That was too much at once. Please wait a minute." : "The server does not answer."));

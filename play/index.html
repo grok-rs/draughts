@@ -199,7 +199,13 @@ async function enter(n,id){
     if(!n.parent.children.includes(n))n.parent.children.push(n);
     n.parent.next=n;
   }
-  node=n; render();
+  // A new answer to "No answer" takes its place here, before the moves are drawn.
+  if(n.replies?.every(r=>r.estimate))arrange(n);
+  node=n;
+  // "No answer" is asked about again when its position is entered, not at every drawing, and after the questions that are still out.
+  const again=()=>node===n&&exploring&&!over()&&evaluate(n,true);
+  n.estimates?n.estimates.then(again):again();
+  render();
 }
 // Shows a position, then plays on by itself until a player has something to decide.
 async function show(n){
@@ -232,7 +238,7 @@ async function think(){
   return ask("/go",about);
 }
 // Longer than the longest "Engine thinks": a move the computer was thinking about when Explore was switched on still holds the engine,
-// and a move that got "No answer" is not asked about again.
+// and a move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
 // Explore gives a position its `replies`: one {move, state, estimate, proof, line, button} for each possible move.
 // `estimate` is what a short search makes of the move, for the side that makes it:
@@ -282,30 +288,39 @@ function reads(e,p){
 // The estimates belong to the position and are asked for while it is explored on the board: one run at a time, whatever else the player does there meanwhile.
 // render() starts them, so that "evaluating…" is not shown without them.
 // left() forgets the run of a position that is left: a request of it may hang for all of LATE, and coming back must not wait for that.
-function evaluate(at){
+const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
+// "No answer" says that the connection or the engine was busy, and nothing about the move, so an answer may still take its place.
+const unanswered=r=>!r.estimate||r.estimate.kind==="failed";
+function evaluate(at,again){
   if(at.estimates)return at.estimates;
+  // enter() asks before render() has called left().
+  if(evaluated)evaluated.estimates=null;
   evaluated=at;
   const own=at.estimates=(async()=>{
     // The root is kept: another game may be opened between two questions.
     const moves=path(at), from=root;
     at.replies??=at.state.moves.map(move=>({move}));
-    const open=at.replies.filter(r=>!r.estimate);
+    let shown=at.replies.every(r=>r.estimate);
+    const open=at.replies.filter(r=>again?unanswered(r):!r.estimate);
+    // A move keeps "No answer" until its new answer is in only among moves that are shown: the others stay to be chosen meanwhile.
+    if(!shown)for(const r of open)delete r.estimate;
     await wait(open.length?250:0);  // not for every position that is only passed
     const work=async()=>{
       for(let r;node===at&&exploring&&at.estimates===own&&(r=open.shift());){
         const about={fen:from,moves:[...moves,r.move]};
-        if(!r.estimate)try{
-          r.state=await ask("/state",about,AbortSignal.timeout(LATE));
+        if(unanswered(r))try{
+          r.state=await ask("/state",about,within(LATE));
           // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
-          if(r.state.result!=="*")r.estimate??=ended(r.state);
+          if(r.state.result!=="*"){if(unanswered(r))r.estimate=ended(r.state);}
           else{
-            const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
+            const a=await ask("/go",{...about,ms:150,nodes:25000},within(LATE));
             // A hint with the move alone would say nothing.
-            if(!r.estimate){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
+            if(unanswered(r)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
           }
         }catch{r.estimate??={kind:"failed"};}
-        // With the last estimate, before replies() shows the moves. A proof changes the mark of the best move, not the places.
-        if(at.replies.every(r=>r.estimate))at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
+        // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
+        // gets its answer: somebody may be about to click one. A proof changes the mark of the best move, not the places.
+        if(!shown&&at.estimates===own&&at.replies.every(r=>r.estimate)){arrange(at);shown=true;}
         if(node===at&&at.estimates===own)replies();
       }
     };
@@ -706,7 +721,8 @@ async function each(at){
   const stop=new AbortController(), moves=path(at), from=root;
   moving={at,stop};
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
-  while(!stop.signal.aborted&&!at.replies?.every(r=>r.estimate))await wait(100);
+  // Also those that are asked for again: a move with "No answer" is not asked about here.
+  while(!stop.signal.aborted&&!(at.replies?.every(r=>r.estimate)&&!(at.estimates&&at.replies.some(r=>r.estimate.kind==="failed"))))await wait(100);
   // A move that has an answer is not asked about again, also not one left with "?".
   const open=stop.signal.aborted?[]:at.replies.filter(r=>provable(r)&&!proofOf(r));
   const work=async()=>{
