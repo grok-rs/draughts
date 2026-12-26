@@ -38,7 +38,8 @@ class Board {
     const before = this.now?.fen, same = before && looks(before) === looks(fen);
     if (!same) this.rest();
     this.now = {fen, legal, last, below, hint};
-    this.picks = this.pointed = null;
+    this.picks = null;
+    if (before !== fen) this.pointed = null;
     // Only a move that was just made is seen on its way. Not a step back, or to somewhere else in a game.
     if (!same && before && last && pieces(before)[last.slice(0, 2)] && looks(after(before, last)) === looks(fen)) this.slide(before, last);
     this.draw();
