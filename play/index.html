@@ -370,6 +370,9 @@ function replies(){
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
   // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
   const cap=proofAt(at)?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,proofOf(r)),cap), best=ready?Math.max(...all.map(value)):NaN;
+  // What a move gives away against the best one, where both have an estimate in men.
+  const plain=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r)), top=ready?all.find(r=>value(r)===best):null;
+  const lost=r=>top&&plain(top)&&plain(r)?inWords("-"+((top.estimate.score-r.estimate.score)/100).toFixed(2)):"";
   box.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   const shown=(ready?all:[]).map(r=>{
     const p=proofOf(r), v=p?.verdict;
@@ -380,6 +383,8 @@ function replies(){
     }
     const b=r.button;
     b.lastChild.textContent=reads(r.estimate,p);
+    if(lost(r))b.lastChild.append(Object.assign(document.createElement("small"),{textContent:lost(r),title:T("Worse than the best move by this much")}));
+    b.classList.toggle("played",at.children[0]?.move===r.move);
     b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
     b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
     b.classList.toggle("best",value(r)===best);
