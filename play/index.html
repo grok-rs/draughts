@@ -19,7 +19,7 @@
       <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
-        <div id="replies" aria-label="Possible moves" hidden></div>
+        <div id="replies" aria-label="Possible moves" hidden><p></p></div>
         <div id="list" aria-label="Moves and variations"></div>
       </div>
       <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
@@ -234,7 +234,7 @@ async function think(){
 // Longer than the longest "Engine thinks": a move the computer was thinking about when Explore was switched on still holds the engine,
 // and a move that got "No answer" is not asked about again.
 const LATE=15000;
-// Explore gives a position its `replies`: one {move, state, estimate, proof, line} for each possible move.
+// Explore gives a position its `replies`: one {move, state, estimate, proof, line, button} for each possible move.
 // `estimate` is what a short search makes of the move, for the side that makes it:
 //   nothing                   no answer yet
 //   {kind:"failed"}           the connection or the engine was busy then, which says nothing about the move
@@ -339,24 +339,31 @@ function render(){
     players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
 }
 function replies(){
-  const box=$("replies");
+  const box=$("replies"), at=node;
   box.hidden=!exploring;
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
-  const title=document.createElement("p"), all=over()?[]:node.replies||[], ready=all.every(r=>r.estimate);
+  const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
   // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
-  const cap=node.proof?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,r.proof),cap), best=ready?Math.max(...all.map(value)):NaN;
-  title.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
-  box.replaceChildren(title,...(ready?all:[]).map(r=>{
-    const b=document.createElement("button"), text=document.createElement("span"), p=r.proof, v=p?.verdict;
-    b.textContent=r.move; text.textContent=reads(r.estimate,p); b.append(text);
+  const cap=at.proof?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,r.proof),cap), best=ready?Math.max(...all.map(value)):NaN;
+  box.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
+  const shown=(ready?all:[]).map(r=>{
+    const p=r.proof, v=p?.verdict;
+    if(!r.button){
+      r.button=document.createElement("button");
+      r.button.append(r.move,document.createElement("span")); r.button.value=r.move;
+      r.button.onclick=()=>show(child(at,r.move,r.state));
+    }
+    const b=r.button;
+    b.lastChild.textContent=reads(r.estimate,p);
     b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
-    if(node.children.some(c=>c.move===r.move))b.classList.add("seen");
-    if(value(r)===best)b.classList.add("best");
-    b.value=r.move; b.onclick=()=>show(child(node,r.move,r.state));
+    b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
+    b.classList.toggle("best",value(r)===best);
     return b;
-  }));
+  });
+  // A button that is taken out and put back loses the focus, the pointer and a click that has begun, so the list is touched only when its moves or their places change.
+  if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1]))box.replaceChildren(box.firstChild,...shown);
 }
 function tree(){
   let first=node; while(first.parent)first=first.parent;
@@ -441,8 +448,7 @@ $("cut").onclick=()=>{
 $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
-// Pointing at a possible move shows it on the board. On the list and not on each button: the buttons are made anew with every answer.
-// Not for a finger: there the tap that points is the tap that plays.
+// Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
 
