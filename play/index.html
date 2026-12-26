@@ -101,7 +101,7 @@ let layout, selected, removed, root, busy=false, editing=true, below="W";
 let checked=null;     // the side whose strategy was checked from the starting position
 // The game is a tree of {move, parent, children, state, note, comment, next}. `node` is the position on the board, `next`
 // the child visited last, `note` what the engine said and `comment` what the player wrote. Nothing is lost by going back and playing something else: that begins a variation.
-let node=null, moving=null, whole=null;
+let node=null, moving=null, whole=null, evaluated=null;
 let tool="W";         // what a click puts on the board in the position editor: a color, and K for a king; or nothing
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
@@ -271,35 +271,41 @@ function reads(e,p){
     e.kind==="method"?e.score>0?T("Wins by method"):T("Loses by method"):inWords((e.score>0?"+":"")+(e.score/100).toFixed(2));
   return text+(v==="draw"?" "+T("draw ✓"):v==="asking"?" …":v==="unknown"?" ?":"");
 }
-// The estimates belong to the position and are asked for while it is explored on the board: once at a time, whatever else the player does meanwhile.
+// The estimates belong to the position and are asked for while it is explored on the board: one run at a time, whatever else the player does there meanwhile.
 // render() starts them, so that "evaluating…" is not shown without them.
-const evaluate=at=>at.estimates??=(async()=>{
-  // The root is kept: another game may be opened between two questions.
-  const moves=path(at), from=root;
-  at.replies??=at.state.moves.map(move=>({move}));
-  const open=at.replies.filter(r=>!r.estimate);
-  await wait(open.length?250:0);  // not for every position that is only passed
-  const work=async()=>{
-    for(let r;node===at&&exploring&&(r=open.shift());){
-      const about={fen:from,moves:[...moves,r.move]};
-      try{
-        r.state=await ask("/state",about,AbortSignal.timeout(LATE));
-        if(r.state.result!=="*")r.estimate=ended(r.state);
-        else{
-          const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
-          // A hint with the move alone would say nothing.
-          r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";
-          r.estimate=searched(a);
-        }
-      }catch{r.estimate={kind:"failed"};}
-      // With the last estimate, before replies() shows the moves. A proof changes the mark of the best move, not the places.
-      if(at.replies.every(r=>r.estimate))at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
-      if(node===at)replies();
-    }
-  };
-  // Whatever goes wrong, the position can be asked about again.
-  try{await Promise.all(Array.from({length:4},work));}finally{at.estimates=null;}
-})();
+// left() forgets the run of a position that is left: a request of it may hang for all of LATE, and coming back must not wait for that.
+function evaluate(at){
+  if(at.estimates)return at.estimates;
+  evaluated=at;
+  const own=at.estimates=(async()=>{
+    // The root is kept: another game may be opened between two questions.
+    const moves=path(at), from=root;
+    at.replies??=at.state.moves.map(move=>({move}));
+    const open=at.replies.filter(r=>!r.estimate);
+    await wait(open.length?250:0);  // not for every position that is only passed
+    const work=async()=>{
+      for(let r;node===at&&exploring&&at.estimates===own&&(r=open.shift());){
+        const about={fen:from,moves:[...moves,r.move]};
+        if(!r.estimate)try{
+          r.state=await ask("/state",about,AbortSignal.timeout(LATE));
+          // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
+          if(r.state.result!=="*")r.estimate??=ended(r.state);
+          else{
+            const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
+            // A hint with the move alone would say nothing.
+            if(!r.estimate){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
+          }
+        }catch{r.estimate??={kind:"failed"};}
+        // With the last estimate, before replies() shows the moves. A proof changes the mark of the best move, not the places.
+        if(at.replies.every(r=>r.estimate))at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
+        if(node===at&&at.estimates===own)replies();
+      }
+    };
+    // Whatever goes wrong, the position can be asked about again.
+    try{await Promise.all(Array.from({length:4},work));}finally{if(at.estimates===own)at.estimates=null;}
+  })();
+  return own;
+}
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
 // Says no more than was established: only a draw is a proof that was checked, see puzzles/src/bin/prove.rs.
@@ -670,13 +676,17 @@ document.addEventListener("keydown",e=>{
 const told=(at,proof)=>{at.proof=proof;if(node===at)write($("settled"),()=>stated(at));};
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
-function left(){if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}}
+// The estimates of its moves are forgotten, not stopped: what is on its way is still written, and coming back asks for the rest at once.
+function left(){
+  if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}
+  if(evaluated&&!(node===evaluated&&exploring)){evaluated.estimates=null;evaluated=null;}
+}
 async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
   const stop=new AbortController(), moves=path(at), from=root;
   moving={at,stop};
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
-  await at.estimates;
+  while(!stop.signal.aborted&&!at.replies?.every(r=>r.estimate))await wait(100);
   // A move that has an answer is not asked about again, also not one left with "?".
   const open=stop.signal.aborted?[]:at.replies.filter(r=>provable(r)&&!r.proof);
   const work=async()=>{

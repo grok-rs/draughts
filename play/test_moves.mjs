@@ -7,10 +7,11 @@ const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), pag
 const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
 const asks = [], drawn = [];
 const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js")
-  + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {};\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
+  + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
-  + "\n;({ended, searched, worth, reads, evaluate, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; }, off: () => { exploring = false; }})", {asks, drawn, AbortSignal});
+  + part("function left(){", "async function each(")
+  + "\n;({ended, searched, worth, reads, evaluate, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortSignal});
 const {ended, searched, worth, reads, evaluate, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -54,5 +55,40 @@ assert.deepEqual(here.replies.map(r => r.move), ["c", "a", "b"]);
 // Nothing is asked about a position that is not on the board, or not explored.
 const other = {moves: ["a"], children: [], state: {moves: ["d"]}};
 await evaluate(other); assert.equal(other.replies[0].estimate, undefined); assert.equal(asks.length, 5);
-on(other, {}); off(); await evaluate(other); assert.equal(asks.length, 5);
+// A position that is left and entered again while a request hangs: four new workers ask for what is open, at once.
+const hung = () => { let answer, fail; const a = new Promise((yes, no) => { answer = yes; fail = no; }); a.catch(() => {}); return Object.assign(a, {answer, fail}); };
+const turn = () => new Promise(done => setTimeout(done)), since = n => asks.slice(n).sort().join();
+const back = {moves: [], children: [], state: {moves: ["a", "b", "c", "d", "e", "f"]}}, every = Object.fromEntries([..."abcdef"].map(m => ["/state " + m, open]));
+const old = {...every, "/go a": hung(), "/go b": hung(), "/go c": hung(), "/go d": hung()};
+on(back, old);
+const stuck = evaluate(back); await turn();
+assert.equal(since(5), "/go a,/go b,/go c,/go d,/state a,/state b,/state c,/state d");
+on(here, {}); assert.equal(back.estimates, null);
+const again = {...every, "/go a": go(-10), "/go b": hung(), "/go c": go(-30), "/go d": go(-40), "/go e": hung(), "/go f": hung()};
+on(back, again);
+const fresh = evaluate(back); assert.notEqual(fresh, stuck); assert.equal(evaluate(back), fresh);
+await turn();
+// a, c and d were answered and their workers went on to e and f: all four work. Nothing of this needed the old requests.
+assert.equal(since(13), "/go a,/go b,/go c,/go d,/go e,/go f,/state a,/state b,/state c,/state d,/state e,/state f");
+assert.deepEqual(plain(back.replies.map(r => r.estimate?.score)), [10, null, 30, 40, null, null]);
+// The old run ends without taking the new one with it, and its late answer and late failure change nothing.
+again["/go b"].answer(go(-20)); again["/go e"].answer(go(-50)); await turn();
+const seen = drawn.length;
+old["/go a"].answer(go(-999)); old["/go b"].fail(new Error("late")); old["/go c"].fail(new Error("late")); old["/go d"].answer(go(-999));
+await stuck;
+assert.equal(back.estimates, fresh); assert.equal(asks.length, 25); assert.equal(drawn.length, seen);
+assert.deepEqual(plain(back.replies.map(r => [r.move, r.estimate?.score])), [["a", 10], ["b", 20], ["c", 30], ["d", 40], ["e", 50], ["f", null]]);
+const shown = drawn.length;
+again["/go f"].answer(go(-5)); await fresh;
+assert.equal(back.estimates, null); assert.equal(drawn.length, shown + 1);
+assert.deepEqual(back.replies.map(r => [r.move, r.estimate.score]), [["e", 50], ["d", 40], ["c", 30], ["b", 20], ["a", 10], ["f", 5]]);
+// What the old run still gets while the position is off the board is written, and is not asked for again.
+const away = {moves: [], children: [], state: {moves: ["a", "b"]}}, slow = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
+on(away, slow); const gone = evaluate(away); await turn();
+on(here, {}); slow["/go a"].answer(go(-7)); slow["/go b"].fail(new Error("late")); await gone;
+assert.deepEqual(plain(away.replies.map(r => [r.move, r.estimate])), [["a", {kind: "cp", score: 7}], ["b", {kind: "failed"}]]);
+const before = asks.length; on(away, {}); await evaluate(away); assert.equal(asks.length, before);
+// Switching Explore off forgets the run too.
+on(back, {}); const last = evaluate(back); off(); on(back, {}); assert.equal(back.estimates, null); await last;
+on(other, {}); await evaluate(other); assert.equal(asks.length, before);
 console.log("Passed the estimates and proofs of the possible moves.");
