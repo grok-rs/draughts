@@ -11,8 +11,8 @@ const world = runInNewContext(source("i18n.js").split("// From here on only for 
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(")
-  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
-const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, within, speak, on, off} = world;
+  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -96,6 +96,28 @@ const shown = drawn.length;
 again["/go f"].answer(go(-5)); await fresh;
 assert.equal(back.estimates, null); assert.equal(drawn.length, shown + 1);
 assert.deepEqual(back.replies.map(r => [r.move, r.estimate.score]), [["e", 50], ["d", 40], ["c", 30], ["b", 20], ["a", 10], ["f", 5]]);
+// "No answer" is asked about again only when that is said, and then once.
+const asked = asks.length;
+on(here, {"/state b": open, "/go b": go(-500)}); await evaluate(here); assert.equal(asks.length, asked);
+await evaluate(here, true); assert.deepEqual(asks.slice(asked), ["/state b", "/go b"]);
+await evaluate(here); assert.equal(asks.length, asked + 2);
+// Moves that are shown keep their places when "No answer" gets its answer, until the position is entered again.
+const two = {moves: [], children: [], state: {moves: ["a", "b", "c"]}};
+on(two, {"/state a": open, "/go a": go(10)}); await evaluate(two);
+on(two, {"/state b": open, "/go b": go(-50), "/state c": open, "/go c": go(-60)}); drawn.length = 0; await evaluate(two, true);
+assert.deepEqual([...new Set(drawn)], ["a,b,c"]); assert.deepEqual(two.replies.map(r => r.estimate.kind), ["cp", "cp", "cp"]);
+assert.deepEqual(arrange(two).map(r => r.move), ["c", "b", "a"]);
+// Moves that are not shown yet wait for the new answer too, and take their places with it.
+const late = {moves: [], children: [], state: {moves: ["b", "a"]}, replies: [{move: "b"}, {move: "a", estimate: {kind: "failed"}}]};
+on(late, {"/state a": open, "/go a": go(-90), "/state b": open, "/go b": go(-10)}); await evaluate(late, true);
+assert.deepEqual(late.replies.map(r => r.move), ["a", "b"]);
+// A late failure of a run that was forgotten does not take the place of an answer, and a late answer takes the place of "No answer".
+const mixed = {moves: [], children: [], state: {moves: ["a", "b"]}}, first2 = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
+on(mixed, first2); const lost2 = evaluate(mixed); await turn();
+on(here, {}); on(mixed, {"/state a": open, "/go a": go(-1), "/state b": open}); await evaluate(mixed);
+assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.kind])), [["a", "cp"], ["b", "failed"]]);
+first2["/go a"].fail(new Error("late")); first2["/go b"].answer(go(-2)); await lost2;
+assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.score])), [["a", 1], ["b", 2]]);
 // What the old run still gets while the position is off the board is written, and is not asked for again.
 const away = {moves: [], children: [], state: {moves: ["a", "b"]}}, slow = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
 on(away, slow); const gone = evaluate(away); await turn();
