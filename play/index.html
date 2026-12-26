@@ -295,11 +295,11 @@ function evaluate(at){
       for(let r;node===at&&exploring&&at.estimates===own&&(r=open.shift());){
         const about={fen:from,moves:[...moves,r.move]};
         if(!r.estimate)try{
-          r.state=await ask("/state",about,AbortSignal.timeout(LATE));
+          r.state=await ask("/state",about,within(LATE));
           // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
           if(r.state.result!=="*")r.estimate??=ended(r.state);
           else{
-            const a=await ask("/go",{...about,ms:150,nodes:25000},AbortSignal.timeout(LATE));
+            const a=await ask("/go",{...about,ms:150,nodes:25000},within(LATE));
             // A hint with the move alone would say nothing.
             if(!r.estimate){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
           }

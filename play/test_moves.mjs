@@ -5,14 +5,14 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("index.html");
 const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
-const asks = [], drawn = [];
-const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js")
+const asks = [], drawn = [], limits = [];
+const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
   + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(")
-  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortSignal});
-const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, speak, on, off} = world;
+  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, within, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -105,4 +105,7 @@ const before = asks.length; on(away, {}); await evaluate(away); assert.equal(ask
 // Switching Explore off forgets the run too.
 on(back, {}); const last = evaluate(back); off(); on(back, {}); assert.equal(back.estimates, null); await last;
 on(other, {}); await evaluate(other); assert.equal(asks.length, before);
+// A request is given up at its limit.
+assert.ok(limits.length && limits.every(l => l.ms === 15000));
+const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
 console.log("Passed the estimates and proofs of the possible moves.");
