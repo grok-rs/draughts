@@ -89,10 +89,10 @@ class Engine:
             lines = self.until("moves:")
         return {"result": outcome, "fen": lines[-2], "moves": lines[-1].split()[1:]}
 
-    def go(self, moves, fen, ms, nodes=None):
+    def go(self, moves, fen, ms, nodes=None, depth=None):
         with self.lock:
             self.position(moves, fen)
-            self.send(f"go nodes {nodes}" if nodes else f"go movetime {ms}")
+            self.send(f"go depth {depth} movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
@@ -322,7 +322,8 @@ class Handler(BaseHTTPRequestHandler):
             book = [m for m in self.server.book.get(state["fen"],[]) if m in state["moves"]]
             if book:
                 return {"move":random.choice(book),"source":"Opening book"}
-        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000))
+        depth = min(max(int(request["depth"]),1),60) if request.get("depth") else None
+        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),depth=depth)
 
     def puzzles(self, request):
         puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []
