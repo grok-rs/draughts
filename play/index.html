@@ -256,6 +256,14 @@ const searched=a=>{
 const settles=p=>["win","draw","loss"].includes(p?.verdict);
 // Only what the search left open is asked about, and only there a proof stands in the place of the estimate.
 const provable=r=>["cp","method"].includes(r.estimate?.kind);
+// A win, a draw or a loss is known of the position itself, by whatever moves it is reached and also when it is deleted from the game:
+// /settle reads only the `fen`, which counts the plies without a capture or a man's move, and the `result`.
+// "asking", "unknown" and "failed" stay with the question: they depend on its limit and on who hung up.
+const proofs=new Map(), key=state=>state.fen+state.result;
+const learn=(x,p)=>{x.proof=p;if(settles(p))proofs.set(key(x.state),p);};
+// Of a position and of a move alike: a move leads to a position, and both have `state` and `proof`.
+const proofAt=x=>proofs.get(key(x.state))??x.proof;
+const proofOf=r=>provable(r)?proofAt(r):undefined;
 // A number to sort by; nothing reads the kind back out of it. A win score counts plies, so it stands above every estimate in men, fewer plies first.
 // With endgame tables the plies of a table win are counted to the table, not to the end of the game:
 // it stands below every counted win, as in the engine, because nobody knows how long it takes.
@@ -314,7 +322,7 @@ const proven=(turn,{verdict,source,move})=>verdict==="unknown"?T("Not settled in
   (source==="tables"?T(", by the endgame tables"):source==="search"?T(", found by the search"):"")+
   // The move is that of the side to move: for the loser it would stand beside the winner's name.
   (move&&verdict==="win"?" · "+move:"");
-const stated=at=>{const p=at.proof;return !p?"":p.verdict==="asking"?T("Looking for a proof…"):p.verdict==="failed"?cause(p.error):proven(at.state.fen[0],p);};
+const stated=at=>{const p=proofAt(at);return !p?"":p.verdict==="asking"?T("Looking for a proof…"):p.verdict==="failed"?cause(p.error):proven(at.state.fen[0],p);};
 
 function render(){
   const at=node, {fen,moves,result}=node.state, turn=fen[0], byHand=exploring||!auto||!computer(turn);
@@ -346,10 +354,10 @@ function replies(){
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
   // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
-  const cap=at.proof?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,r.proof),cap), best=ready?Math.max(...all.map(value)):NaN;
+  const cap=proofAt(at)?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,proofOf(r)),cap), best=ready?Math.max(...all.map(value)):NaN;
   box.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   const shown=(ready?all:[]).map(r=>{
-    const p=r.proof, v=p?.verdict;
+    const p=proofOf(r), v=p?.verdict;
     if(!r.button){
       r.button=document.createElement("button");
       r.button.append(r.move,document.createElement("span")); r.button.value=r.move;
@@ -680,7 +688,12 @@ document.addEventListener("keydown",e=>{
 
 // Not a `task`: the game goes on while the proof is looked for, and the answer stays with its position.
 // Only the line of the answer changes: drawing the board again would drop a piece that was just picked up.
-const told=(at,proof)=>{at.proof=proof;if(node===at)write($("settled"),()=>stated(at));};
+const told=(at,proof)=>{
+  learn(at,proof);
+  // An answer that settles the position on the board may have been asked for at another place of it: before a deletion, or by other moves.
+  const shown=node;
+  if(shown===at||settles(proof)&&shown?.state&&key(shown.state)===key(at.state))write($("settled"),()=>stated(shown));
+};
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
 // The estimates of its moves are forgotten, not stopped: what is on its way is still written, and coming back asks for the rest at once.
@@ -695,13 +708,13 @@ async function each(at){
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
   while(!stop.signal.aborted&&!at.replies?.every(r=>r.estimate))await wait(100);
   // A move that has an answer is not asked about again, also not one left with "?".
-  const open=stop.signal.aborted?[]:at.replies.filter(r=>provable(r)&&!r.proof);
+  const open=stop.signal.aborted?[]:at.replies.filter(r=>provable(r)&&!proofOf(r));
   const work=async()=>{
     for(let r;!stop.signal.aborted&&(r=open.shift());){
-      r.proof={verdict:"asking"}; replies();
+      learn(r,{verdict:"asking"}); replies();
       // A failure is not said in the line of the position, where it would read as its answer: what fails for every move fails for the position too.
-      try{r.proof=await ask("/settle",{fen:from,moves:[...moves,r.move],ms:EACH},stop.signal);}
-      catch{r.proof=undefined; open.length=0;}
+      try{learn(r,await ask("/settle",{fen:from,moves:[...moves,r.move],ms:EACH},stop.signal));}
+      catch{learn(r,undefined); open.length=0;}
       if(node===at)replies();
     }
   };
@@ -713,18 +726,15 @@ $("settle").onclick=async()=>{
   const at=node;
   if(exploring&&!over()&&!moving)each(at);
   // A second click is ignored while the position is asked about, and after an answer that settles it: asking again could only lose it.
-  if(at.proof?.verdict==="asking"||settles(at.proof))return;
+  if(at.proof?.verdict==="asking"||settles(proofAt(at)))return;
   // One position at a time: each click on a new one would otherwise leave a prover running for its whole limit.
   whole?.abort();
   const stop=whole=new AbortController();
   told(at,{verdict:"asking"});
-  try{
-    const a=await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal), r=at.parent?.replies?.find(r=>r.move===at.move);
-    told(at,a);
-    // each() does not ask again about a move it left with "?", so the answer is written there too.
-    if(settles(a)&&r?.proof?.verdict==="unknown")r.proof=a;
-  }catch(error){told(at,stop.signal.aborted?undefined:{verdict:"failed",error});}
-  if(node===at||node===at.parent)replies();
+  try{told(at,await ask("/settle",{fen:root,moves:path(at),ms:PROOF},stop.signal));}
+  catch(error){told(at,stop.signal.aborted?undefined:{verdict:"failed",error});}
+  // The answer also stands beside every move that leads here.
+  if(node)replies();
 };
 $("prove").onclick=()=>task(async()=>{
   write($("proof"),()=>T("Checking engine survival…"));
