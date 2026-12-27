@@ -57,7 +57,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             build(&dir, pieces, threads).map_err(|e| format!("{}: {e}", dir.display()).into())
         }
         ("build", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
-        ("pack", None) => pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into()),
+        ("pack", None) if (2..=MAX_PIECES).contains(&pieces) => pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into()),
         ("verify", None) => Ok(verify(&Tables::open(&dir)?, samples)?),
         ("probe", Some(fen)) => {
             let p: Position = fen.parse()?;
@@ -117,7 +117,8 @@ pub fn build(dir: &Path, pieces: usize, threads: usize) -> std::io::Result<()> {
 fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
     let start = Instant::now();
     let raw = Map::open(&file_name(dir, pieces))?;
-    if raw.bytes().len() <= HEADER || raw.bytes()[..HEADER] != header(pieces) {
+    let positions: usize = Balance::all(pieces).iter().map(Balance::size).sum();
+    if raw.bytes().len() != HEADER + positions || raw.bytes()[..HEADER] != header(pieces) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a valid table file"));
     }
     let values = &raw.bytes()[HEADER..];
@@ -547,6 +548,11 @@ mod tests {
         let fens = ["W:WKc1,Kg1:BKa1", "B:WKh8:Bb2", "W:Wa1:Bb2,c3:30", "B:Wc1,e3:Bd6,Kh8", "W:WKa1,Kc1:Bf6,h6"];
         let answers = |tables: &Tables| fens.map(|fen| tables.outcome(&fen.parse().unwrap()).unwrap());
         let raw = answers(&Tables::open(&dir).unwrap());
+        // A raw file that was cut short is not packed.
+        let whole = std::fs::read(file_name(&dir, 4)).unwrap();
+        std::fs::write(file_name(&dir, 4), &whole[..whole.len() - 1]).unwrap();
+        assert!(pack(&dir, 4).is_err());
+        std::fs::write(file_name(&dir, 4), &whole).unwrap();
         for pieces in 2..=4 {
             pack(&dir, pieces).unwrap();
             std::fs::remove_file(file_name(&dir, pieces)).unwrap();
