@@ -14,9 +14,9 @@ Tables of seven pieces, in the same directory:
 
 ```
 target/release/shashki tables build --pieces 7 --threads 16 --out db  # the smaller ones too, if missing; 38 GB of memory, 4 minutes
-target/release/shashki tables pack --pieces 7 --tables db             # db/7.pak, 10 GB; 4 minutes
-rm db/7.tbl                                                           # 37 GB; until here both files are on the disk
-target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db  # "Win(1)" if seven pieces are there
+target/release/shashki tables pack --pieces 7 --tables db             # this size only: db/7.pak, 10 GB; 4 minutes
+rm db/7.tbl                                                           # 37 GB; until here 50 GB of disk are in use
+target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db  # "Win(1)"; without seven pieces "the tables do not cover this position"
 ```
 
 Times are from a laptop with 18 cores. Raw and packed files can stand side by side. The engine reads every size it
