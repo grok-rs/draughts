@@ -3,7 +3,7 @@
 # everything is needed. The names are those of the jobs, and the last job of ci.yml relies on that. `endings` is a step of
 # the job lean. A file that no line below knows needs everything, so a new folder cannot be forgotten.
 set -euo pipefail
-jobs=(rust engine moves sanitizer programs site collect lab play verus lean endings)
+jobs=(rust engine moves strength sanitizer programs site collect lab play verus lean endings)
 needed=" "
 want() { needed+="$* "; }
 list=$(mktemp)
@@ -16,6 +16,7 @@ while IFS= read -r -d '' file; do
     .github/workflows/collect.yml) want collect ;;
     .github/workflows/ci.yml | .github/actions/* | .github/scripts/changes.sh) want "${jobs[@]}" ;;
     .github/scripts/signature.sh) want engine moves ;;
+    .github/scripts/strength.py) want strength ;;
     .github/scripts/lean.sh) want play lean ;;
     .github/scripts/verus.sh) want verus ;;
     # The jobs `workflows` and `quick` always run, and they look at these.
@@ -25,7 +26,8 @@ while IFS= read -r -d '' file; do
     shashki/*)
       want rust engine moves sanitizer programs site lab play
       case $file in shashki/src/game.rs | shashki/src/bitboard.rs | shashki/src/tables.rs | shashki/src/moves.rs | shashki/src/board.rs | shashki/src/movegen.rs) want verus lean ;;
-        shashki/tests/common/* | shashki/examples/survive.rs) want lean ;; esac ;;
+        shashki/tests/common/* | shashki/examples/survive.rs) want lean ;; esac
+      case $file in shashki/src/* | shashki/Cargo.* | shashki/.cargo/*) want strength ;; esac ;;
     puzzles/*) want rust programs site lab play ;;
     lab/exam/*) want rust lab ;;  # lab/endnet.py packs it for Kaggle
     lab/selfplay/*) want rust programs lab ;;

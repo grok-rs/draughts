@@ -38,6 +38,7 @@ jobs:
       verus: ${{ steps.need.outputs.verus }}
       lean: ${{ steps.need.outputs.lean }}
       endings: ${{ steps.need.outputs.endings }}
+      strength: ${{ steps.need.outputs.strength }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,6 +50,8 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         run: |
           if "$PULL_REQUEST"; then need=$(.github/scripts/changes.sh HEAD^1 HEAD); else need=$(.github/scripts/changes.sh); fi
+          # Only a pull request has an engine to be compared with.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then need=${need/strength=true/strength=false}; fi
           echo "$need" | tee -a "$GITHUB_OUTPUT"
 
   workflows:
@@ -207,6 +210,32 @@ jobs:
           bad=0
           for file in "${files[@]}"; do diff -u "${files[0]}" "$file" || bad=1; done
           exit $bad
+
+
+  # Is the engine weaker or slower than the one of main? The same search takes two minutes. Another one takes games: about 5
+  # minutes when nothing is lost or much is, and up to 25 in between. The engine report has the details, and stops nothing.
+  strength:
+    needs: changes
+    if: needs.changes.outputs.strength == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # merged into main: the first parent is main as it is now
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: ./.github/actions/networks
+      - name: Build both
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          for tree in . "$RUNNER_TEMP/base"; do cargo build --release --locked --quiet --manifest-path "$tree/shashki/Cargo.toml" & builds+=($!); done
+          for build in "${builds[@]}"; do wait "$build"; done
+      - name: Compare
+        run: python3 -u .github/scripts/strength.py "$RUNNER_TEMP/base" . | tee -a "$GITHUB_STEP_SUMMARY"
 
 
   # Reads and writes outside of what the unsafe code owns.
@@ -450,7 +479,7 @@ jobs:
   # runs and looks for itself: every job above has succeeded, or was left out because `changes` said so.
   ci:
     name: CI
-    needs: [changes, workflows, quick, rust, engine, moves, sanitizer, programs, site, collect, lab, play, verus, lean]
+    needs: [changes, workflows, quick, rust, engine, moves, strength, sanitizer, programs, site, collect, lab, play, verus, lean]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

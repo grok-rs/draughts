@@ -7,7 +7,8 @@ themselves, an illegal move, a crash or a program that does not end.
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import json, os, re, subprocess, sys, tempfile
+from strength import middle, pairs, work
+import json, re, subprocess, sys, tempfile
 
 BASE, HEAD, NETS = (Path(a).resolve() for a in sys.argv[1:4])
 TREES, FOLDER, bad, gaps = (BASE, HEAD), tempfile.TemporaryDirectory(), [], []
@@ -43,11 +44,6 @@ def both(command):
     return [run(*command(tree), tree=tree) for tree in TREES]
 
 
-def work(text):
-    """How many nodes a bench searched, or how many positions self-play wrote."""
-    return int(re.findall(r'(\d+) (?:nodes|positions)(?!/)', text)[-1])
-
-
 def counts(command):
     """Instructions, branches guessed wrong, lines not in a second-level cache of 1 MB, and the work done. They repeat to 0.01%, the lines to 0.3%."""
     p = subprocess.run(['valgrind', '--tool=cachegrind', '--cache-sim=yes', '--branch-sim=yes', '--I1=32768,8,64', '--D1=32768,8,64', '--LL=1048576,16,64',
@@ -56,18 +52,8 @@ def counts(command):
     return [int(re.search(name + r':\s+([\d,]+)', p.stderr)[1].replace(',', '')) for name in ('I refs', 'Mispredicts', 'LL misses')] + [work(p.stdout)]
 
 
-def seconds(command):
-    """The time of the processor for a node: it does not count the time in which others had the processor."""
-    p = subprocess.Popen([str(c) for c in command], stdout=subprocess.PIPE, text=True)
-    text = p.stdout.read()
-    return os.wait4(p.pid, 0)[2].ru_utime/work(text)
-
-
 def change(ratios):
-    """The median of pairs, and between which two of them it lies in 19 of 20 cases: the ranks of the sign test."""
-    r = sorted(ratios)
-    k = int(len(r)/2 - .98*len(r)**.5)
-    return f'{100*(r[len(r)//2] - 1):+.0f}% ({100*(r[k] - 1):+.0f} to {100*(r[-1-k] - 1):+.0f})'
+    return '{:+.0f}% ({:+.0f} to {:+.0f})'.format(*(100*x for x in middle(ratios)))
 
 
 for fen, known in PERFT.items():
@@ -105,7 +91,7 @@ if other:
     print('| nodes | base | pull request | other positions |\n|---|---|---|---|\n' + '\n'.join(rows))
     # 200 games see only a disaster. A change that 1,000 games put at +2 ± 9 Elo got +21 ± 20 here, so no other number is shown.
     lost = elo and float(elo[1]) + float(elo[2]) < -25
-    print('\n' + (f'**It loses to the base**, 200 games at 2,500 nodes a move: Elo {elo[1]} ± {elo[2]}.' if lost else 'It does not lose 200 short games by much. Whether it is stronger only thousands of games can tell: `shashki arena`.') + '\n')
+    print('\n' + (f'**It loses to the base**, 200 games at 2,500 nodes a move: Elo {elo[1]} ± {elo[2]}.' if lost else 'It does not lose 200 short games by much. Whether it is weaker, the job strength of CI asks more games.') + '\n')
 if bad or gaps: sys.exit(bool(bad))
 
 # Counting takes a hundred times as long as running, so it gets smaller searches, and the cost of the start is taken off: what is left is for a node
@@ -123,10 +109,7 @@ for name, command, small, large in jobs:
             *start, first = counted[command, tree, 1]
             whole, done = [a - b for a, b in zip(whole, start)], done - first
         costs.append([a/(done if small > 1 else 1) for a in whole])
-    ratios = []
-    for i in range(15):
-        a, b = (seconds(command(tree, large)) for tree in (TREES[::-1] if i % 2 else TREES))
-        ratios.append(a/b if i % 2 else b/a)
+    ratios = pairs(*(command(tree, large) for tree in TREES), 15)
     print(f'| {name} | ' + ' | '.join(f'{100*(y/x - 1):+.2f}%' for x, y in zip(*costs)) + f' | {change(ratios)} |')
 print(f'| four requests to the website | {100*(site["costs"][1]/site["costs"][0] - 1):+.2f}% | | | |')
 size = lambda path: ' to '.join(f'{(tree/path).stat().st_size/1e6:.2f}' for tree in TREES)

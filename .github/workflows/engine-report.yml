@@ -10,6 +10,7 @@ on:
       - play/wasm/Cargo.*
       - play/wasm/.cargo/**
       - .github/scripts/compare*
+      - .github/scripts/strength.py
       - .github/workflows/engine-report.yml
 permissions:
   contents: read
