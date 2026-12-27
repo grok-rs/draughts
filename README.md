@@ -222,9 +222,7 @@ two mistakes happens at most about one time in twenty. After 4,000 pairs without
 
 After $n$ pairs, each counted from 0 to 1, with the mean $m$ and the variance $v$ of their points:
 
-```math
-\Lambda = \frac{n\,(p_1 - p_0)\,(2m - p_0 - p_1)}{2v}
-```
+$$\Lambda = \frac{n (p_1 - p_0) (2m - p_0 - p_1)}{2v}$$
 
 Here $p_0 = 0.5$ stands for "no better" and $p_1 = 0.5115$ for "8 Elo better". The match ends when $\Lambda$ reaches $\ln 19$ on
 either side of zero.
