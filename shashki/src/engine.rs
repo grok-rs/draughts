@@ -109,6 +109,19 @@ pub struct Options {
     pub endgame: bool,
 }
 
+impl Options {
+    /// Champion 6 as its matches were played: both networks, and the settings
+    /// that belong to them. Hash, threads and tables stay as they are.
+    #[must_use]
+    pub fn champion6(mut self, network: Arc<Network>, endings: Arc<Network>) -> Options {
+        (self.network, self.end_network) = (Some(network), Some(endings));
+        (self.endgame, self.end_weaker, self.end_scale.cap) = (true, true, 110);
+        let known = self.params.set("pace", 1) && self.params.set("soft_pieces", 24);
+        debug_assert!(known);
+        self
+    }
+}
+
 impl Default for Options {
     fn default() -> Options {
         Options {
@@ -744,5 +757,20 @@ mod tests {
         assert!(with[..4] == without[..4]);
         // The last game has eight pieces, and soon fewer.
         assert!(with[8..] != without[8..]);
+    }
+
+    /// The one option for champion 6 is the same as its settings one by one,
+    /// and those are not what the engine does without them.
+    #[test]
+    fn champion_6_is_its_networks_and_its_settings() {
+        let [network, endings] = [4, 9].map(|mut seed| Arc::new(Network::from_bytes(&random_deep_file(&mut seed, 128, 1)).unwrap()));
+        let plain = || Options { hash_kb: 4 << 10, network: Some(network.clone()), end_network: Some(endings.clone()), ..Default::default() };
+        let mut by_hand = Options { endgame: true, end_weaker: true, ..plain() };
+        by_hand.end_scale.cap = 110;
+        assert!(by_hand.params.set("pace", 1) && by_hand.params.set("soft_pieces", 24));
+        let champion = Options { hash_kb: 4 << 10, ..Default::default() }.champion6(network.clone(), endings.clone());
+        let [champion, by_hand, plain] = [champion, by_hand, plain()].map(|o| games(&mut Engine::new(&o).unwrap(), &Limits::nodes(3_000)));
+        assert!(champion == by_hand);
+        assert!(champion != plain);
     }
 }

@@ -17,7 +17,7 @@
 //!
 //! [`Engine`] searches, with a [`Network`] and endgame [`Tables`] if it is
 //! given them. [`Position`] knows the rules and the text of positions and
-//! moves. The modules below these are for programs that need more speed than
+//! moves. [`BUILT_WITH`] says whether it was built for speed. The modules below these are for programs that need more speed than
 //! that, such as a generator of training data.
 
 pub mod bitboard;
@@ -43,6 +43,19 @@ pub use eval::ends::Scale;
 pub use eval::nnue::{Network, NetworkError};
 pub use moves::Move;
 pub use notation::ParseError;
+
+/// The vector instructions that the compiler could use, for a program to report. Without them the moves are the same, but a
+/// network is many times slower. A program that uses this crate needs `-C target-cpu=native` in its own
+/// `.cargo/config.toml`, because Cargo does not read the one of this crate.
+pub const BUILT_WITH: &str = if cfg!(all(target_arch = "x86_64", target_feature = "avx2")) {
+    "AVX2"
+} else if cfg!(all(target_arch = "aarch64", target_feature = "neon")) {
+    "NEON"
+} else if cfg!(all(target_arch = "wasm32", target_feature = "simd128")) {
+    "simd128"
+} else {
+    "no vector instructions: slow with a network, see shashki/README.md"
+};
 
 /// Adds to an error which file it is about.
 fn about(path: &std::path::Path, error: std::io::Error) -> std::io::Error {

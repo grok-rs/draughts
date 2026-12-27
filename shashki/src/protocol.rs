@@ -2,11 +2,13 @@
 //!
 //! ```text
 //! uci | isready | ucinewgame | quit
+//! setoption name Champion value <nets/champion.bin>    champion 6: both networks and their settings
 //! setoption name <Hash|Threads|Tables|EvalFile|Endgame> value <v>
 //! setoption name <EndFile|EndPieces|EndBase|EndStep|EndCap|EndSure|EndTriangle|EndWeaker> value <v>
 //! position <startpos | fen <FEN>> [moves c3-d4 b6:d4 ...]
 //! go [depth n] [nodes n] [movetime ms] [wtime ms btime ms winc ms binc ms] [infinite]
 //! stop
+//! result             `*`, or how the game after `position` has ended
 //! d                  show the position and its legal moves
 //! perft <depth>
 //! ```
@@ -136,6 +138,7 @@ impl Session {
                 say("option name Threads type spin default 1 min 1 max 256");
                 say("option name Tables type string default <empty>");
                 say("option name EvalFile type string default <empty>");
+                say("option name Champion type string default <empty>");
                 say("option name Endgame type check default false");
                 say("option name EndFile type string default <empty>");
                 say("option name EndPieces type spin default 5 min 1 max 24");
@@ -145,6 +148,7 @@ impl Session {
                 }
                 say("option name EndTriangle type check default true");
                 say("option name EndWeaker type check default false");
+                say(&format!("info string built with {}", shashki::BUILT_WITH));
                 say("uciok");
             }
             "isready" => {
@@ -225,6 +229,14 @@ impl Session {
             "threads" => self.options.threads = number()?.clamp(1, 256),
             "tables" => self.options.tables = path().map(Tables::open).transpose()?.map(Arc::new),
             "evalfile" => self.options.network = path().map(Network::load).transpose()?.map(Arc::new),
+            // `nets/champion.bin` stands for itself, `nets/champion-endings.bin` and the settings of champion 6.
+            "champion" => {
+                let main = std::path::PathBuf::from(&value);
+                let stem = main.file_stem().unwrap_or_default().to_string_lossy();
+                let endings = main.with_file_name(format!("{stem}-endings.bin"));
+                let (network, endings) = (Arc::new(Network::load(&main)?), Arc::new(Network::load(endings)?));
+                self.options = std::mem::take(&mut self.options).champion6(network, endings);
+            }
             "endfile" => self.options.end_network = path().map(Network::load).transpose()?.map(Arc::new),
             "endpieces" => self.options.end_pieces = number()?.clamp(1, 24) as u32,
             "endbase" => self.options.end_scale.base = scale()?,
@@ -307,7 +319,7 @@ fn parse_limits(args: &[&str], side: Color) -> Result<Limits, String> {
 }
 
 /// `score win n`: the game is won within n plies, or an endgame table win
-/// comes nearer within n plies; `score cp n`: hundredths of a man.
+/// comes nearer within n plies; `score cp n`: a chance, see `score.rs`.
 fn describe_score(score: i32) -> String {
     if !is_decisive(score) {
         return format!("cp {score}");

@@ -15,8 +15,44 @@ It also runs as WebAssembly, where networks come from memory and time limits do 
 Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tables` (directory), `EvalFile` (a network
 made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
-Champion 6 is two networks and some settings: `EvalFile` champion6.bin, `EndFile` champion6-endings.bin, `EndCap` 110, `EndWeaker` true,
-`Endgame` true, `pace` 1 and `soft_pieces` 24.
+Champion 6 is two networks and some settings, and one option loads it all: `setoption name Champion value nets/champion.bin`.
+It takes `champion-endings.bin` from beside that file. By hand it is `EvalFile`, `EndFile`, `EndCap` 110, `EndWeaker` true,
+`Endgame` true, `pace` 1 and `soft_pieces` 24. As a library: `Options::champion6`.
+
+**Built for speed?** With a network the engine needs vector instructions, and Cargo uses them only if it is told so. In this
+repository `.cargo/config.toml` does that. A program that uses the engine as a library needs the same lines in its own
+`.cargo/config.toml`, or it finds the same moves many times slower:
+
+```toml
+[build]
+rustflags = ["-C", "target-cpu=native"]
+```
+
+`uci` answers how it was built: `info string built with AVX2`, or that there are no vector instructions.
+
+## Protocol
+
+For another program. One command a line on the standard input, answers on the standard output:
+
+```
+> setoption name Champion value nets/champion.bin
+> position startpos moves c3-d4 b6-a5
+> go nodes 100000
+info depth 1 ...
+bestmove d4-c5
+```
+
+- **Start:** `uci` lists the options and ends with `uciok`. `isready` is answered by `readyok`, also during a search.
+- **Position:** `position startpos` or `position fen W:Wa1,Kd4:Bb8`: who moves, White's pieces, Black's pieces, `K` before a king.
+  Then, if there are any, `moves` and all moves since. Draws by repetition need them.
+- **Moves:** `c3-d4`, and with a colon for a capture: `b6:d4:f6`.
+- **Search:** `go` with `depth`, `nodes`, `movetime`, `wtime` `btime` `winc` `binc` (milliseconds) or `infinite`, which `stop` ends.
+  `bestmove none` means that there is no legal move.
+- **Score:** `cp` is not a count of men but a chance: +100 is 73% of the points. `win 9` is a win in at most 9 half-moves,
+  `win -9` a loss. With endgame tables it can also be the way to the next step of a win that the tables know.
+- **Result:** `result` answers `*` while the game goes on, and else how it ended.
+- **Errors:** a line that begins with `info string error`. The option or position before it stays.
+- **End:** `quit`, or the end of the input, which also ends a search.
 
 ## Design
 
