@@ -3,7 +3,7 @@ The state is in the branch `stats`; a file `stop` there ends the collection."""
 import json,os,re,shutil,subprocess,sys,time
 import growth,recipe as R
 from pathlib import Path
-D=Path(__file__).resolve().parent; STATE=growth.OUT/'state.json'; TEMP=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'collect'; LIMIT_GB=1450; SLOTS=5; refused=[]
+D=Path(__file__).resolve().parent; STATE=growth.OUT/'state.json'; TEMP=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'collect'; LIMIT_GB=1450; SLOTS=R.SLOTS; refused=[]
 state=json.loads(STATE.read_text()) if STATE.exists() else {}
 def save(): t=STATE.with_suffix('.tmp'); t.write_text(json.dumps(state,indent=1)); t.replace(STATE)
 def log(*t): print(time.strftime('%F %T'),*t,flush=True)

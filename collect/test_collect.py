@@ -73,7 +73,7 @@ def main():
     for i in range(4): x=r[i*200:i*200+250]; c=ns['pack'](x); (T/f'tiny/{i}.zst').write_bytes(c); tiny['small']+=len(x); tiny['small_bytes']+=len(c)
     different=len(r[:850]); (T/'tiny.json').write_text(json.dumps(tiny)); (T/'total.json').write_text(json.dumps(total)); world=dict(mode='good',others=5,jobs={},sets={},pushed=0,index='',colab={},pages={},made={}); (T/'world.json').write_text(json.dumps(world))
     C=T/'code'; shutil.copytree(D,C,ignore=shutil.ignore_patterns('__pycache__')); plain=(C/'recipe.py').read_text()
-    def recipe(**k): (C/'recipe.py').write_text(plain+'\nRECIPES[2]=dict(RECIPES[1],options=[["--small","{small}","--part","{part}/96"]],least=2,short="a second way")\n'+''.join(f'{a}={b!r}\n' for a,b in dict(dict(RECIPE=1,BEFORE=1,COLAB=1,HOLD=()),**k).items()))
+    def recipe(**k): (C/'recipe.py').write_text(plain+'\nRECIPES[2]=dict(RECIPES[1],options=[["--small","{small}","--part","{part}/96"]],least=2,short="a second way")\n'+''.join(f'{a}={b!r}\n' for a,b in dict(dict(RECIPE=1,BEFORE=1,COLAB=1,HOLD=(),SLOTS=5),**k).items()))
     recipe()
     (T/'bin').mkdir(); (T/'bin/kaggle').write_text(KAGGLE%(sys.executable,str(T))); (T/'bin/kaggle').chmod(0o755)
     run('git','init','-q','--bare','-b','stats',T/'hub'); run('git','init','-q','-b','stats',T/'seed'); (T/'seed/x').write_text('x'); g=['git','-C',T/'seed','-c','user.name=a','-c','user.email=a@b']; run(*g,'add','-A'); run(*g,'commit','-qm','x'); run(*g,'push','-q',T/'hub','stats')

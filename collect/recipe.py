@@ -10,6 +10,7 @@ RECIPE=3  # what new Kaggle jobs play
 BEFORE=2  # what they play while RECIPE is on trial, and if its trial fails
 COLAB=1   # what new Colab machines play; to be set to a new recipe only after its trial on Kaggle
 HOLD=(2,3) # recipes whose shards are not published for now, such as (2,): Kaggle keeps them with their jobs
+SLOTS=4   # how many of Kaggle's five places the collection takes; one is free for matches, see issue 42, and goes back to it after them
 # ---- THE RECIPES ----
 # commit   of the repository, on main, that is built; patch: a file here that changes it first, or None
 # options  of `selfplay generate`, one list for every chunk of 4 million positions, in turn; these are filled in: {job}, {chunk}, {work} (a folder that stays for the
