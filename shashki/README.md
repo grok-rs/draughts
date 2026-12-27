@@ -10,6 +10,17 @@ target/release/shashki tables pack --pieces 6 --tables db # the same in 0.75 GB;
 target/release/shashki help
 ```
 
+Tables of seven pieces, in the same directory:
+
+```
+target/release/shashki tables build --pieces 7 --threads 16 --out db  # 37 GB of disk and about 43 GB of memory; 4 minutes on 16 threads
+target/release/shashki tables pack --pieces 7 --tables db             # db/7.pak, 10 GB; 5 minutes
+rm db/7.tbl
+```
+
+The engine reads every size it finds in the directory of its option `Tables`, from 2 pieces up to the first that is
+missing, so nothing has to be switched. `play/play.py` takes `shashki/db` when it is there.
+
 As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
 
