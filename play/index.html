@@ -393,7 +393,6 @@ function replies(){
     b.lastChild.textContent=reads(r.estimate,p);
     const gap=lost(r);
     if(gap!==null)b.lastChild.append(Object.assign(document.createElement("small"),{textContent:gap,title:gap&&T("Worse than the best move by this much")}));
-    b.classList.toggle("played",at.children[0]?.move===r.move);
     b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
     b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
     b.classList.toggle("best",value(r)===best);
