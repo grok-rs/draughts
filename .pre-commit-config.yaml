@@ -1,0 +1,101 @@
+# The checks that take seconds. The job `quick` of ci.yml runs them for every pull request, on all files. To have them before
+# each commit too, for the files in it: install prek (`brew install prek` or `uv tool install prek`), then once
+# `prek install --allow-missing-config`: without the option no commit is possible on a branch that does not have this file yet.
+# Nobody has to. By hand it is `prek run --all-files`. `PREK_SKIP=name git commit` leaves one out, `prek list` has the names.
+# No other file names the versions of these tools. Dependabot brings new ones, except for the image of actionlint.
+minimum_prek_version: 0.6.0
+default_stages: [pre-commit]
+update: {freeze: true, cooldown_days: 7}  # for `prek update`: commits and not tags, and none younger than a week
+hide_status: [passed, skipped]  # a commit with nothing wrong prints nothing
+repos:
+  # First what cannot be taken back once it is public.
+  - repo: local
+    hooks:
+      - id: private-files
+        name: No file that has to stay private
+        language: fail
+        entry: Networks and tables are too large for git, the opening book is not public, and games name people. git restore --staged FILE
+        files: (?i)(\.(bin|tbl|pak|pdn|rvb|pem|key)|(^|/)(book\.json|kaggle\.json|\.env[^/]*))$
+        types: []  # links as well
+        fail_fast: true
+  - repo: builtin
+    hooks:
+      - id: deny-pattern
+        alias: tokens
+        name: No token of Hugging Face, Kaggle, Google, GitHub or Redis
+        args:
+          - \bhf_[A-Za-z]{30}
+          - \bKGAT_[0-9a-f]{30}
+          - \b(ya29\.[\w-]{30}|1//0[\w-]{40}|GOCSPX-[\w-]{20})
+          - \b(gh[a-z]_[A-Za-z0-9]{36}|github_pat_\w{50})
+          - \brediss?://[^\s/:@]*:[^\s/@]{16}
+          - BEGIN [A-Z ]*PRIVATE KEY
+        fail_fast: true
+      - id: check-added-large-files
+        name: No file over 2 MB
+        args: [--maxkb=2000, --enforce-all]
+      - id: check-case-conflict
+        name: No two names that are one on a Mac
+      - id: check-merge-conflict
+        name: No marks of a conflict left
+        args: [--assume-in-merge]
+      - id: check-json
+        name: JSON files and notebooks can be read
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
+    hooks:
+      - id: ruff-check
+        name: Python has no undefined names and no syntax newer than promised
+      - id: ruff-check
+        alias: programs
+        name: So have the programs that collect/ sends to Kaggle and Colab
+        files: ^collect/.*\.py$
+        pass_filenames: false
+        shell: bash
+        entry: |
+          jobs=$(mktemp -d)
+          trap 'rm -r "$jobs"' EXIT
+          cd collect
+          python3 -B -c "import sys, recipe as R; from pathlib import Path
+          for n in R.RECIPES: Path(sys.argv[1], f'job-r{n}.py').write_text(R.text(n, 1, 11))" "$jobs"
+          ruff check --no-cache --isolated --select E9,F,PLE --target-version py311 "$jobs"
+
+  # The workflows run with rights that a mistake can give away.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        name: No known way to misuse a workflow
+        args: [--no-progress, --offline]  # the same answer tomorrow for the same files
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1
+    hooks:
+      - id: shellcheck
+        name: No known mistake in a shell script
+  - repo: local
+    hooks:
+      - id: actionlint
+        name: No mistake in a workflow
+        stages: [manual]  # it needs Docker, so only CI runs it: prek run actionlint --all-files --hook-stage manual
+        language: docker_image
+        entry: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        files: ^\.github/workflows/
+      - id: complete
+        name: CI knows every crate and waits for every job
+        language: system
+        entry: python3 .github/scripts/complete.py
+        files: (^\.github/workflows/ci\.yml|(^|/)Cargo\.toml)$
+        pass_filenames: false
+      - id: proofs
+        name: The proofs are about the engine as it is
+        language: system
+        entry: python3 proofs/verus/check.py --text
+        files: ^(shashki/src/(bitboard|board|game|movegen|moves|tables)\.rs|proofs/verus/.*|proofs/Shashki/VerusRules\.lean)$
+        pass_filenames: false
+      # Only for who asks for it with `prek install -t commit-msg`: inside of a pull request a commit may have any title.
+      - id: title
+        name: The title says what it is about
+        stages: [commit-msg]
+        language: system
+        entry: python3 .github/scripts/title.py

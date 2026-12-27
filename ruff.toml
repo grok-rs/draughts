@@ -1,6 +1,6 @@
 # Only rules that find faults. The style of the code is dense on purpose, so nothing here is about how it looks.
 target-version = "py310"  # promised in README.md for play/
-extend-exclude = ["collect/job.py"]  # a template with @WORDS@ in it: the programs made from it are checked instead, see ci.yml
+extend-exclude = ["collect/job.py"]  # a template with @WORDS@ in it: the programs made from it are checked instead, see .pre-commit-config.yaml
 builtins = ["once", "order", "pack", "solved"]  # publish.py runs store.py in its own namespace
 
 [per-file-target-version]

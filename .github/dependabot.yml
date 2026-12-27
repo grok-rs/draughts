@@ -1,4 +1,5 @@
-# New versions of the actions in the workflows and in .github/actions, once a week in one pull request, and none younger than a week.
+# New versions, none younger than a week: once a week of the actions in the workflows and in .github/actions, once a month of
+# the tools in .pre-commit-config.yaml. One pull request for each of the two.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -11,3 +12,16 @@ updates:
       actions:
         patterns: ["*"]
     exclude-paths: [".github/workflows/collect.yml"]
+    commit-message:
+      prefix: CI  # an area of .github/scripts/title.py
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      tools:
+        patterns: ["*"]
+    commit-message:
+      prefix: CI

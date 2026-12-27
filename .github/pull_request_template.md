@@ -1,4 +1,5 @@
-<!-- What changes, and why. The title becomes the title of the commit. Closes #... if there is an issue. -->
+<!-- What changes, and why. The title becomes the title of the commit: `Area: what changes`, see CONTRIBUTING.md.
+Closes #... if there is an issue. -->
 
 
 ## Checked

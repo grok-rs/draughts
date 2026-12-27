@@ -19,8 +19,8 @@ while IFS= read -r -d '' file; do
     .github/scripts/strength.py) want strength ;;
     .github/scripts/lean.sh) want play lean ;;
     .github/scripts/verus.sh) want verus ;;
-    # The jobs `workflows` and `quick` always run, and they look at these.
-    .github/* | .gitignore | ruff.toml) ;;
+    # The job `quick` always runs, and it looks at these.
+    .github/* | .gitignore | .pre-commit-config.yaml | ruff.toml) ;;
     *.md | LICENSE | assets/*) ;;
     # Everything is built on the engine. The proofs are about the text of six of its files.
     shashki/*)
