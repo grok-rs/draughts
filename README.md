@@ -419,6 +419,8 @@ champion. Whether billions of positions help a larger network is not known yet. 
 
 ## What is where
 
+What changed lately is in the [changelog](CHANGELOG.md).
+
 | Folder | |
 |---|---|
 | [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, neural network or hand-written evaluation, exact endgame tables up to six pieces |
