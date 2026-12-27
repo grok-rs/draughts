@@ -17,6 +17,7 @@
 //! key is taken from the low ones.
 
 use crate::score::{EVAL_LIMIT, MAX_PLY, is_decisive, per_ply};
+use core::hint::select_unpredictable;
 use std::collections::TryReserveError;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
@@ -48,6 +49,7 @@ pub const NO_MOVE: usize = 127;
 const MAX_DEPTH: i32 = 127;
 const KEY_SHIFT: u32 = 34;
 const AGE_SHIFT: u32 = 30;
+const DEPTH_SHIFT: u32 = 21;
 const AGES: u64 = 16;
 
 const WAYS: usize = 4;
@@ -56,14 +58,128 @@ const WAYS: usize = 4;
 #[repr(C, align(32))]
 struct Bucket([AtomicU64; WAYS]);
 
+cfg_select! {
+    all(target_arch = "x86_64", target_feature = "avx2") => { use avx2::{find, victim}; }
+    _ => { use portable::{find, victim}; }
+}
+
+/// The plain way, and the measure for `avx2`.
+#[cfg_attr(all(target_arch = "x86_64", target_feature = "avx2"), allow(dead_code))]
+mod portable {
+    use super::*;
+
+    /// The entry with the key of `hash`.
+    #[inline(always)]
+    pub fn find(bucket: &[AtomicU64; WAYS], hash: u64) -> Option<u64> {
+        bucket.iter().map(|slot| slot.load(Relaxed)).find(|&e| has_key(e, hash))
+    }
+
+    /// The place for a new entry: that of the same key, or else the one worth
+    /// least, by its depth and by how many searches ago it was written.
+    #[inline(always)]
+    pub fn victim(bucket: &[AtomicU64; WAYS], hash: u64, age: u64) -> &AtomicU64 {
+        let mut victim = &bucket[0];
+        let mut lowest = i32::MAX;
+        for slot in bucket {
+            let e = slot.load(Relaxed);
+            if has_key(e, hash) {
+                return slot;
+            }
+            let staleness = (age + AGES - (e >> AGE_SHIFT) % AGES) % AGES;
+            let worth = (e >> DEPTH_SHIFT & 127) as i32 - 4 * staleness as i32;
+            if worth < lowest {
+                lowest = worth;
+                victim = slot;
+            }
+        }
+        victim
+    }
+}
+
+/// A bucket at once. Which of the four entries it is, no processor can guess:
+/// with a branch for each of them a tenth of all wrong guesses were here.
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+mod avx2 {
+    use super::*;
+    use core::arch::asm;
+    use core::arch::x86_64::*;
+
+    /// Names what it needs, as the tests in the documentation are built without
+    /// AVX2 and could not take the assembly in.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn load(bucket: &[AtomicU64; WAYS]) -> __m256i {
+        let entries;
+        // SAFETY: reads the 32 bytes of the bucket and nothing else. Other
+        // threads may write them meanwhile. It does not matter whether each
+        // entry is then read whole: `find` loads its entry again and checks it,
+        // and for `victim` any place in the bucket will do.
+        unsafe {
+            asm!("vmovdqu {}, ymmword ptr [{}]", out(ymm_reg) entries, in(reg) bucket, options(pure, readonly, nostack, preserves_flags));
+        }
+        entries
+    }
+
+    /// All ones where an entry has the key of `hash`.
+    #[inline(always)]
+    fn same_key(entries: __m256i, hash: u64) -> __m256i {
+        // SAFETY: AVX2 is on in this module.
+        unsafe {
+            _mm256_cmpeq_epi64(
+                _mm256_srli_epi64::<{ KEY_SHIFT as i32 }>(entries),
+                _mm256_set1_epi64x((hash << KEY_SHIFT >> KEY_SHIFT) as i64),
+            )
+        }
+    }
+
+    #[inline(always)]
+    pub fn find(bucket: &[AtomicU64; WAYS], hash: u64) -> Option<u64> {
+        // SAFETY: AVX2 is on in this module.
+        let same = unsafe { _mm256_movemask_pd(_mm256_castsi256_pd(same_key(load(bucket), hash))) };
+        if same == 0 {
+            return None;
+        }
+        let e = bucket[same.trailing_zeros() as usize % WAYS].load(Relaxed);
+        // Another thread may have written another entry since.
+        has_key(e, hash).then_some(e)
+    }
+
+    #[inline(always)]
+    pub fn victim(bucket: &[AtomicU64; WAYS], hash: u64, age: u64) -> &AtomicU64 {
+        // SAFETY: AVX2 is on in this module.
+        let place = unsafe {
+            let entries = load(bucket);
+            let all = |x: u64| _mm256_set1_epi64x(x as i64);
+            let staleness =
+                _mm256_and_si256(_mm256_sub_epi64(all(age), _mm256_srli_epi64::<{ AGE_SHIFT as i32 }>(entries)), all(AGES - 1));
+            let depth = _mm256_and_si256(_mm256_srli_epi64::<{ DEPTH_SHIFT as i32 }>(entries), all(127));
+            let worth = _mm256_sub_epi64(depth, _mm256_slli_epi64::<2>(staleness));
+            // An entry of the same key is worth less than any other. The lowest
+            // two bits are the place, so that of equals the first is taken.
+            let same = same_key(entries, hash);
+            let worth = _mm256_andnot_si256(same, _mm256_slli_epi64::<2>(worth));
+            let worth = _mm256_add_epi64(worth, _mm256_slli_epi64::<12>(same));
+            let worth = _mm256_add_epi64(worth, _mm256_setr_epi64x(0, 1, 2, 3));
+            // All that counts is in the lower half of each.
+            let least = _mm_min_epi32(_mm256_castsi256_si128(worth), _mm256_extracti128_si256::<1>(worth));
+            _mm_cvtsi128_si32(_mm_min_epi32(least, _mm_unpackhi_epi64(least, least)))
+        };
+        &bucket[place as usize % WAYS]
+    }
+}
+
+/// Whether an entry has the key of `hash`.
+#[inline(always)]
+fn has_key(e: u64, hash: u64) -> bool {
+    (e ^ hash << KEY_SHIFT) >> KEY_SHIFT == 0
+}
+
 pub struct Table {
     /// Never empty.
     buckets: Vec<Bucket, HugePages>,
     age: AtomicU64,
     /// Whether anything may have been stored since the table was empty.
     used: AtomicBool,
-    /// See `is_far`.
-    far: bool,
 }
 
 /// Random access to a table on 4 KiB pages misses the address translation
@@ -152,8 +268,7 @@ impl Table {
         // tidy up for a huge page first. Filling the table here keeps that off
         // the clock of the first search.
         buckets.resize_with(len, Bucket::default);
-        let far = cfg!(target_arch = "x86_64") && size_of_val(&buckets[..]) > 2 << 20;
-        Ok(Table { buckets, age: AtomicU64::new(0), used: AtomicBool::new(false), far })
+        Ok(Table { buckets, age: AtomicU64::new(0), used: AtomicBool::new(false) })
     }
 
     /// Empties the table, on several threads when it is large.
@@ -187,21 +302,9 @@ impl Table {
         self.age.store((self.age.load(Relaxed) + 1) % AGES, Relaxed);
     }
 
-    /// Whether the table is larger than the caches of a core, so that most
-    /// entries come from memory, and `prefetch` can do something about it.
-    pub fn is_far(&self) -> bool {
-        self.far
-    }
-
-    /// For tests of the search, which must be the same either way.
-    #[cfg(test)]
-    pub(crate) fn pretend_far(&mut self, far: bool) {
-        self.far = far;
-    }
-
     #[inline(always)]
     fn bucket(&self, hash: u64) -> &[AtomicU64; WAYS] {
-        let index = ((hash as u128 * self.buckets.len() as u128) >> 64) as usize;
+        let index = crate::hash::scale(hash, self.buckets.len());
         // SAFETY: `index < len` because `hash / 2^64 < 1` and `len > 0`.
         unsafe { &self.buckets.get_unchecked(index).0 }
     }
@@ -213,55 +316,35 @@ impl Table {
 
     #[inline(always)]
     pub fn probe(&self, hash: u64, ply: usize) -> Option<Entry> {
-        let key = hash << KEY_SHIFT;
-        for slot in self.bucket(hash) {
-            let e = slot.load(Relaxed);
-            if (e ^ key) >> KEY_SHIFT == 0 {
-                let bound = match (e >> 28) & 3 {
-                    0 => return None,
-                    1 => Bound::Upper,
-                    2 => Bound::Lower,
-                    _ => Bound::Exact,
-                };
-                return Some(Entry {
-                    score: from_table((e >> 7 & 0x3FFF) as i32 - 8192, ply),
-                    depth: (e >> 21 & 127) as i32,
-                    bound,
-                    best: (e & 127) as usize,
-                });
-            }
+        let e = find(self.bucket(hash), hash)?;
+        let bound = (e >> 28) as u8 & 3;
+        if bound == 0 {
+            return None;
         }
-        None
+        Some(Entry {
+            score: from_table((e >> 7 & 0x3FFF) as i32 - 8192, ply),
+            depth: (e >> DEPTH_SHIFT & 127) as i32,
+            // SAFETY: 1, 2 and 3 are the bounds. A `match` became a jump
+            // through a table, which is often guessed wrong.
+            bound: unsafe { core::mem::transmute::<u8, Bound>(bound) },
+            best: (e & 127) as usize,
+        })
     }
 
     #[inline(always)]
     pub fn store(&self, hash: u64, ply: usize, entry: Entry) {
-        let key = hash << KEY_SHIFT;
+        const NONE: u64 = NO_MOVE as u64;
         let age = self.age.load(Relaxed);
-        let bucket = self.bucket(hash);
-        let mut victim = &bucket[0];
-        let mut lowest = i32::MAX;
-        let mut best = entry.best.min(NO_MOVE) as u64;
-        for slot in bucket {
-            let e = slot.load(Relaxed);
-            if (e ^ key) >> KEY_SHIFT == 0 {
-                if best == NO_MOVE as u64 {
-                    best = e & 127;
-                }
-                victim = slot;
-                break;
-            }
-            let staleness = (age + AGES - (e >> AGE_SHIFT) % AGES) % AGES;
-            let worth = (e >> 21 & 127) as i32 - 4 * staleness as i32;
-            if worth < lowest {
-                lowest = worth;
-                victim = slot;
-            }
-        }
+        let victim = victim(self.bucket(hash), hash, age);
+        // Without a best move the one from before is kept.
+        let old = victim.load(Relaxed);
+        let before = select_unpredictable(has_key(old, hash), old & 127, NONE);
+        let best = entry.best.min(NO_MOVE) as u64;
+        let best = select_unpredictable(best == NONE, before, best);
         let score = (to_table(entry.score, ply) + 8192) as u64 & 0x3FFF;
         let depth = entry.depth.clamp(0, MAX_DEPTH) as u64;
         victim.store(
-            key | age << AGE_SHIFT | (entry.bound as u64) << 28 | depth << 21 | score << 7 | best,
+            hash << KEY_SHIFT | age << AGE_SHIFT | (entry.bound as u64) << 28 | depth << DEPTH_SHIFT | score << 7 | best,
             Relaxed,
         );
     }
@@ -327,6 +410,33 @@ mod tests {
             assert_eq!(t.probe(43, 4).unwrap().score, sign * (4000 + 6 * per_ply(4000)));
             t.store(44, 10, Entry { score: sign * 300, ..entry });
             assert_eq!(t.probe(44, 4).unwrap().score, sign * 300);
+        }
+    }
+
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+    #[test]
+    fn vectors_find_what_the_portable_code_finds() {
+        let mut state = 1u64;
+        let mut random = |below: u64| {
+            state = state.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
+            (state >> 33) % below
+        };
+        for _ in 0..1_000_000 {
+            // Few keys, depths and ages, so that there are equals; some slots
+            // are empty. No two entries of a bucket have the same key.
+            let bucket: [AtomicU64; WAYS] = core::array::from_fn(|i| {
+                let key = (random(2) << 29 | random(2) << 2 | i as u64) << KEY_SHIFT;
+                let depth = [0, 1, 2, 3, 64, 127][random(6) as usize] << DEPTH_SHIFT;
+                AtomicU64::new(if random(4) == 0 {
+                    0
+                } else {
+                    key | random(AGES) << AGE_SHIFT | 3 << 28 | depth | random(1 << DEPTH_SHIFT)
+                })
+            });
+            let hash = random(4) << 40 | random(2) << 29 | random(8);
+            assert_eq!(avx2::find(&bucket, hash), portable::find(&bucket, hash));
+            let age = random(AGES);
+            assert!(core::ptr::eq(avx2::victim(&bucket, hash, age), portable::victim(&bucket, hash, age)));
         }
     }
 

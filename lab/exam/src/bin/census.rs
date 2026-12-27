@@ -4,8 +4,8 @@
 //!     census --tables DIR --material KK-M[,KKK-M,...]
 //!
 //! For each material and side to move: positions, and how many are won, drawn and lost for White.
-use shashki::egdb::Outcome;
 use shashki::board::{Black, White};
+use shashki::egdb::Outcome;
 use shashki::eval::endgame;
 use shashki::{Board, Color, Position, Tables};
 
@@ -84,8 +84,10 @@ fn main() {
                 counts[3]
             );
             println!("    principle: {claimed} called decided, {wrong} of them not so by the tables");
-            let rows: Vec<String> = (1..8).filter(|&r| by_rows[r][0] > 0)
-                .map(|r| format!("{r}: {:.1}%", 100.0 * by_rows[r][1] as f64 / by_rows[r][0] as f64)).collect();
+            let rows: Vec<String> = (1..8)
+                .filter(|&r| by_rows[r][0] > 0)
+                .map(|r| format!("{r}: {:.1}%", 100.0 * by_rows[r][1] as f64 / by_rows[r][0] as f64))
+                .collect();
             println!("    won, by rows to go of Black's leading man: {}", rows.join(", "));
             if std::env::var_os("CENSUS_EXAMPLES").is_some() {
                 for fen in &lost {
@@ -128,7 +130,11 @@ fn place(pieces: &[(bool, bool)], rank: &[u32; 32], i: usize, least: u32, board:
             continue;
         }
         let mut next = board;
-        if white { next.white |= bit } else { next.black |= bit }
+        if white {
+            next.white |= bit
+        } else {
+            next.black |= bit
+        }
         if king {
             next.kings |= bit;
         }

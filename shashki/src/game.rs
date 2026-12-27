@@ -27,12 +27,7 @@ impl Draw {
 /// White and black pieces, then white and black kings.
 fn material(p: &Position) -> (u32, u32, u32, u32) {
     let b = p.board;
-    (
-        b.white.count_ones(),
-        b.black.count_ones(),
-        (b.white & b.kings).count_ones(),
-        (b.black & b.kings).count_ones(),
-    )
+    (b.white.count_ones(), b.black.count_ones(), (b.white & b.kings).count_ones(), (b.black & b.kings).count_ones())
 }
 
 /// The moves `side` has against a lone king, or 0.
@@ -60,11 +55,7 @@ fn lone_limit(own: u32, other: u32, k: u32, enemy_k: u32, road: bool) -> u32 {
 /// Three kings or more against a lone king, wherever it stands.
 fn three_kings(p: &Position, side: Color) -> bool {
     let (w, b, wk, bk) = material(p);
-    if side == Color::White {
-        wk >= 3 && b == 1 && bk == 1
-    } else {
-        bk >= 3 && w == 1 && wk == 1
-    }
+    if side == Color::White { wk >= 3 && b == 1 && bk == 1 } else { bk >= 3 && w == 1 && wk == 1 }
 }
 
 fn unchanged_limit(total: u32, plies: usize) -> bool {
@@ -162,11 +153,7 @@ pub fn draw(history: &[Position]) -> Option<&'static str> {
 pub fn result(history: &[Position]) -> Option<&'static str> {
     let p = history.last()?;
     if p.legal_moves().is_empty() {
-        return Some(if p.side == Color::White {
-            "Black wins"
-        } else {
-            "White wins"
-        });
+        return Some(if p.side == Color::White { "Black wins" } else { "White wins" });
     }
     draw(history)
 }

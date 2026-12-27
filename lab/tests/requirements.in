@@ -1,0 +1,6 @@
+# What the tests of the lab need. numpy and zstandard: as in collect.yml.
+numpy==2.5.5
+zstandard==0.26.0
+pytest==9.2.0
+huggingface_hub==2.8.0
+torch==2.16.0+cpu

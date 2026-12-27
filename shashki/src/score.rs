@@ -38,7 +38,12 @@ pub const fn is_decisive(score: i32) -> bool {
 /// What a score loses with every ply from the root.
 #[inline(always)]
 pub const fn per_ply(score: i32) -> i32 {
-    let size = score.abs();
-    let loss = if size > EVAL_LIMIT { 1 } else if size > METHOD { HURRY } else { 0 };
+    // Nearly every score ends here, and the test is one comparison. By way of
+    // the size there would be a branch on the sign first, and the sign of a
+    // score cannot be guessed: that was 4% of all wrong guesses.
+    if -METHOD <= score && score <= METHOD {
+        return 0;
+    }
+    let loss = if is_decisive(score) { 1 } else { HURRY };
     if score < 0 { -loss } else { loss }
 }

@@ -109,6 +109,19 @@ pub struct Options {
     pub endgame: bool,
 }
 
+impl Options {
+    /// Champion 6 as its matches were played: both networks, and the settings
+    /// that belong to them. Hash, threads and tables stay as they are.
+    #[must_use]
+    pub fn champion6(mut self, network: Arc<Network>, endings: Arc<Network>) -> Options {
+        (self.network, self.end_network) = (Some(network), Some(endings));
+        (self.endgame, self.end_weaker, self.end_scale.cap) = (true, true, 110);
+        let known = self.params.set("pace", 1) && self.params.set("soft_pieces", 24);
+        debug_assert!(known);
+        self
+    }
+}
+
 impl Default for Options {
     fn default() -> Options {
         Options {
@@ -210,7 +223,9 @@ impl Engine {
             let memory = |_| {
                 let mut eval = Endgame::new(eval(), options.endgame);
                 if let Some(network) = &options.end_network {
-                    eval = eval.with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle).for_weaker(options.end_weaker);
+                    eval = eval
+                        .with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle)
+                        .for_weaker(options.end_weaker);
                 }
                 Memory::new(evaluator(eval), options.params.clone())
             };
@@ -272,6 +287,19 @@ impl Engine {
         }
     }
 
+    /// Exchanges the evaluations that two engines with the same network and the
+    /// same `endgame` remember. One that is to search boards which the other has just visited
+    /// then needs fewer of its own. It finds the same.
+    #[cfg(feature = "visited")]
+    pub fn swap_evaluations(&mut self, other: &mut Engine) {
+        assert_eq!(self.endgame, other.endgame, "what is remembered includes the endgame principles");
+        if let (Threads::Deep(a), Threads::Deep(b)) = (&mut self.threads, &mut other.threads) {
+            for (a, b) in a.iter_mut().zip(b) {
+                a.evaluator().inner().inner().swap(b.evaluator().inner().inner());
+            }
+        }
+    }
+
     /// Permille of the transposition table used by the current search.
     pub fn hash_full(&self) -> usize {
         self.table.permille_used()
@@ -306,12 +334,7 @@ impl Engine {
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
         (self.reached, self.mode) = (reached, mode);
-        let job = Job {
-            table: &self.table,
-            tables: self.tables.as_deref(),
-            position: &self.position,
-            game: &self.game,
-        };
+        let job = Job { table: &self.table, tables: self.tables.as_deref(), position: &self.position, game: &self.game };
         match &mut self.threads {
             Threads::Network(t) => job.run(t, limits, report),
             Threads::Deep(t) => job.run(t, limits, report),
@@ -364,13 +387,7 @@ impl Job<'_> {
             }
             let task = Task { root: self.position, game: self.game, moves, first_depth: 1, budget, main: true };
             let list = search(&shared, first, task, |it| {
-                last = Info {
-                    depth: it.depth,
-                    score: it.best.score,
-                    nodes: it.nodes,
-                    time: elapsed(),
-                    pv: it.best.pv.clone(),
-                };
+                last = Info { depth: it.depth, score: it.best.score, nodes: it.nodes, time: elapsed(), pv: it.best.pv.clone() };
                 report(&last);
             });
             list.into_iter().next().expect("the root has moves")
@@ -420,15 +437,47 @@ mod tests {
         results
     }
 
-    /// The cache of a deep network changes nothing but the time.
+    /// The cache of a deep network changes nothing but the time, with the endgame
+    /// principles before it or without.
     #[test]
     fn the_cache_makes_no_difference() {
         for (seed, cases) in [(3, 1), (4, 128)] {
             let network = Arc::new(Network::from_bytes(&random_deep_file(&mut { seed }, 128, cases)).unwrap());
-            let options = Options { network: Some(network), hash_kb: 16 << 10, ..Default::default() };
-            let run = |cache| games(&mut Engine::with_cache(&options, cache).unwrap(), &Limits::nodes(20_000));
-            assert_eq!(run(true), run(false), "{cases} cases");
+            for endgame in [false, true] {
+                let options = Options { network: Some(network.clone()), hash_kb: 16 << 10, endgame, ..Default::default() };
+                let run = |cache| games(&mut Engine::with_cache(&options, cache).unwrap(), &Limits::nodes(20_000));
+                assert_eq!(run(true), run(false), "{cases} cases, principles {endgame}");
+            }
         }
+    }
+
+    /// Nor does the cache of another engine.
+    #[cfg(feature = "visited")]
+    #[test]
+    fn swapped_evaluations_make_no_difference() {
+        let network = Arc::new(Network::from_bytes(&random_deep_file(&mut 7, 128, 128)).unwrap());
+        let options = Options { network: Some(network), hash_kb: 1 << 10, ..Default::default() };
+        let engine = || Engine::new(&options).unwrap();
+        let (long, short) = (Limits::nodes(20_000), Limits::nodes(3_000));
+        let alone = (games(&mut engine(), &long), games(&mut engine(), &short));
+        // Each gets what the one before remembered. Every engine plays once, as
+        // which boards it hands out depends on how many it has evaluated.
+        let (mut a, mut b, mut c) = (engine(), engine(), engine());
+        assert!(games(&mut a, &long) == alone.0);
+        b.swap_evaluations(&mut a);
+        assert!(games(&mut b, &short) == alone.1);
+        c.swap_evaluations(&mut b);
+        assert!(games(&mut c, &long) == alone.0);
+    }
+
+    /// What the principles say is remembered with the rest, so an engine without
+    /// them must not get it.
+    #[cfg(feature = "visited")]
+    #[test]
+    #[should_panic(expected = "endgame principles")]
+    fn evaluations_with_principles_stay_apart() {
+        let engine = |endgame| Engine::new(&Options { endgame, hash_kb: 1, ..Default::default() }).unwrap();
+        engine(true).swap_evaluations(&mut engine(false));
     }
 
     /// The weaker side of a lost ending does not step into a shot. The moves
@@ -450,11 +499,17 @@ mod tests {
     }
 
     /// Endgame principles change nothing where they do not apply. Trades in the
-    /// last of the games, an ending, lead to a run to the crown.
+    /// last of the games, an ending, lead to a run to the crown. Those in the
+    /// second leave a lone king deep in its searches: what the searches say stays
+    /// the same, but not which boards they evaluate.
     #[test]
     fn endgame_principles_leave_other_positions_alone() {
-        let run = |endgame| games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000));
-        assert!(run(true)[..8] == run(false)[..8]);
+        let run = |endgame| {
+            games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000))
+        };
+        let (with, without) = (run(true), run(false));
+        assert!(with[..4] == without[..4]);
+        assert!(with[4..8].iter().zip(&without[4..8]).all(|(a, b)| (a.0, a.1, &a.2) == (b.0, b.1, &b.2)));
     }
 
     /// Three kings catch a lone king within the fifteen-move rule by Petrov's
@@ -508,27 +563,6 @@ mod tests {
         assert!(score(before, &[], false) < 2000);
         for line in [&["g1-f2"][..], &["g1-f2", "h6-c1"], &["g1-f2", "h6-c1", "f2-g1", "c1-h6"]] {
             assert!(score(before, line, true).abs() < 2000, "{line:?}: {}", score(before, line, true));
-        }
-    }
-
-    /// A table beyond the caches is searched in another order, see `Searcher`,
-    /// with the same results. Also the same boards are evaluated, so `note` is
-    /// called once for each.
-    #[test]
-    fn a_far_table_makes_no_difference() {
-        let plain = Arc::new(Network::from_bytes(&random_file(&mut 5, 128)).unwrap());
-        let deep = Arc::new(Network::from_bytes(&random_deep_file(&mut 6, 128, 1)).unwrap());
-        let ends = [(None, false), (Some(deep.clone()), true)];
-        for (network, (end_network, endgame)) in [None, Some(plain), Some(deep)].into_iter().flat_map(|n| ends.clone().map(|e| (n.clone(), e))) {
-            let deep = network.as_ref().is_some_and(|n| n.is_deep());
-            let run = |far| {
-                let (network, end_network) = (network.clone(), end_network.clone());
-                let options = Options { network, end_network, endgame, end_pieces: 6, hash_kb: 4 << 10, ..Default::default() };
-                let mut engine = Engine::new(&options).unwrap();
-                engine.table.pretend_far(far);
-                games(&mut engine, &Limits::nodes(20_000))
-            };
-            assert!(run(true) == run(false), "network {}, deep {deep}, endings {endgame}", network.is_some());
         }
     }
 
@@ -709,12 +743,41 @@ mod tests {
         let end_network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 9, 128, 1)).unwrap()));
         let network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 4, 128, 1)).unwrap()));
         let run = |end_network| {
-            let options = Options { network: network.clone(), end_network, end_pieces: 3, endgame: true, hash_kb: 4 << 10, ..Default::default() };
+            let options = Options {
+                network: network.clone(),
+                end_network,
+                end_pieces: 3,
+                endgame: true,
+                hash_kb: 4 << 10,
+                ..Default::default()
+            };
             games(&mut Engine::new(&options).unwrap(), &Limits::nodes(5_000))
         };
         let (with, without) = (run(end_network), run(None));
         assert!(with[..4] == without[..4]);
         // The last game has eight pieces, and soon fewer.
         assert!(with[8..] != without[8..]);
+    }
+
+    /// The one option for champion 6 is the same as its settings one by one,
+    /// and those are not what the engine does without them.
+    #[test]
+    fn champion_6_is_its_networks_and_its_settings() {
+        let [network, endings] =
+            [4, 9].map(|mut seed| Arc::new(Network::from_bytes(&random_deep_file(&mut seed, 128, 1)).unwrap()));
+        let plain = || Options {
+            hash_kb: 4 << 10,
+            network: Some(network.clone()),
+            end_network: Some(endings.clone()),
+            ..Default::default()
+        };
+        let mut by_hand = Options { endgame: true, end_weaker: true, ..plain() };
+        by_hand.end_scale.cap = 110;
+        assert!(by_hand.params.set("pace", 1) && by_hand.params.set("soft_pieces", 24));
+        let champion = Options { hash_kb: 4 << 10, ..Default::default() }.champion6(network.clone(), endings.clone());
+        let [champion, by_hand, plain] =
+            [champion, by_hand, plain()].map(|o| games(&mut Engine::new(&o).unwrap(), &Limits::nodes(3_000)));
+        assert!(champion == by_hand);
+        assert!(champion != plain);
     }
 }

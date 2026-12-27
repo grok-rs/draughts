@@ -1,0 +1,43 @@
+name: A wrong move or a wrong result
+description: The engine breaks a rule or plays badly, or an estimate, a proof or a table is wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: position
+    attributes:
+      label: Position or game
+      description: >-
+        "Copy game" on the page copies the whole game, "Copy board" only the position. The game is better, because some draws
+        depend on the moves before. This will be public, so please take out the names of players.
+      placeholder: W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong with it
+      description: >-
+        The move or the result you got, the right one, and how you know: from the rules, a better line, another program.
+        English, Ukrainian or Russian, as you like.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      description: These do not search alike, so the same position can have different answers.
+      options:
+        - The website
+        - The board on my computer (play.py)
+        - The engine in a terminal or in another program
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: settings
+    attributes:
+      label: Settings
+      description: >-
+        On a page, what "Search nodes" or "Engine thinks" says. For the engine, its options, the network, the tables and the
+        commit.

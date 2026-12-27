@@ -1,0 +1,8 @@
+# Only for what GitHub shows. Rules about line ends or text do not belong here: tests compare files byte for byte.
+# One notebook with its pictures weighs as much as all the Rust, so notebooks stay out of the bar of languages.
+*.ipynb linguist-documentation
+# One line each, and most of them written by programs in lab/. A pull request shows them folded.
+assets/*-dark.svg linguist-generated
+assets/*-light.svg linguist-generated
+# Written by proofs/verus/to_lean.py.
+proofs/Shashki/VerusRules.lean linguist-generated

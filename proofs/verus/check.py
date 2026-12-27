@@ -35,6 +35,13 @@ ENGINE = HERE.parent.parent / "shashki" / "src"
 VERSION = "0.2026.12.13.c2ee748"
 SHARED = ["game.rs", "bitboard.rs", "tables.rs", "moves.rs", "board.rs", "movegen.rs"]
 
+HELP = """
+What to do: the proofs hold the functions of these files word for word, so that an engine that changes takes its proof
+with it. After a change in shashki/src/NAME.rs
+  1. make the same change in proofs/verus/NAME.rs, and leave what stands between //@{ and //@} and between /*@*/ marks;
+  2. run proofs/verus/check.py with Verus, which proofs/README.md tells how to get, and mend the proof if it fails.
+If you cannot do the second, say so in the pull request."""
+
 # What is taken on trust, as the number of times each word may occur. Anything new has to be added here by hand.
 TRUSTED = {
     "external_body": {"tables.rs": 1, "moves.rs": 1},
@@ -49,6 +56,27 @@ TRUSTED = {
     "exec_allows_no_decreases_clause": {},
     "assume_termination": {},
     "truncate": {},
+}
+
+# Functions of the engine's files that nothing is proved about: they print and convert. Without this list a function could
+# lose its proof unnoticed. Anything new has to be added here by hand.
+UNPROVED = {
+    "game.rs: impl Draw, fn text",
+    "game.rs: fn draw",
+    "game.rs: fn result",
+    "bitboard.rs: fn step",
+    "bitboard.rs: fn square_name",
+    "bitboard.rs: fn parse_square",
+    "moves.rs: impl Move, fn from",
+    "moves.rs: impl Move, fn is_capture",
+    "moves.rs: impl Move, fn is_none",
+    "moves.rs: impl Move, fn from_to",
+    "moves.rs: impl core::fmt::Display for Move, fn fmt",
+    "moves.rs: impl core::fmt::Debug for Move, fn fmt",
+    "moves.rs: impl Default for MoveList, fn default",
+    "moves.rs: impl core::fmt::Debug for MoveList, fn fmt",
+    "board.rs: impl Board, fn piece_count",
+    "board.rs: impl Board, fn flipped",
 }
 
 # The one place where the proof runs code of its own: it says that Rust stops at a full list.
@@ -154,6 +182,12 @@ def short(item):
     return (f"{path[-1]}, " if path and body else "").replace(" : : ", "::") + (name.group() if name else words[:60])
 
 
+def difference(mine, theirs):
+    """The first place where two items differ, with some words around it."""
+    at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
+    return "".join(f"\n    {who} ... {' '.join(t[max(at - 8, 0):at + 8])} ..." for who, t in (("engine:", theirs), ("proofs:", mine)))
+
+
 def compare(files):
     """Compares with the engine; returns the functions of the engine that have no proof here."""
     bad, uncovered, covered = [], [], 0
@@ -165,12 +199,17 @@ def compare(files):
             bad.append(f"{name}: text before `verus!`")
         mine = items(tokens(body.group(1)))
         theirs = items(tokens((ENGINE / name).read_text()))
-        known = set(theirs)
+        known, named, differs = set(theirs), {short(x): x for x in theirs}, set()
         for item in mine:
             if item not in known:
-                bad.append(f"{name}: not in the engine: {short(item)}")
+                other = named.get(short(item))
+                if other:
+                    differs.add(other)
+                    bad.append(f"{name}: not as in the engine: {short(item)}{difference(item[1], other[1])}")
+                else:
+                    bad.append(f"{name}: not in the engine: {short(item)}")
         covered += sum("fn" in body for _, body in mine)
-        seen = set(mine)
+        seen = set(mine) | differs
         for path, body in theirs:
             if "fn" in body and (path, body) not in seen and not any("mod tests" in p for p in path):
                 uncovered.append(f"{name}: {short((path, body))}")
@@ -277,8 +316,12 @@ def main():
     bad, uncovered, covered = compare(files)
     if not to_lean.is_current():
         bad.append("../Shashki/VerusRules.lean is not the translation of rules.rs: run to_lean.py and `lake build`")
+    bad += [f"{x} has no proof here: add one, or the function to UNPROVED in check.py" for x in uncovered if x not in UNPROVED]
+    for name, right, _, what in BUGS:
+        if (n := files[name].count(right)) != 1:
+            bad.append(f"{name}: the text for a planted bug occurs {n} times, not once; correct it in BUGS in check.py: {what}")
     if bad:
-        sys.exit("\n".join(bad))
+        sys.exit("\n".join(bad) + "\n" + HELP)
     print(f"{covered} functions are those of the engine, token by token. Without a proof here:")
     for line in uncovered:
         print(f"  {line}")

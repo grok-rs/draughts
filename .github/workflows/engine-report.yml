@@ -1,0 +1,69 @@
+# What a pull request does to the engine: does it search as before, and what does a node cost? The table is in the summary of
+# the run. It informs, and no merge waits for it; it is red only for wrong moves, tables that are wrong, crashes, and tools that cannot be fetched.
+name: Engine report
+on:
+  pull_request:
+    paths:
+      - shashki/**
+      - lab/selfplay/**
+      - play/wasm/src/**
+      - play/wasm/Cargo.*
+      - play/wasm/.cargo/**
+      - .github/scripts/compare*
+      - .github/scripts/strength.py
+      - .github/workflows/engine-report.yml
+permissions:
+  contents: read
+concurrency:
+  group: engine-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash  # with pipefail: `compare.py | tee` must fail when compare.py does
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 2  # merged into main: the first parent is main as it is now
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known  # comes with the pinned action, so uv changes only when the action does
+          enable-cache: false
+      - uses: ./head/.github/actions/networks
+        with:
+          root: head
+      - name: The base, and tools
+        run: |
+          git -C head worktree add --detach ../base HEAD^1
+          # The same networks for both, so that only the engine differs.
+          mkdir -p base/shashki nets
+          cp -r head/shashki/nets base/shashki/
+          cp head/shashki/nets/bots/champion4.bin nets/
+          cp head/shashki/nets/bots/champion5-plus.bin nets/champion5.bin  # networks.py puts champion 5 there
+          cp head/shashki/nets/web-champion.bin nets/champion6.bin
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target wasm32-unknown-unknown
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends valgrind
+          for wait in 5 20 60; do uv sync -q --script head/.github/scripts/compare_wasm.py && break; sleep $wait; done
+          uv sync -q --script head/.github/scripts/compare_wasm.py
+      # RUSTFLAGS replaces the `native` of .cargo/config.toml, whose code valgrind may not know. It would replace the flags
+      # of the website's module too, so that is built without.
+      - name: Build both
+        run: |
+          native='RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release --locked --quiet'
+          wasm='cargo build --release --locked --quiet --target wasm32-unknown-unknown'
+          for tree in base head; do
+            echo "cd $tree/shashki && $native"
+            echo "cd $tree/lab/selfplay && $native"
+            echo "cd $tree/play/wasm && $wasm"
+          done | xargs -P 4 -d '\n' -I{} bash -c '{}'
+      - name: Compare
+        run: python3 head/.github/scripts/compare.py base head nets | tee -a "$GITHUB_STEP_SUMMARY"

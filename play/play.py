@@ -351,22 +351,24 @@ def main():
 
     if not (SHASHKI / "target/release/shashki").exists():
         sys.exit("build the engine first: cd shashki && cargo +1.100.1 build --release")
-    options = {"Hash": 256, "Threads": a.threads}
+    options, files = {"Hash": 256, "Threads": a.threads}, {}
     if (SHASHKI / "db").is_dir():
-        options["Tables"] = SHASHKI / "db"
+        options["Tables"] = files["tables"] = SHASHKI / "db"
     if not a.handcrafted and not a.network.exists():
         print(f"no network at {a.network}, so the engine uses its hand-written evaluation")
         a.handcrafted = True
     if not a.handcrafted:
-        options["EvalFile"] = a.network.resolve()
+        files["network"] = a.network.resolve()
         endings = a.network.with_name(a.network.stem + "-endings.bin")
-        if endings.exists():  # champion 6 plays with a second network and these settings, as on the website
-            options |= {"Endgame": "true", "EndFile": endings.resolve(), "EndCap": 110, "EndWeaker": "true", "pace": 1, "soft_pieces": 24}
+        if endings.exists():
+            files["endings"] = endings.resolve()
+        # Champion 6 plays with a second network and settings of its own, as on the website.
+        options["Champion" if "endings" in files else "EvalFile"] = files["network"]
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"
     server.proofs = {}
-    server.prover = Prover({name: str(options[key]) for name, key in (("tables", "Tables"), ("network", "EvalFile"), ("endings", "EndFile")) if key in options})
+    server.prover = Prover({name: str(path) for name, path in files.items()})
     book = HERE / "book.json"
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)

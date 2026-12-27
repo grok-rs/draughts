@@ -1,0 +1,27 @@
+# The networks that are public, in shashki/nets, where the website, the lab and the tests look for them. networks.py checks
+# every file by its hash, whether it comes from Hugging Face or from the cache. With the cache of main, a day without Hugging
+# Face stops no test. The engine report has another folder and so a cache of its own, which lasts for one pull request.
+name: Public networks
+description: Installs the public networks in shashki/nets
+inputs:
+  root:
+    description: The folder of the checkout
+    default: .
+runs:
+  using: composite
+  steps:
+    - id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.root }}/shashki/nets
+        key: networks-${{ hashFiles('**/play/wasm/release.json') }}
+    - shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: python3 "$ROOT/play/wasm/networks.py"
+    # At once, and not when the job ends: by then other files may lie in the folder.
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.root }}/shashki/nets
+        key: ${{ steps.kept.outputs.cache-primary-key }}

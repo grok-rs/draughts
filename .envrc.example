@@ -1,0 +1,15 @@
+# Settings for this folder, for who uses direnv: `cp .envrc.example .envrc`, take the # from what you need, `direnv allow`.
+# Nothing here is needed to build, to play or for the usual tests. Git leaves .envrc out, but keep passwords and tokens out of
+# it all the same: `hf auth login` and `kaggle auth login` store them outside of this folder.
+
+export RUSTUP_TOOLCHAIN=1.100.1  # the Rust of CI. With mise it comes from mise.toml
+
+# The browser for play/wasm/check-pages.mjs, if it is not found by itself.
+# export CHROME=/usr/bin/chromium
+
+# Verus, for proofs/verus/check.py.
+# export VERUS=$HOME/verus/verus
+
+# Tests of lab/ that are skipped without these: the file of recipe 4, and the folder with champion.bin and champion-endings.bin.
+# export RECIPE4=$HOME/0004.py
+# export CHAMPION6=$PWD/shashki/nets

@@ -308,9 +308,7 @@ fn play(ex: &Examiner, engine: &mut Engine, start: Position, setup: &Setup) -> G
             }
             match ex.of(&p) {
                 V::Win(d) if after == V::Loss(d - 1) => game.shortest += 1,
-                V::Win(_) if after == V::Draw && game.gave_away_at.is_none() => {
-                    game.gave_away_at = Some(game.strong_moves)
-                }
+                V::Win(_) if after == V::Draw && game.gave_away_at.is_none() => game.gave_away_at = Some(game.strong_moves),
                 _ => {}
             }
             m
@@ -677,9 +675,7 @@ fn main() {
         }
         pool.truncate(k);
         if args.black {
-            pool.iter()
-                .map(|p| Position { board: p.board.flipped(), side: Color::Black, quiet_plies: 0 })
-                .collect()
+            pool.iter().map(|p| Position { board: p.board.flipped(), side: Color::Black, quiet_plies: 0 }).collect()
         } else {
             pool
         }
@@ -774,7 +770,10 @@ fn main() {
     let gaps = games.iter().filter(|g| g.rules_gap).count();
     let nodes: u64 = games.iter().map(|g| g.nodes).sum();
     // Same games, same digest: for checking that threads change nothing.
-    let digest = games.iter().flat_map(|g| g.line.iter()).flat_map(|m| m.bytes().chain(*b" "))
+    let digest = games
+        .iter()
+        .flat_map(|g| g.line.iter())
+        .flat_map(|m| m.bytes().chain(*b" "))
         .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
 
     println!();
@@ -797,11 +796,7 @@ fn main() {
     println!("exact optimum, all:   {avg_all_opt:.2} moves on average");
     let hard: Vec<&Game> = games.iter().filter(|g| moves_of(g.optimum) >= 5).collect();
     let hard_won = hard.iter().filter(|g| g.outcome == Outcome::Won).count();
-    println!(
-        "needing 5+ moves:     {hard_won}/{} won ({:.1}%)",
-        hard.len(),
-        pct(hard_won, hard.len())
-    );
+    println!("needing 5+ moves:     {hard_won}/{} won ({:.1}%)", hard.len(), pct(hard_won, hard.len()));
     let failed_games: Vec<&Game> = games.iter().filter(|g| g.outcome != Outcome::Won).collect();
     if !failed_games.is_empty() {
         println!(
@@ -831,24 +826,23 @@ fn main() {
     };
     let (r, o): (Vec<&Game>, Vec<&Game>) = games.iter().partition(on_road);
     let won_of = |v: &[&Game]| v.iter().filter(|g| g.outcome == Outcome::Won).count();
-    println!(
-        "lone king starting on the main road: {}/{} won; elsewhere {}/{} won",
-        won_of(&r),
-        r.len(),
-        won_of(&o),
-        o.len()
-    );
+    println!("lone king starting on the main road: {}/{} won; elsewhere {}/{} won", won_of(&r), r.len(), won_of(&o), o.len());
     let buckets: [(u32, u32); 6] = [(1, 1), (2, 4), (5, 7), (8, 10), (11, 13), (14, 99)];
     let by: Vec<String> = buckets
         .iter()
         .filter_map(|&(lo, hi)| {
-            let of: Vec<&Game> =
-                games.iter().filter(|g| (lo..=hi).contains(&moves_of(g.optimum))).collect();
+            let of: Vec<&Game> = games.iter().filter(|g| (lo..=hi).contains(&moves_of(g.optimum))).collect();
             if of.is_empty() {
                 return None;
             }
             let w = of.iter().filter(|g| g.outcome == Outcome::Won).count();
-            let name = if lo == hi { format!("{lo}") } else if hi == 99 { format!("{lo}+") } else { format!("{lo}-{hi}") };
+            let name = if lo == hi {
+                format!("{lo}")
+            } else if hi == 99 {
+                format!("{lo}+")
+            } else {
+                format!("{lo}-{hi}")
+            };
             Some(format!("{name}: {w}/{}", of.len()))
         })
         .collect();

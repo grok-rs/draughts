@@ -1,16 +1,19 @@
-"""Draws the bar charts of the README into assets/, light and dark: python3 lab/charts.py
+"""Draws the charts of the README into assets/, light and dark: python3 lab/charts.py
 
 The numbers stand here, each with where it comes from, so that a chart can be checked and drawn again.
 """
 
+import json
+import math
 from pathlib import Path
 
 import stats
 
-ASSETS = Path(__file__).resolve().parent.parent / "assets"
+LAB = Path(__file__).resolve().parent
+ASSETS = LAB.parent / "assets"
 THEMES = {
-    "light": dict(paper="#ffffff", ink="#191919", soft="#666666", grid="#e7e7e7", axis="#9a9a9a", bar="#257de0", old="#b4b4b4"),
-    "dark": dict(paper="#0d1117", ink="#efefef", soft="#a3a3a3", grid="#262c36", axis="#6b7280", bar="#338ced", old="#6b7280"),
+    "light": dict(paper="#ffffff", ink="#191919", soft="#666666", grid="#e7e7e7", axis="#9a9a9a", bar="#257de0", old="#b4b4b4", other="#8c8c8c", bad="#f47230"),
+    "dark": dict(paper="#0d1117", ink="#efefef", soft="#a3a3a3", grid="#262c36", axis="#6b7280", bar="#338ced", old="#6b7280", other="#7d8590", bad="#e76624"),
 }
 FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans,Helvetica,Arial,sans-serif"
 
@@ -29,6 +32,15 @@ UNDER = {1: "14 M positions", 2: "46 M", 3: "150 M", 4: "152 M", 5: "302 M, deep
 # Endings of three to five pieces against a perfect opponent, 100,000 nodes a move, 120 games each, 23 December 2026: half-moves
 # lost against perfect play, a win given away counting as 60, with the 95% margin. The website's engine of 22 December, champion 6.
 ENDINGS = {"Lost endings: given up too early": ((6.22, 1.38), (1.08, 0.47)), "Won endings: won too late": ((7.38, 2.69), (5.25, 1.60))}
+
+# Ways to play the first half-moves, `shashki perft 13`.
+WAYS = [7, 49, 302, 1469, 7482, 37986, 190146, 929899, 4570586, 22444032, 110917189, 544770444, 2673979569]
+# Positions champion 6 looks at from the start until a search of 1, 2, ... half-moves is done: the options of the website,
+# 16 MB hash, one thread, no tables, 27 December 2026.
+LOOKED = [
+    9, 60, 238, 614, 1262, 2441, 3772, 7703, 11177, 44493, 85544, 100613, 159255, 258419, 370461, 544302, 941723, 1334086, 2036041,
+    2920220, 5091230, 6762604, 9136015, 12091839,
+]  # fmt: skip
 
 
 class Chart:
@@ -50,9 +62,15 @@ class Chart:
 
     def bar(self, x, value, margin, says, color="bar"):
         top, base = self.y(value), self.y(0)
-        self.parts.append(f'<path d="M{x - 23:.1f} {base:.0f}V{top + 4:.1f}q0 -4 4 -4h38q4 0 4 4V{base:.0f}z" fill="{self.c[color]}"/>')
+        self.parts.append(f'<path d="M{x - 14:.1f} {base:.0f}V{top + 4:.1f}q0 -4 4 -4h20q4 0 4 4V{base:.0f}z" fill="{self.c[color]}"/>')
         self.parts.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{self.y(max(value - margin, 0)):.1f}" y2="{self.y(value + margin):.1f}" stroke="{self.c["ink"]}" stroke-width="1.5"/>')
         self.text(x, self.y(value + margin) - 8, says, size=14, anchor="middle", weight=600)
+
+    def line(self, d, color, width=1.0, more=""):
+        self.parts.append(f'<path d="{d}" fill="none" stroke="{self.c[color]}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round"{more}/>')
+
+    def dot(self, x, y, color, r=4.5):
+        self.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{self.c[color]}" stroke="{self.c["paper"]}" stroke-width="2"/>')
 
     def save(self, path):
         head = f'<svg xmlns="http://www.w3.org/2000/svg" width="820" height="{self.height}" viewBox="0 0 820 {self.height}" role="img" aria-label="{self.label}" font-family="{FONT}"><title>{self.label}</title>'
@@ -60,7 +78,7 @@ class Chart:
 
 
 def ladder(theme):
-    c = Chart(theme, "Six generations of self-play", "Elo over the hand-written evaluation it began with, 1,000 games each, with 95% margins",
+    c = Chart(theme, "Six champions against the rules they began with", "Elo over the hand-written evaluation, 1,000 games each, with 95% margins",
               "Elo of champions 1 to 6 over the hand-written evaluation")
     found = {n: stats.elo(p) for n, p in LADDER.items()}
     top = 50 * (int(max(e + m for e, m in found.values())) // 50 + 1)
@@ -86,8 +104,69 @@ def endings(theme):
     c.save(ASSETS / f"endings-{theme}.svg")
 
 
+def tree(theme):
+    c = Chart(theme, "What the engine does not look at", "From the start of a game, by half-moves ahead. Each line of the grid is a hundred times the one below",
+              "Ways to play 13 half-moves: 2.7 billion. Positions champion 6 looks at for the same depth: 159 thousand", 440)  # fmt: skip
+    left, right, top, base = 70, 780, 88, 384
+    x = lambda n: left + (right - left) * n / 25
+    y = lambda v: base - (base - top) * math.log10(v) / 10
+    for power, says in ((0, "1"), (2, "100"), (4, "10,000"), (6, "1 million"), (8, "100 million"), (10, "10 billion")):
+        c.line(f"M{left} {y(10**power):.1f}H{right}", "grid" if power else "axis")
+        c.text(left + 2, y(10**power) - 6, says, "soft", 12)
+    for n in (5, 10, 15, 20):
+        c.text(x(n), base + 20, n, "soft", 12, "middle")
+    c.text(right, base + 20, "half-moves ahead", "soft", 12, "end")
+    for values, color, width in ((WAYS, "other", 2), (LOOKED, "bar", 2.5)):
+        c.line("M" + "L".join(f"{x(n):.1f} {y(v):.1f}" for n, v in enumerate(values, 1)), color, width)
+    n, ways, looked = len(WAYS), WAYS[-1], LOOKED[len(WAYS) - 1]
+    c.line(f"M{x(n):.1f} {y(ways) + 9:.1f}V{y(looked) - 9:.1f}", "soft", 1.5, ' stroke-dasharray="6 4"')
+    c.dot(x(n), y(ways), "other")
+    c.dot(x(n), y(looked), "bar")
+    c.text(x(n) + 12, y(ways) + 1, f"{ways / 1e9:.1f} billion ways to play {n} half-moves", size=14, weight=600)
+    c.text(x(n) + 12, (y(ways) + y(looked)) / 2 + 4, f"one position for every {round(ways / looked, -2):,.0f} ways", "soft", 13)
+    c.text(x(n) + 12, y(looked) + 24, f"{looked:,} positions looked at", size=14, weight=600)
+    c.dot(x(20), y(LOOKED[19]), "bar")
+    c.text(right, y(LOOKED[19]) + 28, "2.9 million for 20 half-moves, in 0.9 s", size=13, anchor="end")
+    c.save(ASSETS / f"tree-{theme}.svg")
+
+
+def experiments(theme):
+    """Every experiment of the public research log that was judged by games."""
+    found = json.loads((LAB / "notebooks" / "research-data.json").read_text())["experiments"]
+    c = Chart(theme, "A lower loss is not a stronger network", f"The first {len(found)} experiments of the research log. Each is judged by 600 to 5,400 games, with 95% margins",
+              "Elo of 28 experiments by how far they lowered the loss on positions held back: eight settings picked for a lower loss all lost, three that learned from positions inside the search gained", 480)  # fmt: skip
+    left, right, top, base = 64, 784, 92, 412
+    x = lambda v: left + (right - left) * (v + 4) / 24
+    y = lambda v: top + (base - top) * (15 - v) / 55
+    for v in range(-40, 11, 10):
+        c.line(f"M{left} {y(v):.1f}H{right}", "grid" if v else "axis", 1 if v else 1.5)
+        c.text(left - 10, y(v) + 4, f"{v:+d}".replace("-", "−") if v else "0", "soft", 12, "end")
+    c.text(left - 40, 80, "Elo against the recipe in use", "soft", 12)
+    for v in (0, 5, 10, 15, 20):
+        c.text(x(v), base + 20, f"{v}%" if v else "same loss", "soft", 12, "middle")
+    c.text(right, base + 40, "how much lower the loss on positions held back is than without the change", "soft", 12, "end")
+    kinds = {"other": [], "bad": [], "bar": []}
+    for e in found:
+        kinds["bad" if e["automatic"] else "bar" if "positions from searches" in e["title"] else "other"].append(e)
+    for color, some in kinds.items():
+        for e in some:
+            elo, margin = stats.elo(e["pairs"])
+            at = x(100 * e["gain"] / e["base"])
+            c.line(f"M{at:.1f} {y(elo - margin):.1f}V{y(elo + margin):.1f}", color, 1.5, ' opacity=".55"' if color == "other" else "")
+            c.dot(at, y(elo), color, 5)
+    c.text(x(7.6), y(-24), "Picked because the loss fell", size=14, weight=600)
+    c.text(x(7.6), y(-24) + 18, f"All {len(kinds['bad'])} scored below zero", "soft", 13)
+    c.text(right, y(-4), "Learned from positions inside the search", size=14, anchor="end", weight=600)
+    c.text(right, y(-4) + 18, f"Two of the {len(kinds['bar'])} passed the test, the only ones of all {len(found)}", "soft", 13, "end")
+    c.text(x(-3.6), y(-24), f"{len(kinds['other'])} other ideas", size=14, weight=600)
+    c.text(x(-3.6), y(-24) + 18, "None passed", "soft", 13)
+    c.save(ASSETS / f"experiments-{theme}.svg")
+
+
 if __name__ == "__main__":
     for theme in THEMES:
+        tree(theme)
+        experiments(theme)
         endings(theme)
         if LADDER:
             ladder(theme)

@@ -100,7 +100,8 @@ impl Judge {
         let plain = Options { hash_kb, ..Default::default() };
         self.solvers = vec![Engine::new(&plain).expect("memory for the search")];
         if network.is_some() {
-            let options = Options { hash_kb: 8 << 10, tables: self.tables.clone(), network: network.clone(), ..Default::default() };
+            let options =
+                Options { hash_kb: 8 << 10, tables: self.tables.clone(), network: network.clone(), ..Default::default() };
             self.second = Some(Engine::new(&options).expect("memory for the search"));
             self.solvers.push(Engine::new(&Options { network, ..plain }).expect("memory for the search"));
         }
@@ -181,7 +182,9 @@ impl Judge {
             }
             self.engine.new_game();
             let proof = self.closed_set(b, how);
-            if how.network && let Some(second) = &mut self.second {
+            if how.network
+                && let Some(second) = &mut self.second
+            {
                 std::mem::swap(&mut self.engine, second);
             }
             if let Some((inside, decisions)) = proof {

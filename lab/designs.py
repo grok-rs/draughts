@@ -229,7 +229,7 @@ def forward(plan, weights, views, k, rounded=False):
             # What goes on is the mean of the sums so far and of what the layer makes of them.
             if i:
                 layer = step(w[f"stack {i}"], Q_WEIGHT).reshape(members, BUCKETS, 2 * size, size)
-                every = torch.einsum("mbu,mkut->mbkt", active, layer).float()
+                every = torch.einsum("mbu,mkut->mbkt", active, layer).float()  # noqa: F821 (made in the turn before)
                 added = every.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
                 sums = down((sums + added) / 2, Q_IN)
             at = slice(i * BUCKETS * 2 * size, (i + 1) * BUCKETS * 2 * size)
@@ -581,7 +581,7 @@ def verdict(results):
 
     lines = [f"Loss below the plain network (width {PLAIN['width']}), in percent, with 95% intervals", ""]
     lines.append(f"{'design':<12}{'seeds':>6}{'all':>16}{'games':>16}{'searches':>16}{'not rounded':>16}")
-    good, ahead = [], {}
+    good = []
     for name in DESIGNS:
         if name == BASE or not gains(name, "loss"):
             continue

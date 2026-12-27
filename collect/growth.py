@@ -24,7 +24,7 @@ def chart(d,theme):
     line=' '.join(f'{x(t):.1f},{y(n):.1f}' for t,n in P+[[b,P[-1][1]]]); X,Y=x(b),y(P[-1][1])
     o.append(f'<path d="M{x(a):.1f},{B} L{line} L{X:.1f},{B}z" fill="{c["line"]}" opacity=".1"/><polyline points="{line}" fill="none" stroke="{c["line"]}" stroke-width="2" stroke-linejoin="round"/><circle cx="{X:.1f}" cy="{Y:.1f}" r="5" fill="{c["line"]}" stroke="{c["paper"]}" stroke-width="2"/>')
     t=f'{d["label"]} positions collected from self-play'; return f'<svg xmlns="http://www.w3.org/2000/svg" width="820" height="330" viewBox="0 0 820 330" role="img" aria-label="{t}" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans,Helvetica,Arial,sans-serif"><title>{t}</title>{"".join(o)}</svg>\n'
-def write(state): 
+def write(state):
     OUT.mkdir(exist_ok=True); d=data(state,time.time()); (OUT/'growth.json').write_text(json.dumps(d,separators=(',',':'))+'\n')
     for t in COLORS: (OUT/f'growth-{t}.svg').write_text(chart(d,t))
     status.write(state,OUT,d['label'],d.get('small',0)); return d

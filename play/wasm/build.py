@@ -1,4 +1,12 @@
-"""Produce a self-contained Vercel project with server-only engine assets."""
+"""Produce a self-contained Vercel project with server-only engine assets.
+
+    python3 play/wasm/build.py                the website, from the files that release.json names
+    python3 play/wasm/build.py --stand-ins    the same for tests, without the two files that are not public
+
+networks.py downloads the public files. With --stand-ins champion 5 plays for champion5-plus.bin, and the opening book has
+every legal move. Such a build is good for all checks, but not for people: its vercel.json makes every deployment fail.
+"""
+import argparse
 import hashlib
 import json
 import os
@@ -9,6 +17,8 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 PLAY = HERE.parent
 OUT = HERE / 'target/site'
+# Vercel runs this command before it deploys anything, and stops when it fails.
+REFUSED = {'buildCommand': 'echo "This build has stand-ins and is only for tests" && exit 1'}
 
 
 def linked(page):
@@ -18,26 +28,31 @@ def linked(page):
     return page.replace(puzzles, '<a href="/online">Online</a>' + puzzles).replace('</nav>', '<a href="/growth">Growth</a></nav>')
 
 
-def build():
+def build(stand_ins=False):
     release = json.loads((HERE/'release.json').read_text())
     net = PLAY.parent / 'shashki/nets/web-champion.bin'
     book = HERE/'book.json'
     bots = [(net.parent/'bots'/name, digest) for name, digest in release['bots_sha256'].items()]
-    for asset, digest in [(net,release['network_sha256']), (net.parent/'web-endings.bin',release['endings_sha256']), (book,release['book_sha256'])] + bots:
+    files = [(net,release['network_sha256']), (net.parent/'web-endings.bin',release['endings_sha256'])] + bots + [(book,release['book_sha256'])]
+    if stand_ins:
+        files = [(asset, release['stand_in'].get(asset.name, digest)) for asset, digest in files if asset != book]
+    for asset, digest in files:
         if hashlib.sha256(asset.read_bytes()).hexdigest() != digest:
             raise ValueError(f'Unexpected {asset.name} for {release["name"]}')
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
                     '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True)
-    # The composer of puzzles goes to the browser, so its messages must not name folders of this machine.
+    # The composer of puzzles goes to the browser, so its messages must not name folders of this machine, wherever this one is.
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown'],
-                   cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=.'))
+                   cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=. --remap-path-prefix={PLAY.parent}=.'))
     for folder in ('api','public','private'):
         (OUT/folder).mkdir(parents=True, exist_ok=True)
+    if stand_ins:  # first of all, in case that the build stops half-way over a real one
+        (OUT/'vercel.json').write_text(json.dumps(REFUSED))
     shutil.copyfile(HERE/'target/wasm32-unknown-unknown/release/champion.wasm', OUT/'private/champion.wasm')
     shutil.copyfile(HERE/'game.mjs', OUT/'api/game.mjs')
     for folder, asset in [('public','openings'), ('private','openings'), ('public','women'), ('private','book')]:
         source = book if asset == 'book' else PLAY/f'{asset}.json'
-        data = json.loads(source.read_text())
+        data = {} if stand_ins and asset == 'book' else json.loads(source.read_text())
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
     shutil.copyfile(HERE/'composer/target/wasm32-unknown-unknown/release/composer.wasm', OUT/'public/composer.wasm')
     puzzles = json.loads((PLAY.parent/'puzzles/puzzles.json').read_text())
@@ -51,7 +66,7 @@ def build():
     (OUT/'public/puzzles.html').write_text(linked(page))
     for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
-    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + '</span> · <span>Endgames by principle, no tables')
+    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + (' (stand-ins)' if stand_ins else '') + '</span> · <span>Endgames by principle, no tables')
     page = page.replace('id="prove"', 'id="prove" hidden')
     # The website has no prover: play.py starts it as a program beside the engine.
     assert page.count('id="proving"') == 1
@@ -74,9 +89,14 @@ def build():
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
                      dict(source='/growth',destination='/growth.html'), dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
                   + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])
+    if stand_ins:
+        config = {**REFUSED, **config}
+        subprocess.run(['node', HERE/'stand-in-book.mjs'], check=True)
     (OUT/'vercel.json').write_text(json.dumps(config, indent=2))
     print(OUT)
 
 
 if __name__ == '__main__':
-    build()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--stand-ins', action='store_true', help='for tests: without the two files that are not public')
+    build(parser.parse_args().stand_ins)

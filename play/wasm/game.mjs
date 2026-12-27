@@ -4,12 +4,16 @@ import {join} from "node:path";
 const module = new WebAssembly.Module(readFileSync(join(process.cwd(), "private/champion.wasm")));
 const book = JSON.parse(readFileSync(join(process.cwd(), "private/book.json"), "utf8"));
 
-const start = () => new WebAssembly.Instance(module).exports;
-function run(input, nodes, wasm = start()) {
+// One instance answers all requests. A new one has 13 MB of networks to copy and one to read: with it a request of 25,000
+// nodes takes 60% longer. The answers are the same, see `Net` in src/lib.rs. One that fails is never asked again.
+let wasm;
+function run(input, nodes) {
   const bytes = Buffer.from(input);
   if (bytes.length > 32768) throw new Error("Game too long");
+  wasm ??= new WebAssembly.Instance(module).exports;
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
-  const len = wasm.run(bytes.length, nodes);
+  let len;
+  try { len = wasm.run(bytes.length, nodes); } catch (error) { wasm = undefined; throw error; }
   if (!len) throw new Error("Invalid position, move or finished game");
   return Buffer.from(wasm.memory.buffer, wasm.output(), len).toString().split("\n");
 }
@@ -47,10 +51,9 @@ export function listed(fen, legal) {
 export function line({fen, moves: written}) {
   if (!field(fen) || !Array.isArray(written) || written.length > 512
       || !written.every(m => typeof m === "string" && /^(#[1-9]\d{0,2}|[a-h][1-8]?([a-h][1-8]){1,12})$/.test(m))) throw new Error("Invalid position or move list");
-  const wasm = start();
   let left = 4 * written.length + 100, best = [], whole = null, doubt = null;
   const look = moves => {
-    const [position, result, legal] = run([fen, ...moves].join("\n"), 0, wasm);
+    const [position, result, legal] = run([fen, ...moves].join("\n"), 0);
     return {fen: position, moves: legal ? legal.split(" ") : [], result};
   };
   const walk = states => {

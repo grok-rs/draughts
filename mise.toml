@@ -1,0 +1,34 @@
+# For who uses mise (https://mise.jdx.dev): in this folder Rust and Node have the versions of CI, and `mise run` lists the
+# commands below. Once in a clone: `mise trust && mise install`. Nobody needs it. What is yours alone goes into
+# mise.local.toml, which git leaves out.
+[tools]
+rust = "1.100.1"  # as in ci.yml, which .github/scripts/complete.py compares. No rust-toolchain.toml: the collection would obey it
+node = "26"       # for the website and its tests
+
+[tasks.build]
+description = "The engine, for this computer"
+dir = "shashki"
+run = "cargo build --release --locked"
+
+[tasks.play]
+description = "A board in the browser, against the engine"
+depends = ["build"]
+run = "python3 play/play.py"
+
+[tasks.test]
+description = "The tests of the engine"
+dir = "shashki"
+run = "cargo test --locked"
+
+[tasks.check]
+description = "What CI checks in seconds, on all files"
+run = "prek run --all-files"
+
+[tasks.website]
+description = "Build the website without the private files, and check it"
+run = [
+  "rustup target add wasm32-unknown-unknown",
+  "python3 play/wasm/networks.py",
+  "python3 play/wasm/build.py --stand-ins",
+  "node play/wasm/check.mjs",
+]

@@ -1,0 +1,26 @@
+name: An idea or a result
+description: Something the engine, the website or the lab could do better, or a match, a measurement or a network of your own.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: The idea or the result
+      description: >-
+        What it is, and what gets better by it: for whom, or by how much. English, Ukrainian or Russian, as you like.
+    validations:
+      required: true
+  - type: textarea
+    id: known
+    attributes:
+      label: What is known already
+      description: >-
+        What you measured or read, and how: numbers, commands, machine, version. An idea without numbers is welcome too.
+        Much was tried before, see "What failed" in the README.
+  - type: dropdown
+    id: who
+    attributes:
+      label: Would you like to do it yourself?
+      options:
+        - "Yes"
+        - With some help
+        - "No"

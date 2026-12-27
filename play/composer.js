@@ -2,7 +2,7 @@
 // itself. Now and then it tells how many boards it has tried, and the best proved puzzle when there is a better one.
 const PATIENCE = 25000;  // ms without any proved puzzle after which it begins with other ideas
 
-onmessage = async ({data: {seed, shortest}}) => {
+self.onmessage = async ({data: {seed, shortest}}) => {
   try {
     const answer = await fetch("/composer.wasm");
     if (!answer.ok) throw new Error("The composer is not built, see play/README.md.");

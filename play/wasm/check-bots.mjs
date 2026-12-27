@@ -5,15 +5,16 @@ import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs'), {bots, think} = await import('./target/site/private/bots.mjs');
 const module = new WebAssembly.Module(readFileSync('private/champion.wasm'));
+const fresh = () => new WebAssembly.Instance(module).exports, kept = fresh();
 // What the engine itself says: the move, the depth and the nodes it took.
-function engine(fen, bot) {
-  const wasm = new WebAssembly.Instance(module).exports, bytes = Buffer.from(fen);
+function engine(fen, bot, wasm = fresh()) {
+  const bytes = Buffer.from(fen);
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
   const length = wasm.think(bytes.length, bot);
   return length ? Buffer.from(wasm.memory.buffer, wasm.output(), length).toString().split('\n') : null;
 }
 const most = [60, 600, 25000, 25000, 25000, 25000, 25000, 100000, 220000];  // the last takes more for a move in doubt
-assert.equal(bots.length, most.length);
+assert.equal(bots.length, most.length, 'A new bot needs its most nodes in the list `most` of check-bots.mjs');
 assert.equal(new Set(bots.map(b => b.id)).size, bots.length);
 for (const {id, name, about} of bots) assert.ok(/^[a-z]+\d?$/.test(id) && name && about.length < 120);
 for (const beyond of [bots.length, -1]) assert.equal(engine('W:Wa1:Bh8', beyond), null);
@@ -29,7 +30,8 @@ for (let i = 0; i < 90; i++) {
   const fen = `${'WB'[random(2)]}:W${side('8')}:B${side('1')}`, {moves, result} = game('state', {fen, moves: []});
   for (const [bot, {id}] of bots.entries()) {
     if (result !== '*') { assert.throws(() => think(id, fen, [])); continue; }
-    const [move, , nodes] = engine(fen, bot), answer = think(id, fen, []);
+    const said = engine(fen, bot), [move, , nodes] = said, answer = think(id, fen, []);
+    assert.deepEqual(engine(fen, bot, kept), said, `${id} ${fen}: other answers than of a new instance`);
     assert.ok(moves.includes(move) && moves.includes(answer.move) && answer.depth >= 0 && answer.ms > 0, `${id} ${fen}`);
     assert.ok(+nodes <= most[bot], `${id} ${fen} ${nodes}`);
     asked++; slowest = Math.max(slowest, answer.ms);
