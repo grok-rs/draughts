@@ -71,7 +71,11 @@ impl core::str::FromStr for Position {
                 if (board.white | board.black) & bit != 0 {
                     return Err(bad(format!("square used twice: {item}")));
                 }
-                if white { board.white |= bit } else { board.black |= bit }
+                if white {
+                    board.white |= bit
+                } else {
+                    board.black |= bit
+                }
                 if king {
                     board.kings |= bit;
                 }
@@ -124,8 +128,20 @@ impl Board {
                 let bit = 1u32 << square(file, rank);
                 let king = self.kings & bit != 0;
                 out.push(match (self.white & bit != 0, self.black & bit != 0) {
-                    (true, _) => if king { 'O' } else { 'o' },
-                    (_, true) => if king { 'X' } else { 'x' },
+                    (true, _) => {
+                        if king {
+                            'O'
+                        } else {
+                            'o'
+                        }
+                    }
+                    (_, true) => {
+                        if king {
+                            'X'
+                        } else {
+                            'x'
+                        }
+                    }
                     _ => '.',
                 });
             }
@@ -181,8 +197,7 @@ fn any_path(b: &Board, side: Color, m: Move, visit: &mut dyn FnMut(&[u32]) -> bo
     }
     let last_rank = if side == Color::White { RANK_8 } else { RANK_1 };
     let king = b.kings & m.from_bit() != 0;
-    let mut walk =
-        Walk { occupied: b.occupied() & !m.from_bit(), last_rank, to: m.to(), path: Vec::new(), visit };
+    let mut walk = Walk { occupied: b.occupied() & !m.from_bit(), last_rank, to: m.to(), path: Vec::new(), visit };
     walk.go(m.from(), king, m.captured())
 }
 
@@ -213,11 +228,8 @@ impl Position {
     /// be left out as long as the move stays unambiguous.
     pub fn parse_move(&self, text: &str) -> Result<Move, ParseError> {
         let compact: String = text.chars().filter(|c| c.is_ascii_alphanumeric() && *c != 'x').collect();
-        let squares: Option<Vec<u32>> = compact
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| core::str::from_utf8(pair).ok().and_then(parse_square))
-            .collect();
+        let squares: Option<Vec<u32>> =
+            compact.as_bytes().chunks(2).map(|pair| core::str::from_utf8(pair).ok().and_then(parse_square)).collect();
         let Some([from, steps @ ..]) = squares.as_deref().filter(|s| s.len() >= 2) else {
             return Err(ParseError::NotAMove(text.into()));
         };

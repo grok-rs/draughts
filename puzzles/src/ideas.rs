@@ -76,8 +76,7 @@ pub struct Story {
 /// Squares a capture passes over or lands on, for any one way to play it.
 fn route(b: &Board, m: Move) -> u32 {
     let text = shashki::Position { board: *b, side: shashki::Color::White, quiet_plies: 0 }.move_text(m);
-    let squares: Vec<u32> =
-        text.split([':', '-']).filter_map(shashki::bitboard::parse_square).collect();
+    let squares: Vec<u32> = text.split([':', '-']).filter_map(shashki::bitboard::parse_square).collect();
     let mut set = 0;
     for pair in squares.windows(2) {
         for d in 0..4 {

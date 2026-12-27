@@ -273,7 +273,20 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let next_check = if main { CHECK_INTERVAL.min(budget.nodes) } else { STOP_INTERVAL };
         memory.killers = [[Move::NONE; 2]; MAX_PLY];
         let covered = shared.tables.map_or(0, Tables::max_pieces);
-        Searcher { shared, table: shared.table, memory, budget, main, nodes: 0, flushed: 0, next_check, stopped: false, covered, stubborn: false, reducing: true }
+        Searcher {
+            shared,
+            table: shared.table,
+            memory,
+            budget,
+            main,
+            nodes: 0,
+            flushed: 0,
+            next_check,
+            stopped: false,
+            covered,
+            stubborn: false,
+            reducing: true,
+        }
     }
 
     /// Looks at what the root, `S` to move, asks of the search.
@@ -303,8 +316,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             Color::Black => self.begin::<Black>(&root.board),
         }
 
-        let mut list: Vec<RootMove> =
-            moves.into_iter().map(|mv| RootMove { mv, score: -INFINITE, pv: vec![mv] }).collect();
+        let mut list: Vec<RootMove> = moves.into_iter().map(|mv| RootMove { mv, score: -INFINITE, pv: vec![mv] }).collect();
         let mut score = 0;
         let paced = self.main && self.memory.params.pace != 0 && self.budget.nodes < u64::MAX && root.board.piece_count() > 7;
         let mut pace = paced.then(|| Pace::new(self.budget.nodes));
@@ -591,7 +603,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
         let old_alpha = alpha;
         // Asked again for every move, so what does not change is made before.
-        let futile = if careful || capturing || PV || !shallow { i32::MAX } else { estimate + futility_base + futility_slope * depth };
+        let futile =
+            if careful || capturing || PV || !shallow { i32::MAX } else { estimate + futility_base + futility_slope * depth };
         let reducing = !capturing && (2..=24).contains(&depth) && self.reducing;
 
         let mut best = -INFINITE;
@@ -632,19 +645,47 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             let mut score;
             if searched == 0 {
                 // An extension belongs to the table move, which comes first.
-                score = -self.search::<S::Opp, PV>(&board, child_key, child_clock, new_depth + extension, ply + 1, -beta, -alpha, NO_MOVE);
+                score = -self.search::<S::Opp, PV>(
+                    &board,
+                    child_key,
+                    child_clock,
+                    new_depth + extension,
+                    ply + 1,
+                    -beta,
+                    -alpha,
+                    NO_MOVE,
+                );
             } else {
                 if PV {
                     // A null-window search writes no line. If its score is
                     // final, the one of an earlier move must not be taken.
                     self.memory.pv[ply + 1].len = 0;
                 }
-                score = -self.search::<S::Opp, false>(&board, child_key, child_clock, new_depth - reduction, ply + 1, -alpha - 1, -alpha, NO_MOVE);
+                score = -self.search::<S::Opp, false>(
+                    &board,
+                    child_key,
+                    child_clock,
+                    new_depth - reduction,
+                    ply + 1,
+                    -alpha - 1,
+                    -alpha,
+                    NO_MOVE,
+                );
                 if (score > alpha) & (reduction > 0) {
-                    score = -self.search::<S::Opp, false>(&board, child_key, child_clock, new_depth, ply + 1, -alpha - 1, -alpha, NO_MOVE);
+                    score = -self.search::<S::Opp, false>(
+                        &board,
+                        child_key,
+                        child_clock,
+                        new_depth,
+                        ply + 1,
+                        -alpha - 1,
+                        -alpha,
+                        NO_MOVE,
+                    );
                 }
                 if PV && score > alpha && score < beta {
-                    score = -self.search::<S::Opp, true>(&board, child_key, child_clock, new_depth, ply + 1, -beta, -alpha, NO_MOVE);
+                    score =
+                        -self.search::<S::Opp, true>(&board, child_key, child_clock, new_depth, ply + 1, -beta, -alpha, NO_MOVE);
                 }
             }
             if self.stopped {
@@ -714,7 +755,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         if let Some(score) = self.settled::<S>(b, capturing, seen, ply) {
             return score;
         }
-        if capturing { self.exchange::<S>(b, ply, alpha, beta) } else {
+        if capturing {
+            self.exchange::<S>(b, ply, alpha, beta)
+        } else {
             let score = self.evaluate::<S>(b, ply);
             self.fade::<S>(b, score, clock)
         }
@@ -1000,12 +1043,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
 }
 
 /// Iterative deepening. Returns the moves, best first.
-pub fn search<E: Evaluator>(
-    shared: &Shared,
-    memory: &mut Memory<E>,
-    task: Task,
-    report: impl FnMut(Iteration),
-) -> Vec<RootMove> {
+pub fn search<E: Evaluator>(shared: &Shared, memory: &mut Memory<E>, task: Task, report: impl FnMut(Iteration)) -> Vec<RootMove> {
     let Task { root, game, moves, first_depth, budget, main } = task;
     Searcher::new(shared, memory, budget, main).run(root, game, moves, first_depth, report)
 }
@@ -1212,11 +1250,14 @@ mod tests {
     #[test]
     fn draws_are_those_of_the_rules() {
         let table = Table::new(64).unwrap();
-        let shared = Shared { table: &table, tables: None, cancel: None, stop: AtomicBool::new(false), nodes: OwnLine(AtomicU64::new(0)) };
+        let shared =
+            Shared { table: &table, tables: None, cancel: None, stop: AtomicBool::new(false), nodes: OwnLine(AtomicU64::new(0)) };
         let mut memory = Memory::new(Handcrafted, Params::default());
         let mut rng = Rng(77);
         let mut reasons = std::collections::BTreeMap::new();
-        for start in ["W:WKa1,Ka3:BKh6", "B:WKa1,Ka3,Kc1:BKh6", "W:WKa1,Kc1,Ke1,a3:BKh6", "W:WKg1,a3:BKb8,h6", "B:WKg1,a1,a3:BKb8,h6,h8"] {
+        for start in
+            ["W:WKa1,Ka3:BKh6", "B:WKa1,Ka3,Kc1:BKh6", "W:WKa1,Kc1,Ke1,a3:BKh6", "W:WKg1,a3:BKb8,h6", "B:WKg1,a1,a3:BKb8,h6,h8"]
+        {
             for _ in 0..60 {
                 let mut p: Position = start.parse().unwrap();
                 let mut history = vec![p];
@@ -1312,7 +1353,11 @@ mod tests {
                     .filter(|p| found[&(p.board, p.side)].is_none())
                     .filter(|p| {
                         let after: Vec<_> = p.legal_moves().into_iter().map(|m| value(&found, &p.make(m))).collect();
-                        if plies % 2 == 1 { after.contains(&Some(plies - 1)) } else { after.iter().all(|a| a.is_some_and(|a| a % 2 == 1)) }
+                        if plies % 2 == 1 {
+                            after.contains(&Some(plies - 1))
+                        } else {
+                            after.iter().all(|a| a.is_some_and(|a| a % 2 == 1))
+                        }
                     })
                     .map(|p| (p.board, p.side))
                     .collect();
@@ -1374,11 +1419,18 @@ mod tests {
                 continue;
             }
             for depth in 1..=4 {
-                let shared = Shared { table: &table, tables: None, cancel: None, stop: AtomicBool::new(false), nodes: OwnLine(AtomicU64::new(0)) };
+                let shared = Shared {
+                    table: &table,
+                    tables: None,
+                    cancel: None,
+                    stop: AtomicBool::new(false),
+                    nodes: OwnLine(AtomicU64::new(0)),
+                };
                 let budget = Budget { depth, nodes: u64::MAX, soft: None, hard: None };
                 let list = Searcher::new(&shared, &mut memory, budget, true).run(&root, &[], moves.clone(), 1, |_| {});
                 let (score, next) = (list[0].score, root.make(list[0].mv));
-                let left = if next.board.white == 0 || next.board.black == 0 { Some(0) } else { solved.0[&(next.board, next.side)] };
+                let left =
+                    if next.board.white == 0 || next.board.black == 0 { Some(0) } else { solved.0[&(next.board, next.side)] };
                 assert_eq!(left, Some(plies - 1), "{root} at depth {depth}: {}", root.move_text(list[0].mv));
                 assert_eq!(score > 0, plies % 2 == 1, "{root}: {score}");
                 let seen = if is_decisive(score) { WIN - score.abs() } else { crate::eval::ends::plies(score).unwrap() as i32 };

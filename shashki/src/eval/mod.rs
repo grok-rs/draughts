@@ -27,7 +27,13 @@ pub trait Evaluator {
     /// any other is put through `then`. Both must always say the same of one
     /// board and side, so that `Cached` can keep the result.
     #[inline(always)]
-    fn judged<S: Side>(&mut self, b: &Board, ply: usize, first: impl FnOnce() -> Option<i32>, then: impl FnOnce(i32) -> i32) -> i32 {
+    fn judged<S: Side>(
+        &mut self,
+        b: &Board,
+        ply: usize,
+        first: impl FnOnce() -> Option<i32>,
+        then: impl FnOnce(i32) -> i32,
+    ) -> i32 {
         first().unwrap_or_else(|| then(self.evaluate::<S>(b, ply)))
     }
 

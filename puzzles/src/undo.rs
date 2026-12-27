@@ -1,7 +1,7 @@
 //! Moves backwards: positions from which a move leads to a given one. Each is checked with the move generator.
 
-use crate::random::Random;
 use crate::ideas::neighbour;
+use crate::random::Random;
 use shashki::bitboard::{Bits, RANK_1, RANK_8};
 use shashki::board::{Black, White};
 use shashki::{Board, Color, Position};

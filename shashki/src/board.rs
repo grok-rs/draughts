@@ -90,11 +90,7 @@ impl Board {
     /// seen by the other player.
     #[inline(always)]
     pub fn flipped(&self) -> Board {
-        Board {
-            white: self.black.reverse_bits(),
-            black: self.white.reverse_bits(),
-            kings: self.kings.reverse_bits(),
-        }
+        Board { white: self.black.reverse_bits(), black: self.white.reverse_bits(), kings: self.kings.reverse_bits() }
     }
 
     /// Plays a move generated for `S` on this board.
@@ -107,11 +103,7 @@ impl Board {
         let own = self.own::<S>() ^ from ^ to;
         let enemy = self.enemy::<S>() & keep;
         let kings = (self.kings & keep & !from) | (m.king_after() << m.to());
-        if S::WHITE {
-            Board { white: own, black: enemy, kings }
-        } else {
-            Board { white: enemy, black: own, kings }
-        }
+        if S::WHITE { Board { white: own, black: enemy, kings } } else { Board { white: enemy, black: own, kings } }
     }
 
     /// Well-formed: no square holds two pieces, no man stands on its

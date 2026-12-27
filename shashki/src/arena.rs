@@ -88,9 +88,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
             "--nodes" | "--movetime" | "--depth" => c.pace = Pace::Fixed(format!("{} {}", &flag[2..], number()?)),
             "--tc" => {
                 let (base, inc) = value.split_once('+').unwrap_or((value, "0"));
-                let seconds = |s: &str| {
-                    s.parse().ok().and_then(|s| Duration::try_from_secs_f64(s).ok()).ok_or_else(bad)
-                };
+                let seconds = |s: &str| s.parse().ok().and_then(|s| Duration::try_from_secs_f64(s).ok()).ok_or_else(bad);
                 c.pace = Pace::Clock(seconds(base)?, seconds(inc)?);
             }
             "--random-plies" => c.random_plies = number()?,
@@ -270,9 +268,7 @@ fn play(players: [&mut Player; 2], opening: &[Move], pace: &Pace, usage: &mut [U
         let p = history[history.len() - 1];
         let turn = p.side as usize;
         let plies = history.len() - 1;
-        let end = |white: f64, reason: &str, fault: bool| {
-            Ok(Outcome { white, reason: reason.into(), plies, fault })
-        };
+        let end = |white: f64, reason: &str, fault: bool| Ok(Outcome { white, reason: reason.into(), plies, fault });
         let lost = if p.side == Color::White { 0.0 } else { 1.0 };
         if p.legal_moves().is_empty() {
             return end(lost, "no moves", false);
@@ -416,7 +412,11 @@ fn summary(c: &Config, t: &Tally) -> String {
     let (elo, margin) = s.elo();
     let mut text = format!(
         "{} games  +{} ={} -{}  pairs {:?}  Elo {elo:+.1} ± {margin:.1}",
-        s.wins + s.draws + s.losses, s.wins, s.draws, s.losses, s.pairs
+        s.wins + s.draws + s.losses,
+        s.wins,
+        s.draws,
+        s.losses,
+        s.pairs
     );
     if let Some((a, b)) = c.sprt {
         text.push_str(&format!("  LLR {:.2}", s.llr(a, b)));
@@ -532,7 +532,13 @@ mod tests {
         for _ in 0..pairs {
             let mut game = || {
                 let x = (random(seed) >> 11) as f64 / (1u64 << 53) as f64;
-                if x < win { 1.0 } else if x < win + 0.5 { 0.5 } else { 0.0 }
+                if x < win {
+                    1.0
+                } else if x < win + 0.5 {
+                    0.5
+                } else {
+                    0.0
+                }
             };
             score.add_pair([game(), game()]);
         }

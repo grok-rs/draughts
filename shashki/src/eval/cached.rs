@@ -110,7 +110,13 @@ impl<E: Evaluator> Evaluator for Cached<E> {
     }
 
     #[inline(always)]
-    fn judged<S: Side>(&mut self, b: &Board, ply: usize, first: impl FnOnce() -> Option<i32>, then: impl FnOnce(i32) -> i32) -> i32 {
+    fn judged<S: Side>(
+        &mut self,
+        b: &Board,
+        ply: usize,
+        first: impl FnOnce() -> Option<i32>,
+        then: impl FnOnce(i32) -> i32,
+    ) -> i32 {
         let question = Entry::question::<S>(b);
         let Line(line) = &mut self.lines[question.place()];
         let [one, two, three, four] = *line;

@@ -18,11 +18,12 @@ Pull requests are welcome, also from forks and as drafts. Small ones are read so
 - It also gets an **Engine report** in the summary of its run, with the cost of a node in detail. No merge waits for it.
 - CI has no secrets and no file that is not public. `python3 play/wasm/networks.py` and then
   `python3 play/wasm/build.py --stand-ins` build the website without them, for tests.
-- The Rust crates have no dependencies, and that should stay. The code has its own style: please do not run `cargo fmt`.
+- The Rust crates have no dependencies, and that should stay. `cargo fmt` gives Rust its form. The
+  rest is dense on purpose: please no formatter there.
 - A change of the move generator needs its proofs, see [proofs](proofs/README.md).
 - Before a change in `collect/`, run its rehearsals, as the job `collect` does. After a merge it is at work within minutes.
 - Pull requests are merged as one commit, which gets the title of the pull request. So a title says what it is about and then
   what changes: `Explore: the moves sorted by estimate`. The areas are Engine, Endgame tables, Puzzles, Proofs, Website, Explore,
-  Prove, Online, Lab, Collection, CI and README. The check **Title** looks at it, but no merge waits for it. A draft may have any
+  Prove, Online, Lab, Collection, CI and README. The check **Title** has to be green, too. A draft may have any
   title, and so may your commits inside of the pull request.
 - A merge does not update the website. The owner deploys it.

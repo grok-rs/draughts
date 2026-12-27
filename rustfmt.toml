@@ -1,0 +1,6 @@
+# The dense style of this code, as near as rustfmt gets to it: long lines, and nothing broken up that fits on one of them.
+# `cargo fmt` in the folder of a crate does it. Not for proofs/verus: that is Verus, with marks that proofs/verus/check.py reads.
+edition = "2024"  # also for a rustfmt that is given files instead of a crate
+max_width = 130
+use_small_heuristics = "Max"
+short_array_element_width_threshold = 40  # lists of positions and moves fill their lines instead of having one each

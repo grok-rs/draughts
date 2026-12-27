@@ -8,7 +8,7 @@
 //! Every list holds each distinct *outcome* once (see [`Move`]).
 
 use crate::bitboard::{Bits, FILE_A, FILE_H, INNER, RAY};
-use crate::board::{Board, Color, Position, Side, White, Black};
+use crate::board::{Black, Board, Color, Position, Side, White};
 use crate::moves::{Move, MoveList};
 use crate::tables::line_entry;
 
@@ -61,8 +61,7 @@ pub fn has_capture<S: Side>(b: &Board) -> bool {
 pub fn has_quiet<S: Side>(b: &Board) -> bool {
     let occ = b.occupied();
     let (l, r) = man_targets::<S>(b.own::<S>() & !b.kings, !occ);
-    l | r != 0
-        || Bits(b.own::<S>() & b.kings).any(|sq| king_reach(sq, occ) != 0)
+    l | r != 0 || Bits(b.own::<S>() & b.kings).any(|sq| king_reach(sq, occ) != 0)
 }
 
 /// Whether the side `S` has any legal move.
@@ -119,13 +118,7 @@ fn list_or_count_captures<S: Side, const LIST: bool>(b: &Board, list: &mut MoveL
 /// piece just captured. So `origins` of the unchanged board is exact here, and
 /// only real multi-jumps and promotions need the recursive search.
 #[inline(never)]
-fn men_captures<S: Side, const LIST: bool>(
-    men: u32,
-    origins: [u32; 4],
-    enemy: u32,
-    occ: u32,
-    list: &mut MoveList,
-) -> u32 {
+fn men_captures<S: Side, const LIST: bool>(men: u32, origins: [u32; 4], enemy: u32, occ: u32, list: &mut MoveList) -> u32 {
     let continues = union(origins) | S::PROMOTION;
     let landings = [
         (men & origins[0]).rotate_left(14),

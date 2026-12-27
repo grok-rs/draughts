@@ -28,8 +28,8 @@ use shashki::score::{EVAL_LIMIT, TABLE_WIN, WIN, is_decisive};
 use std::error::Error;
 use std::fmt::Write as _;
 use std::io::{BufRead, Write as _};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 

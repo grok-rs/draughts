@@ -46,7 +46,10 @@ fn captured_pieces_block_until_the_move_ends() {
 
 #[test]
 fn kings_fly() {
-    expect("W:WKd4:B", &["d4-c3", "d4-b2", "d4-a1", "d4-e5", "d4-f6", "d4-g7", "d4-h8", "d4-c5", "d4-b6", "d4-a7", "d4-e3", "d4-f2", "d4-g1"]);
+    expect(
+        "W:WKd4:B",
+        &["d4-c3", "d4-b2", "d4-a1", "d4-e5", "d4-f6", "d4-g7", "d4-h8", "d4-c5", "d4-b6", "d4-a7", "d4-e3", "d4-f2", "d4-g1"],
+    );
     expect("W:WKa1:Bc3", &["a1:d4", "a1:e5", "a1:f6", "a1:g7", "a1:h8"]);
     expect("W:WKa1:Bb2,c3", &[]);
     expect("W:WKa1:Bc3,d4", &["a1-b2"]);

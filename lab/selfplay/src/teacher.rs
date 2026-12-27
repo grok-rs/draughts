@@ -25,11 +25,7 @@ impl Rng {
 
     fn board(&mut self, pieces: u32) -> Board {
         let white = 1 + self.below(pieces - 1);
-        let mut board = Board {
-            white: 0,
-            black: 0,
-            kings: 0,
-        };
+        let mut board = Board { white: 0, black: 0, kings: 0 };
         for i in 0..pieces {
             let mut bit = 1 << self.below(32);
             while board.occupied() & bit != 0 {
@@ -114,11 +110,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             // The trainer reads result directly, and with `--distance` also
             // the score. No fitted score or game outcome.
             let sample = Sample { score: if distance { sample.score } else { 0 }, ..sample };
-            let file = if seen.len() % 20 == 1 {
-                &mut held
-            } else {
-                &mut train
-            };
+            let file = if seen.len() % 20 == 1 { &mut held } else { &mut train };
             file.write_all(&sample.to_bytes())?;
             if seen.len() == n {
                 break;
@@ -149,14 +141,7 @@ mod tests {
                 assert!(b.is_valid() && b.white != 0 && b.black != 0);
             }
         }
-        assert_eq!(
-            [
-                label(Outcome::Loss(1)),
-                label(Outcome::Draw),
-                label(Outcome::Win(1))
-            ],
-            [-1, 0, 1]
-        );
+        assert_eq!([label(Outcome::Loss(1)), label(Outcome::Draw), label(Outcome::Win(1))], [-1, 0, 1]);
     }
 
     #[test]

@@ -72,7 +72,15 @@ fn boards(mut visit: impl FnMut(Board)) {
         }
         for s in from..32 {
             for kind in 0..4u32 {
-                add(Board { white: b.white | (kind >> 1) << s, black: b.black | (kind >> 1 ^ 1) << s, kings: b.kings | (kind & 1) << s }, s + 1, visit);
+                add(
+                    Board {
+                        white: b.white | (kind >> 1) << s,
+                        black: b.black | (kind >> 1 ^ 1) << s,
+                        kings: b.kings | (kind & 1) << s,
+                    },
+                    s + 1,
+                    visit,
+                );
             }
         }
     }
@@ -91,7 +99,9 @@ impl Ends {
         });
         for d in 0..OPEN {
             let part = &mut open[d as usize % 2];
-            let left = shared(part, threads, |part| part.iter().copied().filter(|(b, least)| *least > d || !ends.settle(b, d)).collect::<Vec<_>>());
+            let left = shared(part, threads, |part| {
+                part.iter().copied().filter(|(b, least)| *least > d || !ends.settle(b, d)).collect::<Vec<_>>()
+            });
             *part = left.concat();
             if open.iter().all(Vec::is_empty) {
                 return ends;
@@ -161,7 +171,11 @@ struct Player {
 
 impl Player {
     fn start(program: &str, options: &[String]) -> Player {
-        let mut child = Command::new(program).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap_or_else(|e| panic!("{program}: {e}"));
+        let mut child = Command::new(program)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|e| panic!("{program}: {e}"));
         let (input, output) = (child.stdin.take().unwrap(), BufReader::new(child.stdout.take().unwrap()));
         let mut player = Player { child, input, output };
         for option in options {
@@ -249,7 +263,8 @@ fn starts(ends: &Ends, count: usize, least: u8, seed: u64) -> Vec<Start> {
         while found < count && !boards.is_empty() {
             let board = boards.swap_remove(rng.below(boards.len()));
             let position = Position { board, side: Color::White, quiet_plies: 0 };
-            let position = if found % 2 == 1 { Position { board: board.flipped(), side: Color::Black, ..position } } else { position };
+            let position =
+                if found % 2 == 1 { Position { board: board.flipped(), side: Color::Black, ..position } } else { position };
             let start = Start { position, material: material.clone(), won };
             // The rules can make a draw of a win that takes too long.
             let (plies, decided) = play(ends, &start, None);
@@ -331,7 +346,14 @@ fn main() {
 
     let mut worse = false;
     for won in [true, false] {
-        println!("\n{}", if won { "Won endings: half-moves too many, and wins given away" } else { "Lost endings: half-moves given up, and draws by the rules" });
+        println!(
+            "\n{}",
+            if won {
+                "Won endings: half-moves too many, and wins given away"
+            } else {
+                "Lost endings: half-moves given up, and draws by the rules"
+            }
+        );
         let mut of: BTreeMap<&str, Vec<&Vec<(i64, bool)>>> = BTreeMap::new();
         for (start, paid) in starts.iter().zip(&games).filter(|(start, _)| start.won == won) {
             of.entry(&start.material).or_default().push(paid);
@@ -348,11 +370,23 @@ fn main() {
         if engines.len() == 2 {
             let (more, error) = mean(of["all"].iter().map(|g| g[1].0 - g[0].0));
             let same = of["all"].iter().all(|g| g[0] == g[1]);
-            let word = if same { "same" } else if more > CLEAR * error { "worse" } else if more < -CLEAR * error { "better" } else { "level" };
+            let word = if same {
+                "same"
+            } else if more > CLEAR * error {
+                "worse"
+            } else if more < -CLEAR * error {
+                "better"
+            } else {
+                "level"
+            };
             worse |= word == "worse";
             println!("{}: {word}, {more:+.2} ± {:.2} half-moves a game", if won { "won" } else { "lost" }, MARGIN * error);
         }
     }
-    println!("\nresult: {} nodes={nodes} seed={seed} seconds={:.1}", if worse { "worse" } else { "fine" }, clock.elapsed().as_secs_f64());
+    println!(
+        "\nresult: {} nodes={nodes} seed={seed} seconds={:.1}",
+        if worse { "worse" } else { "fine" },
+        clock.elapsed().as_secs_f64()
+    );
     std::process::exit(worse as i32);
 }

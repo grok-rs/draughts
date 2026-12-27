@@ -73,9 +73,7 @@ fn beauty(board: &Board, line: &[Step], s: &Story, order: &Order) -> f64 {
     let (white, black) = (board.white.count_ones() as f64, board.black.count_ones() as f64);
     let kings = |set: u32| (set & board.kings).count_ones() as f64;
     // Men deep in the camp of the other side.
-    let deep = |set: u32, far: &dyn Fn(u8) -> bool| {
-        Bits(set & !board.kings).filter(|&q| far(RANK_OF[q as usize])).count() as f64
-    };
+    let deep = |set: u32, far: &dyn Fn(u8) -> bool| Bits(set & !board.kings).filter(|&q| far(RANK_OF[q as usize])).count() as f64;
     let chaos = deep(board.white, &|r| r >= 4) + deep(board.black, &|r| r <= 3);
     // The same white piece giving itself again and again, or the same answer, is dull.
     let variety = s.actors as f64 / moves;
@@ -167,7 +165,9 @@ impl Composer {
         let forcing = p.line.iter().filter(|s| s.white.is_capture() || s.black.is_none_or(|m| m.is_capture())).count();
         let options: usize = p.line.iter().map(|s| moves_of_white(&s.before).len() - 1).sum();
         let opens_quietly = !p.line[0].white.is_capture() && moves_of_white(&p.board).len() > 1;
-        (p.effort.nodes.max(1) as f64).log2() + 0.5 * forcing as f64 + 0.05 * (options as f64).min(100.0)
+        (p.effort.nodes.max(1) as f64).log2()
+            + 0.5 * forcing as f64
+            + 0.05 * (options as f64).min(100.0)
             + 0.2 * p.story.given as f64
             - 3.0 * (p.line.len() - forcing) as f64
             - 1.2 * missing as f64
@@ -280,7 +280,11 @@ impl Composer {
                         if t < 32 && empty >> t & 1 != 0 {
                             let (white, king) = (b.white >> s & 1, b.kings >> s & 1);
                             b = without(&b, s);
-                            if white != 0 { b.white |= 1 << t } else { b.black |= 1 << t }
+                            if white != 0 {
+                                b.white |= 1 << t
+                            } else {
+                                b.black |= 1 << t
+                            }
                             b.kings |= king << t;
                         }
                     }
@@ -320,8 +324,7 @@ impl Composer {
 
     /// Proves the hardest puzzles and measures them well. What cannot be proved goes.
     pub fn settle(&mut self, count: usize) {
-        let mut best: Vec<(f64, Kind)> =
-            self.kinds.iter().filter(|(_, p)| !p.proved).map(|(k, p)| (p.score, *k)).collect();
+        let mut best: Vec<(f64, Kind)> = self.kinds.iter().filter(|(_, p)| !p.proved).map(|(k, p)| (p.score, *k)).collect();
         best.sort_by(|x, y| y.0.total_cmp(&x.0));
         for (_, kind) in best.into_iter().take(count) {
             let Some(mut p) = self.kinds.remove(&kind) else { continue };
@@ -352,7 +355,11 @@ impl Composer {
             // The better, the more children.
             let x = self.random.below(1 << 20) as f64 / (1 << 20) as f64;
             let parent = pool[(x * x * pool.len() as f64) as usize];
-            if self.random.chance(if self.order.hard { 0.5 } else { 0.75 }) { self.earlier(&parent) } else { Some(self.changed(&parent)) }
+            if self.random.chance(if self.order.hard { 0.5 } else { 0.75 }) {
+                self.earlier(&parent)
+            } else {
+                Some(self.changed(&parent))
+            }
         };
         if self.order.hard && board.is_some_and(|b| !self.seen.insert(b)) {
             return;

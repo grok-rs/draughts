@@ -106,7 +106,7 @@ fn parse(args: &[String]) -> Result<Settings, Box<dyn Error>> {
         let number = || value.parse::<u64>().map_err(|_| format!("bad value for {flag}: {value}"));
         match flag.as_str() {
             "--starts" => {
-                starts = std::fs::read_to_string(value)?.lines().map(str::parse).collect::<Result<_,_>>()?;
+                starts = std::fs::read_to_string(value)?.lines().map(str::parse).collect::<Result<_, _>>()?;
                 if starts.is_empty() || starts.iter().any(|p| p.quiet_plies != 0 || p.legal_moves().is_empty()) {
                     return Err("need playable fresh starting positions".into());
                 }
@@ -131,9 +131,9 @@ fn parse(args: &[String]) -> Result<Settings, Box<dyn Error>> {
             "--ending-doubt" => rules.ending_doubt = number()?,
             "--small" => small = Some(PathBuf::from(value)),
             "--option" => {
-                let set = value.split_once('=').is_some_and(|(name, number)| {
-                    number.parse().is_ok_and(|number| options.params.set(name, number))
-                });
+                let set = value
+                    .split_once('=')
+                    .is_some_and(|(name, number)| number.parse().is_ok_and(|number| options.params.set(name, number)));
                 if !set {
                     return Err(format!("not a number of the search: {value}").into());
                 }
@@ -260,7 +260,16 @@ mod tests {
     /// Without the options for the collection the games are those of before.
     #[test]
     fn every_option_is_off_by_default() {
-        let old = Rules { nodes: 5000, visited: 0, visited_nodes: 2000, plies: (10, 16), level: 400, tables_end: 0, endings: 0, ending_doubt: 0 };
+        let old = Rules {
+            nodes: 5000,
+            visited: 0,
+            visited_nodes: 2000,
+            plies: (10, 16),
+            level: 400,
+            tables_end: 0,
+            endings: 0,
+            ending_doubt: 0,
+        };
         let s = read("").unwrap();
         assert_eq!(s.rules, old);
         assert!(s.part.is_none() && s.small.is_none() && s.known.is_empty() && s.starts.is_empty());
@@ -270,12 +279,16 @@ mod tests {
 
     #[test]
     fn options_are_read_and_checked() {
-        let s = read("--visited 4 --plies 12-20 --level 200 --part 3/96 --known a --known b --endings 23 --ending-doubt 20000").unwrap();
-        assert_eq!(s.rules, Rules { visited: 4, plies: (12, 20), level: 200, endings: 23, ending_doubt: 20000, ..Rules::default() });
+        let s = read("--visited 4 --plies 12-20 --level 200 --part 3/96 --known a --known b --endings 23 --ending-doubt 20000")
+            .unwrap();
+        assert_eq!(
+            s.rules,
+            Rules { visited: 4, plies: (12, 20), level: 200, endings: 23, ending_doubt: 20000, ..Rules::default() }
+        );
         assert_eq!((s.part, s.known), (Some((3, 96)), vec!["a".to_string(), "b".to_string()]));
         for wrong in [
-            "--plies 12", "--plies 20-12", "--level 0", "--part 96/96", "--part 3", "--known a", "--endings 23", "--visited 4 --endings 101",
-            "--visited 4 --ending-doubt 9000", "--small y", "--tables-end 6", "--plies",
+            "--plies 12", "--plies 20-12", "--level 0", "--part 96/96", "--part 3", "--known a", "--endings 23",
+            "--visited 4 --endings 101", "--visited 4 --ending-doubt 9000", "--small y", "--tables-end 6", "--plies",
         ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }

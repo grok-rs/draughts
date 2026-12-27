@@ -87,9 +87,7 @@ pub const DOUBLE_A7G1: u32 = set(&[b"a7", b"b6", b"c5", b"d4", b"e3", b"f2", b"g
 pub const DOUBLE_B8H2: u32 = set(&[b"b8", b"c7", b"d6", b"e5", b"f4", b"g3", b"h2"]);
 pub const TRIPLE_A3F8: u32 = set(&[b"a3", b"b4", b"c5", b"d6", b"e7", b"f8"]);
 pub const TRIPLE_C1H6: u32 = set(&[b"c1", b"d2", b"e3", b"f4", b"g5", b"h6"]);
-pub const KOSYAK: u32 = set(&[
-    b"a5", b"b6", b"c7", b"d8", b"e1", b"f2", b"g3", b"h4", b"b4", b"c3", b"d2", b"e7", b"f6", b"g5",
-]);
+pub const KOSYAK: u32 = set(&[b"a5", b"b6", b"c7", b"d8", b"e1", b"f2", b"g3", b"h4", b"b4", b"c3", b"d2", b"e7", b"f6", b"g5"]);
 /// All diagonals of two squares or more: the five roads, the four sides of the
 /// kosyak, the short sides of the triple roads and the two at the corners.
 const LINES: [u32; 13] = [
@@ -393,7 +391,8 @@ fn locked<S: Side>(b: &Board) -> bool {
     b.white & !b.kings == 0
         && b.black == at(b"g7") | CORNER
         && b.black & b.kings == at(b"g7")
-        && (pair(at(b"e7"), const { set(&[b"c1", b"d2", b"e3", b"f4"]) }) || pair(at(b"g5"), const { set(&[b"a3", b"b4", b"c5", b"d6"]) }))
+        && (pair(at(b"e7"), const { set(&[b"c1", b"d2", b"e3", b"f4"]) })
+            || pair(at(b"g5"), const { set(&[b"a3", b"b4", b"c5", b"d6"]) }))
 }
 
 /// A line the enemy king has lost, and a square of room. In the men exam (three
@@ -571,9 +570,9 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
         return None;
     }
     // The rows of the two men that lead.
-    let (first, second) = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).fold((7, 7), |(first, second), rows| {
-        if rows < first { (rows, first) } else { (first, second.min(rows)) }
-    });
+    let (first, second) = Bits(men)
+        .map(|man| 7 - RANK_OF[man as usize] as i32)
+        .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) });
     let (stage, key) = progress(kings, b.black);
     let plan = match kings.count_ones() {
         1 => -ROW * (first + second),
@@ -859,7 +858,10 @@ mod tests {
     fn the_ladder_drives_the_king_off_the_road_its_own_man_shuts() {
         let step = |fen: &str| ladder::<White>(&fen.parse::<crate::board::Position>().unwrap().board);
         assert_eq!(step("W:WKa1,Kc1,Ke1:BKb4,h6"), None);
-        let steps = ["Kf4,Ke1,Kc1:BKa1", "Kg3,Kh4,Ka7:BKa1", "Kf4,Kh4,Kd6:BKa1", "Kf4,Kh4,Ke7:BKa1", "Ka1,Kc1,Ke1:BKb8", "Ka1,Kh6,Ke1:BKb8", "Kf6,Kh6,Ke1:BKb8"];
+        let steps = [
+            "Kf4,Ke1,Kc1:BKa1", "Kg3,Kh4,Ka7:BKa1", "Kf4,Kh4,Kd6:BKa1", "Kf4,Kh4,Ke7:BKa1", "Ka1,Kc1,Ke1:BKb8",
+            "Ka1,Kh6,Ke1:BKb8", "Kf6,Kh6,Ke1:BKb8",
+        ];
         for (i, men) in steps.iter().enumerate() {
             assert_eq!(step(&format!("B:W{men},h8")), Some(i as i32), "{men}");
         }

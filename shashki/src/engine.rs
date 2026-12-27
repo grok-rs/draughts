@@ -223,7 +223,9 @@ impl Engine {
             let memory = |_| {
                 let mut eval = Endgame::new(eval(), options.endgame);
                 if let Some(network) = &options.end_network {
-                    eval = eval.with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle).for_weaker(options.end_weaker);
+                    eval = eval
+                        .with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle)
+                        .for_weaker(options.end_weaker);
                 }
                 Memory::new(evaluator(eval), options.params.clone())
             };
@@ -332,12 +334,7 @@ impl Engine {
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
         (self.reached, self.mode) = (reached, mode);
-        let job = Job {
-            table: &self.table,
-            tables: self.tables.as_deref(),
-            position: &self.position,
-            game: &self.game,
-        };
+        let job = Job { table: &self.table, tables: self.tables.as_deref(), position: &self.position, game: &self.game };
         match &mut self.threads {
             Threads::Network(t) => job.run(t, limits, report),
             Threads::Deep(t) => job.run(t, limits, report),
@@ -390,13 +387,7 @@ impl Job<'_> {
             }
             let task = Task { root: self.position, game: self.game, moves, first_depth: 1, budget, main: true };
             let list = search(&shared, first, task, |it| {
-                last = Info {
-                    depth: it.depth,
-                    score: it.best.score,
-                    nodes: it.nodes,
-                    time: elapsed(),
-                    pv: it.best.pv.clone(),
-                };
+                last = Info { depth: it.depth, score: it.best.score, nodes: it.nodes, time: elapsed(), pv: it.best.pv.clone() };
                 report(&last);
             });
             list.into_iter().next().expect("the root has moves")
@@ -513,7 +504,9 @@ mod tests {
     /// the same, but not which boards they evaluate.
     #[test]
     fn endgame_principles_leave_other_positions_alone() {
-        let run = |endgame| games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000));
+        let run = |endgame| {
+            games(&mut Engine::new(&Options { endgame, hash_kb: 4 << 10, ..Default::default() }).unwrap(), &Limits::nodes(20_000))
+        };
         let (with, without) = (run(true), run(false));
         assert!(with[..4] == without[..4]);
         assert!(with[4..8].iter().zip(&without[4..8]).all(|(a, b)| (a.0, a.1, &a.2) == (b.0, b.1, &b.2)));
@@ -750,7 +743,14 @@ mod tests {
         let end_network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 9, 128, 1)).unwrap()));
         let network = Some(Arc::new(Network::from_bytes(&random_deep_file(&mut 4, 128, 1)).unwrap()));
         let run = |end_network| {
-            let options = Options { network: network.clone(), end_network, end_pieces: 3, endgame: true, hash_kb: 4 << 10, ..Default::default() };
+            let options = Options {
+                network: network.clone(),
+                end_network,
+                end_pieces: 3,
+                endgame: true,
+                hash_kb: 4 << 10,
+                ..Default::default()
+            };
             games(&mut Engine::new(&options).unwrap(), &Limits::nodes(5_000))
         };
         let (with, without) = (run(end_network), run(None));
@@ -763,13 +763,20 @@ mod tests {
     /// and those are not what the engine does without them.
     #[test]
     fn champion_6_is_its_networks_and_its_settings() {
-        let [network, endings] = [4, 9].map(|mut seed| Arc::new(Network::from_bytes(&random_deep_file(&mut seed, 128, 1)).unwrap()));
-        let plain = || Options { hash_kb: 4 << 10, network: Some(network.clone()), end_network: Some(endings.clone()), ..Default::default() };
+        let [network, endings] =
+            [4, 9].map(|mut seed| Arc::new(Network::from_bytes(&random_deep_file(&mut seed, 128, 1)).unwrap()));
+        let plain = || Options {
+            hash_kb: 4 << 10,
+            network: Some(network.clone()),
+            end_network: Some(endings.clone()),
+            ..Default::default()
+        };
         let mut by_hand = Options { endgame: true, end_weaker: true, ..plain() };
         by_hand.end_scale.cap = 110;
         assert!(by_hand.params.set("pace", 1) && by_hand.params.set("soft_pieces", 24));
         let champion = Options { hash_kb: 4 << 10, ..Default::default() }.champion6(network.clone(), endings.clone());
-        let [champion, by_hand, plain] = [champion, by_hand, plain()].map(|o| games(&mut Engine::new(&o).unwrap(), &Limits::nodes(3_000)));
+        let [champion, by_hand, plain] =
+            [champion, by_hand, plain()].map(|o| games(&mut Engine::new(&o).unwrap(), &Limits::nodes(3_000)));
         assert!(champion == by_hand);
         assert!(champion != plain);
     }

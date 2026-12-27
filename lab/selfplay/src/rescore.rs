@@ -89,9 +89,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             "--tables" => options.tables = Some(Arc::new(Tables::open(value)?)),
             "--network" => options.network = Some(Arc::new(Network::load(value)?)),
             "--option" => {
-                let set = value.split_once('=').is_some_and(|(name, number)| {
-                    number.parse().is_ok_and(|number| options.params.set(name, number))
-                });
+                let set = value
+                    .split_once('=')
+                    .is_some_and(|(name, number)| number.parse().is_ok_and(|number| options.params.set(name, number)));
                 if !set {
                     return Err(format!("not a number of the search: {value}").into());
                 }

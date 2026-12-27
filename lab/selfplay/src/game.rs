@@ -345,7 +345,11 @@ fn placement(random: &mut Random) -> Position {
             } else if bit & promotion != 0 {
                 continue;
             }
-            if is_white { b.white |= bit } else { b.black |= bit }
+            if is_white {
+                b.white |= bit
+            } else {
+                b.black |= bit
+            }
             placed += 1;
         }
     }
@@ -379,7 +383,8 @@ mod tests {
     /// They come on top of the same games, are quiet, and are other positions.
     #[test]
     fn visited_positions_come_on_top() {
-        let (mut plain, mut more) = (player(Rules { nodes: 1000, ..Rules::default() }), player(Rules { nodes: 1000, visited: 2, ..Rules::default() }));
+        let (mut plain, mut more) =
+            (player(Rules { nodes: 1000, ..Rules::default() }), player(Rules { nodes: 1000, visited: 2, ..Rules::default() }));
         let (mut a, mut b) = (Random(11), Random(11));
         let (mut games, mut seen) = (Vec::new(), Vec::new());
         for _ in 0..40 {
@@ -526,7 +531,9 @@ mod tests {
                 assert!(ENDING_PIECES.contains(&start.piece_count()) && seen.contains(&start));
                 starts.push(start);
             } else {
-                let fit = |s: &&Sample| ENDING_SCORES.contains(&i32::from(s.score).abs()) && ENDING_PIECES.contains(&s.board.piece_count());
+                let fit = |s: &&Sample| {
+                    ENDING_SCORES.contains(&i32::from(s.score).abs()) && ENDING_PIECES.contains(&s.board.piece_count())
+                };
                 assert!(game.iter().filter(|s| s.visited).filter(fit).all(|s| kept.contains(&s.board)));
                 seen.extend(kept.iter().copied());
             }

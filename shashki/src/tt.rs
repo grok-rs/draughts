@@ -124,7 +124,12 @@ mod avx2 {
     #[inline(always)]
     fn same_key(entries: __m256i, hash: u64) -> __m256i {
         // SAFETY: AVX2 is on in this module.
-        unsafe { _mm256_cmpeq_epi64(_mm256_srli_epi64::<{ KEY_SHIFT as i32 }>(entries), _mm256_set1_epi64x((hash << KEY_SHIFT >> KEY_SHIFT) as i64)) }
+        unsafe {
+            _mm256_cmpeq_epi64(
+                _mm256_srli_epi64::<{ KEY_SHIFT as i32 }>(entries),
+                _mm256_set1_epi64x((hash << KEY_SHIFT >> KEY_SHIFT) as i64),
+            )
+        }
     }
 
     #[inline(always)]
@@ -145,7 +150,8 @@ mod avx2 {
         let place = unsafe {
             let entries = load(bucket);
             let all = |x: u64| _mm256_set1_epi64x(x as i64);
-            let staleness = _mm256_and_si256(_mm256_sub_epi64(all(age), _mm256_srli_epi64::<{ AGE_SHIFT as i32 }>(entries)), all(AGES - 1));
+            let staleness =
+                _mm256_and_si256(_mm256_sub_epi64(all(age), _mm256_srli_epi64::<{ AGE_SHIFT as i32 }>(entries)), all(AGES - 1));
             let depth = _mm256_and_si256(_mm256_srli_epi64::<{ DEPTH_SHIFT as i32 }>(entries), all(127));
             let worth = _mm256_sub_epi64(depth, _mm256_slli_epi64::<2>(staleness));
             // An entry of the same key is worth less than any other. The lowest
@@ -421,7 +427,11 @@ mod tests {
             let bucket: [AtomicU64; WAYS] = core::array::from_fn(|i| {
                 let key = (random(2) << 29 | random(2) << 2 | i as u64) << KEY_SHIFT;
                 let depth = [0, 1, 2, 3, 64, 127][random(6) as usize] << DEPTH_SHIFT;
-                AtomicU64::new(if random(4) == 0 { 0 } else { key | random(AGES) << AGE_SHIFT | 3 << 28 | depth | random(1 << DEPTH_SHIFT) })
+                AtomicU64::new(if random(4) == 0 {
+                    0
+                } else {
+                    key | random(AGES) << AGE_SHIFT | 3 << 28 | depth | random(1 << DEPTH_SHIFT)
+                })
             });
             let hash = random(4) << 40 | random(2) << 29 | random(8);
             assert_eq!(avx2::find(&bucket, hash), portable::find(&bucket, hash));

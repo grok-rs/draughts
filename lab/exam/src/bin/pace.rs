@@ -265,7 +265,8 @@ fn boards() -> impl Iterator<Item = Board> {
 
 fn read(fen: &str) -> Position {
     let p: Position = fen.parse().expect("FEN");
-    let covered = (1..=3).contains(&p.board.white.count_ones()) && p.board.black.count_ones() == 1 && p.board.black & p.board.kings != 0;
+    let covered =
+        (1..=3).contains(&p.board.white.count_ones()) && p.board.black.count_ones() == 1 && p.board.black & p.board.kings != 0;
     assert!(covered, "{p}: not one to three white pieces against a black king");
     p
 }
@@ -374,7 +375,8 @@ fn line(ends: &Ends, fen: &str, texts: &[String]) {
     let start = read(fen);
     let mut history = vec![start];
     let mut at = State { board: start.board, count: 0 };
-    let told = |v: u16| if v == OPEN { "not won".to_string() } else { format!("{:2} plies, {:2} moves", plies(v), moves(plies(v))) };
+    let told =
+        |v: u16| if v == OPEN { "not won".to_string() } else { format!("{:2} plies, {:2} moves", plies(v), moves(plies(v))) };
     println!("{start}: {}", told(ends.value(at, start.side)));
     let (mut wasted, mut given) = (0, 0);
     for (i, text) in texts.iter().enumerate() {
@@ -398,7 +400,10 @@ fn line(ends: &Ends, fen: &str, texts: &[String]) {
         at = ends.step(at, &p, m);
         history.push(p.make(m));
     }
-    println!("White wasted {wasted} moves, Black gave {given}; result: {}", shashki::game::result(&history).unwrap_or("none yet"));
+    println!(
+        "White wasted {wasted} moves, Black gave {given}; result: {}",
+        shashki::game::result(&history).unwrap_or("none yet")
+    );
 }
 
 /// Whether every value follows from those after it. By induction over the plies the finite ones are then
@@ -429,7 +434,13 @@ fn unchanged(ends: &Ends) -> BTreeMap<String, (u32, usize)> {
             let next = ends.step(at, &p, m);
             let same = next.board.black != 0 && name(&next.board) == name(&at.board);
             // After a fifth move only the forced recapture is left.
-            1 + if !same { 0 } else if next.count == 5 { 1 } else { runs[Ends::slot(next, side.flip())] }
+            1 + if !same {
+                0
+            } else if next.count == 5 {
+                1
+            } else {
+                runs[Ends::slot(next, side.flip())]
+            }
         };
         let r = match side {
             Color::White => run(ends.best(at, &p)),
@@ -488,8 +499,12 @@ fn check(ends: &Ends, tables: &Tables, threads: usize) {
             }
         }
     }
-    println!("         positions     won   won only by  quiet run | five moves:     quiet run  over 60  longest  longest without  over");
-    println!("                 by tables tables   here  over 30   | drawn  later    over 30    plies      win  a change of men    60");
+    println!(
+        "         positions     won   won only by  quiet run | five moves:     quiet run  over 60  longest  longest without  over"
+    );
+    println!(
+        "                 by tables tables   here  over 30   | drawn  later    over 30    plies      win  a change of men    60"
+    );
     for ((_, material), c) in &counts {
         let (stay, over) = same.get(material).copied().unwrap_or_default();
         println!(
@@ -512,12 +527,17 @@ fn check(ends: &Ends, tables: &Tables, threads: usize) {
                         while shashki::game::result(&history).is_none() && history.len() < 200 {
                             let p = *history.last().unwrap();
                             let list = p.legal_moves();
-                            let m = if random && p.side == Color::Black { list[rng.below(list.len() as u32) as usize] } else { ends.best(at, &p) };
+                            let m = if random && p.side == Color::Black {
+                                list[rng.below(list.len() as u32) as usize]
+                            } else {
+                                ends.best(at, &p)
+                            };
                             at = ends.step(at, &p, m);
                             history.push(p.make(m));
                         }
                         let took = history.len() - 1;
-                        let right = shashki::game::result(&history) == Some("White wins") && if random { took <= promised } else { took == promised };
+                        let right = shashki::game::result(&history) == Some("White wins")
+                            && if random { took <= promised } else { took == promised };
                         if !right && wrong.fetch_add(1, Relaxed) < 5 {
                             eprintln!("wrong: {start} promised {promised}, took {took}: {:?}", shashki::game::result(&history));
                         }
@@ -540,7 +560,8 @@ fn label(ends: &Ends, file: &str, out: &str) {
             board = Board { white: black.reverse_bits(), black: white.reverse_bits(), kings: kings.reverse_bits() };
             side = Color::Black;
         }
-        let covered = (1..=3).contains(&board.white.count_ones()) && board.black.count_ones() == 1 && board.black & board.kings != 0;
+        let covered =
+            (1..=3).contains(&board.white.count_ones()) && board.black.count_ones() == 1 && board.black & board.kings != 0;
         let v = if covered { ends.value(State { board, count: 0 }, side) } else { OPEN };
         let n = if v == OPEN { 0 } else { plies(v) as i8 };
         (if side == Color::White { n } else { -n }) as u8
@@ -642,5 +663,9 @@ fn main() {
             third.len()
         );
     }
-    println!("result: endgame={} nodes={nodes} seed={seed} seconds={:.1}", if endgame { "on" } else { "off" }, total.elapsed().as_secs_f64());
+    println!(
+        "result: endgame={} nodes={nodes} seed={seed} seconds={:.1}",
+        if endgame { "on" } else { "off" },
+        total.elapsed().as_secs_f64()
+    );
 }

@@ -401,11 +401,7 @@ impl Nnue {
         let old = self.inputs[from];
         self.inputs[slot] = new;
         let bucket = bucket(b.piece_count());
-        let case = if self.network.cases > 1 {
-            case(if first == 0 { b.black } else { b.white.reverse_bits() })
-        } else {
-            0
-        };
+        let case = if self.network.cases > 1 { case(if first == 0 { b.black } else { b.white.reverse_bits() }) } else { 0 };
         let output = case * BUCKETS + bucket;
 
         let (added, removed) = (new & !old, old & !new);
@@ -606,15 +602,7 @@ impl<const DEEP: bool> Pass<DEEP> {
     /// # Safety
     /// As for `many`, and `at + N <= blocks`.
     #[inline(always)]
-    unsafe fn part<const N: usize>(
-        &self,
-        view: usize,
-        turn: usize,
-        at: usize,
-        added: &[u8],
-        removed: &[u8],
-        total: &mut Total,
-    ) {
+    unsafe fn part<const N: usize>(&self, view: usize, turn: usize, at: usize, added: &[u8], removed: &[u8], total: &mut Total) {
         // SAFETY: the caller vouches for it, and `TURN` changes no input into
         // one that is not below `INPUTS`.
         unsafe {

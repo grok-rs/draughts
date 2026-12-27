@@ -17,10 +17,7 @@ struct Net {
 
 impl Net {
     const fn new(bytes: &'static [u8]) -> Net {
-        Net {
-            bytes,
-            read: OnceLock::new(),
-        }
+        Net { bytes, read: OnceLock::new() }
     }
 
     fn get(&self) -> Option<Arc<Network>> {
@@ -41,9 +38,7 @@ static OLDER: [Net; 5] = [
     Net::new(include_bytes!("../../../shashki/nets/bots/champion2.bin")),
     Net::new(include_bytes!("../../../shashki/nets/bots/champion3.bin")),
     Net::new(include_bytes!("../../../shashki/nets/bots/champion4.bin")),
-    Net::new(include_bytes!(
-        "../../../shashki/nets/bots/champion5-plus.bin"
-    )),
+    Net::new(include_bytes!("../../../shashki/nets/bots/champion5-plus.bin")),
 ];
 
 /// Somebody to play against. How much a bot may search is written here and
@@ -68,51 +63,15 @@ enum Style {
 
 /// The weakest first, in the order of bots.mjs.
 static BOTS: [Bot; 9] = [
-    Bot {
-        net: None,
-        nodes: 60,
-        style: Style::Plain,
-    },
-    Bot {
-        net: None,
-        nodes: 600,
-        style: Style::Plain,
-    },
-    Bot {
-        net: None,
-        nodes: 25_000,
-        style: Style::Plain,
-    },
-    Bot {
-        net: Some(&OLDER[0]),
-        nodes: 25_000,
-        style: Style::Plain,
-    },
-    Bot {
-        net: Some(&OLDER[1]),
-        nodes: 25_000,
-        style: Style::Plain,
-    },
-    Bot {
-        net: Some(&OLDER[2]),
-        nodes: 25_000,
-        style: Style::Plain,
-    },
-    Bot {
-        net: Some(&OLDER[3]),
-        nodes: 25_000,
-        style: Style::Plain,
-    },
-    Bot {
-        net: Some(&OLDER[4]),
-        nodes: 100_000,
-        style: Style::Principles,
-    },
-    Bot {
-        net: Some(&NET),
-        nodes: 100_000,
-        style: Style::Champion6,
-    },
+    Bot { net: None, nodes: 60, style: Style::Plain },
+    Bot { net: None, nodes: 600, style: Style::Plain },
+    Bot { net: None, nodes: 25_000, style: Style::Plain },
+    Bot { net: Some(&OLDER[0]), nodes: 25_000, style: Style::Plain },
+    Bot { net: Some(&OLDER[1]), nodes: 25_000, style: Style::Plain },
+    Bot { net: Some(&OLDER[2]), nodes: 25_000, style: Style::Plain },
+    Bot { net: Some(&OLDER[3]), nodes: 25_000, style: Style::Plain },
+    Bot { net: Some(&OLDER[4]), nodes: 100_000, style: Style::Principles },
+    Bot { net: Some(&NET), nodes: 100_000, style: Style::Champion6 },
 ];
 
 const SIZE: usize = 32768;
@@ -146,12 +105,7 @@ pub extern "C" fn think(len: usize, bot: usize) -> usize {
             return None;
         }
         let info = search(history[0], &moves, bot.net, bot.style, bot.nodes)?;
-        Some(format!(
-            "{}\n{}\n{}",
-            history.last()?.move_text(info.best()?),
-            info.depth,
-            info.nodes
-        ))
+        Some(format!("{}\n{}\n{}", history.last()?.move_text(info.best()?), info.depth, info.nodes))
     })
 }
 
@@ -199,13 +153,7 @@ fn replay(request: &str) -> Option<(Vec<Position>, Vec<Move>)> {
     Some((history, moves))
 }
 
-fn search(
-    start: Position,
-    moves: &[Move],
-    net: Option<&'static Net>,
-    style: Style,
-    nodes: u64,
-) -> Option<Info> {
+fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Style, nodes: u64) -> Option<Info> {
     let mut params = Params::default();
     let mut end_network = None;
     if style == Style::Champion6 {
@@ -232,10 +180,7 @@ fn search(
     let mut engine = Engine::new(&Options {
         network,
         end_network,
-        end_scale: Scale {
-            cap: 110,
-            ..Scale::default()
-        },
+        end_scale: Scale { cap: 110, ..Scale::default() },
         end_weaker: true,
         params,
         threads: 1,
@@ -253,25 +198,14 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     let (start, p) = (history[0], *history.last()?);
     let result = game::result(&history).unwrap_or("*");
     if nodes == 0 {
-        let legal = p
-            .legal_moves()
-            .into_iter()
-            .map(|m| p.move_text(m))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let legal = p.legal_moves().into_iter().map(|m| p.move_text(m)).collect::<Vec<_>>().join(" ");
         return Some(format!("{p}\n{result}\n{legal}"));
     }
     if result != "*" || nodes > 500_000 {
         return None;
     }
     // Endgames by principle, such as Petrov's triangle, instead of tables.
-    let info = search(
-        start,
-        &moves,
-        Some(&NET),
-        Style::Champion6,
-        enough(&p, nodes),
-    )?;
+    let info = search(start, &moves, Some(&NET), Style::Champion6, enough(&p, nodes))?;
     let kind = if score::is_decisive(info.score) {
         "win"
     } else if info.score.abs() >= shashki::eval::endgame::WON {
@@ -280,14 +214,6 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
         "cp"
     };
     // A win counts plies, as in the protocol of the engine.
-    let shown = if kind == "win" {
-        (score::WIN - info.score.abs()) * info.score.signum()
-    } else {
-        info.score
-    };
-    Some(format!(
-        "{}\n{}\n{shown}\n{kind}",
-        p.move_text(info.best()?),
-        info.depth
-    ))
+    let shown = if kind == "win" { (score::WIN - info.score.abs()) * info.score.signum() } else { info.score };
+    Some(format!("{}\n{}\n{shown}\n{kind}", p.move_text(info.best()?), info.depth))
 }

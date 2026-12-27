@@ -20,7 +20,7 @@ while IFS= read -r -d '' file; do
     .github/scripts/lean.sh) want play lean ;;
     .github/scripts/verus.sh) want verus ;;
     # The job `quick` always runs, and it looks at these.
-    .github/* | .gitignore | .pre-commit-config.yaml | ruff.toml | mise.toml | .envrc.example) ;;
+    .github/* | .gitignore | .pre-commit-config.yaml | ruff.toml | rustfmt.toml | mise.toml | .envrc.example) ;;
     *.md | LICENSE | assets/*) ;;
     # Everything is built on the engine. The proofs are about the text of six of its files.
     shashki/*)

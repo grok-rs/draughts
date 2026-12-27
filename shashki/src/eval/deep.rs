@@ -124,9 +124,8 @@ impl Deep {
         let weights = take((LAYERS - 1) * BUCKETS * 2 * UNITS * UNITS);
         let biases = take(LAYERS * BUCKETS * 2 * UNITS * 2);
         let ends = take(LAYERS * BUCKETS * 2 * UNITS);
-        let bias: Box<[Sums]> = (bias.as_chunks::<4>().0.as_chunks::<UNITS>().0.iter())
-            .map(|b| Aligned(b.map(i32::from_le_bytes)))
-            .collect();
+        let bias: Box<[Sums]> =
+            (bias.as_chunks::<4>().0.as_chunks::<UNITS>().0.iter()).map(|b| Aligned(b.map(i32::from_le_bytes))).collect();
         let small: Vec<Small> = (0..BUCKETS)
             .map(|b| Small {
                 after: core::array::from_fn(|u| after[b * UNITS + u] as i8 as i16),
@@ -290,12 +289,7 @@ mod portable {
     /// Both activations of every sum, and their share of the output. Both
     /// are in units of `1 / Q_IN`, rounded down.
     #[inline(always)]
-    pub fn activate(
-        sums: &Sums,
-        bias: &[i32; 2 * UNITS],
-        ends: &[i16; 2 * UNITS],
-        active: &mut Aligned<[u8; 2 * UNITS]>,
-    ) -> i32 {
+    pub fn activate(sums: &Sums, bias: &[i32; 2 * UNITS], ends: &[i16; 2 * UNITS], active: &mut Aligned<[u8; 2 * UNITS]>) -> i32 {
         let mut x = [0i16; 2 * UNITS];
         let (square, line) = x.split_at_mut(UNITS);
         for u in 0..UNITS {

@@ -140,8 +140,7 @@ const MAX_ADVANCE: usize = 6 * MAX_PIECES;
 /// numbers.
 fn king_sets(balance: &Balance, free: u32) -> impl Iterator<Item = (u32, u32)> {
     let black_kings = balance.black_kings;
-    subsets(balance.white_kings, free)
-        .flat_map(move |white| subsets(black_kings, free & !white).map(move |black| (white, black)))
+    subsets(balance.white_kings, free).flat_map(move |white| subsets(black_kings, free & !white).map(move |black| (white, black)))
 }
 
 /// A balance, for both sides to move: the mirrored balance is solved with it.
@@ -157,9 +156,8 @@ impl Pair {
         // depend on where the men are.
         let free = u32::MAX >> (balance.white_men + balance.black_men);
         let mirrored = balance.mirrored();
-        let turned = king_sets(&balance, free)
-            .map(|(white, black)| kings_number::<Black>(free, black, white, &mirrored) as u32)
-            .collect();
+        let turned =
+            king_sets(&balance, free).map(|(white, black)| kings_number::<Black>(free, black, white, &mirrored) as u32).collect();
         Pair { balance, turned }
     }
 
@@ -357,11 +355,8 @@ impl Group {
             win(1)
         } else {
             let occ = b.occupied();
-            let king_moves = if capturing {
-                0
-            } else {
-                Bits(b.own::<S>() & b.kings).map(|sq| king_reach(sq, occ).count_ones()).sum::<u32>()
-            };
+            let king_moves =
+                if capturing { 0 } else { Bits(b.own::<S>() & b.kings).map(|sq| king_reach(sq, occ).count_ones()).sum::<u32>() };
             if king_moves > 0 {
                 self.open[side][index as usize] = if all_lose { king_moves as u8 } else { NEVER_LOST };
                 return;
@@ -464,7 +459,11 @@ fn verify(tables: &Tables, samples: usize) -> Result<(), String> {
             }
             let white = random(2) == 0;
             let promotion = if white { RANK_8 } else { RANK_1 };
-            if white { b.white |= bit } else { b.black |= bit }
+            if white {
+                b.white |= bit
+            } else {
+                b.black |= bit
+            }
             if random(2) == 0 || bit & promotion != 0 {
                 b.kings |= bit;
             }
@@ -482,7 +481,13 @@ fn verify(tables: &Tables, samples: usize) -> Result<(), String> {
             let p = Position { board: b, side, quiet_plies: 0 };
             return Err(format!("{p}: stored {stored}, successors give {wanted}"));
         }
-        counts[if is_win(stored) { 0 } else if is_loss(stored) { 1 } else { 2 }] += 1;
+        counts[if is_win(stored) {
+            0
+        } else if is_loss(stored) {
+            1
+        } else {
+            2
+        }] += 1;
     }
     let [wins, losses, draws] = counts;
     println!("{} positions agree with their successors: {wins} wins, {losses} losses, {draws} draws", wins + losses + draws);

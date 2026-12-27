@@ -16,7 +16,9 @@ fn positions_round_trip() {
 
 #[test]
 fn bad_positions_are_errors() {
-    for text in ["", "X:Wa1:Bb8", "W:Wa2:Bb8", "W:Wa1,a1:Bb8", "W:Wa1:Ba1", "W:Wb8:Ba3", "W:Wa1:Bc1", "W:Wa1:Bb8:999999999999", "W:Qa1"] {
+    for text in
+        ["", "X:Wa1:Bb8", "W:Wa2:Bb8", "W:Wa1,a1:Bb8", "W:Wa1:Ba1", "W:Wb8:Ba3", "W:Wa1:Bc1", "W:Wa1:Bb8:999999999999", "W:Qa1"]
+    {
         assert!(text.parse::<Position>().is_err(), "{text}");
     }
 }

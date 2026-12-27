@@ -27,12 +27,17 @@ fn main() {
     if let Some(fen) = one {
         let start: Position = fen.parse().expect("FEN");
         let (line, _) = play(start, &tables);
-        let text: Vec<String> = line.windows(2).map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap())).collect();
+        let text: Vec<String> = line
+            .windows(2)
+            .map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap()))
+            .collect();
         println!("{}", text.join(" "));
         return;
     }
     let names: Vec<String> = (0..8u8)
-        .flat_map(|rank| (0..8u8).filter(move |file| (file + rank) % 2 == 0).map(move |file| format!("{}{}", (b'a' + file) as char, rank + 1)))
+        .flat_map(|rank| {
+            (0..8u8).filter(move |file| (file + rank) % 2 == 0).map(move |file| format!("{}{}", (b'a' + file) as char, rank + 1))
+        })
         .collect();
     let bit = |name: &str| -> u32 {
         let other = if name == "h8" { "a1" } else { "h8" };
@@ -180,7 +185,10 @@ fn report(man: &str, side: Color, found: Vec<(Position, Verdict)>, tables: &Tabl
     println!("    moves:positions {}", histogram.join(" "));
     if let Some((moves, p)) = longest {
         let (line, _) = play(p, tables);
-        let text: Vec<String> = line.windows(2).map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap())).collect();
+        let text: Vec<String> = line
+            .windows(2)
+            .map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap()))
+            .collect();
         println!("    longest, {moves} moves: {p}  {}", text.join(" "));
     }
 }
