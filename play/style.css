@@ -107,7 +107,6 @@ aside #stars button.on { color:var(--mark); }
 .match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button>span {margin-left:auto;align-self:baseline;white-space:normal;text-align:right}
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
-.match #replies .best small {color:#cfd8c4}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
 /* The list of the game has its room and the possible moves have theirs, so that nothing below moves when they appear. */
 .match #moves {height:calc(clamp(106px,calc(100vh - 804px),176px) + var(--replies));display:flex;flex-direction:column;gap:8px}
