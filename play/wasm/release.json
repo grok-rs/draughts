@@ -12,5 +12,14 @@
     "champion4.bin": "31b806e9719542e0e9fa83cf5fb1a174b720d15ffc802c70b6521d2965521d36",
     "champion5-plus.bin": "43a2be03ef01df19948848ec2e81ae7cea39885d4e79076c0ffbc54bc5bce355"
   },
-  "endings_sha256": "5e5a06b7842cdeb04f2543518130062e77d9be7bfc2af8b27229832cd690e824"
+  "endings_sha256": "5e5a06b7842cdeb04f2543518130062e77d9be7bfc2af8b27229832cd690e824",
+  "public": "https://huggingface.co/dromix/shashki/resolve/de94df851504f6f319e2a2033ec04d18cd5c782c",
+  "public_names": {
+    "web-champion.bin": "champion6.bin",
+    "web-endings.bin": "champion6-endings.bin",
+    "champion5-plus.bin": "champion5.bin"
+  },
+  "stand_in": {
+    "champion5-plus.bin": "b1ae29b0ff3890d62771aab007e907536f181e847b1108b71a48e6aaafb4c001"
+  }
 }

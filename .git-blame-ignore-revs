@@ -1,0 +1,5 @@
+# Commits that changed only how the code looks. `git blame` on GitHub looks through them to the one before, and git does after
+# `git config blame.ignoreRevsFile .git-blame-ignore-revs`. Only the hash on main counts, so a line comes here after the merge.
+
+# The Rust code is formatted with rustfmt (#36).
+2f10673d514fd6201ba71d0cda1693102326af5d

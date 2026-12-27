@@ -1,0 +1,131 @@
+# What takes too long for a pull request, and what can break without a change of ours: a new Rust. By hand:
+# gh workflow run weekly.yml
+name: Weekly
+on:
+  schedule:
+    - cron: "20 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  # The machines of Kaggle and Colab install the newest Rust, so a new one is at work in the collection on the day it
+  # appears. Here it builds as they do, for the processor it finds.
+  newest-rust:
+    if: github.repository == 'grok-rs/draughts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_PROFILE_TEST_OPT_LEVEL: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # test_job.py looks up in main the commits that the recipes name
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustc --version | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: cd shashki && cargo test --locked && cargo test --locked --features visited
+      - run: cd lab/selfplay && cargo test --locked
+      - run: cd puzzles && cargo test --locked
+      - name: The jobs of the collection, in miniature
+        run: |
+          grep -ohP '(?<=pip install -q ).+' .github/workflows/collect.yml | tr ' ' '\n' | sort -u > "$RUNNER_TEMP/versions.txt"
+          pip install -q -r "$RUNNER_TEMP/versions.txt"
+          cd collect && python test_job.py "$RUNNER_TEMP/jobs"
+
+  # The tests that need six-piece tables, and the exam against them.
+  tables:
+    if: github.repository == 'grok-rs/draughts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+      CARGO_PROFILE_TEST_OPT_LEVEL: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: |
+          cd shashki
+          cargo build --locked --release
+          target/release/shashki tables build --pieces 6 --threads 4 --out db
+          target/release/shashki tables verify --tables db --samples 3000000
+      - run: |
+          cd puzzles
+          cargo test --locked -- --nocapture 2>&1 | tee test.log
+          if grep '^skipped' test.log; then echo "::error::Tests were skipped"; exit 1; fi
+      - run: |
+          cd lab/exam
+          cargo run --locked --release --bin pace -- --tables ../../shashki/db --check --threads 4 | tee check.log
+          grep -q ': 0 wrong$' check.log
+
+  # The engine on a Mac, and that it finds the same moves there as on Linux. A pull request only has to compile for Macs, as
+  # GitHub does not always have one free. If this one is cancelled without a machine, that is all it means.
+  linux:
+    if: github.repository == 'grok-rs/draughts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: ./.github/actions/networks
+      - run: cargo build --release --locked --manifest-path shashki/Cargo.toml
+      - run: .github/scripts/signature.sh shashki/target/release/shashki shashki/nets | tee moves.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moves
+          path: moves.txt
+          if-no-files-found: error
+          retention-days: 7
+  mac:
+    needs: linux
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+      RUSTFLAGS: -C target-cpu=apple-m1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: cargo test --manifest-path shashki/Cargo.toml --locked
+      - uses: ./.github/actions/networks
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: moves
+          path: linux
+      # `cargo test` has left the program in target/debug, with checks for overflow.
+      - run: |
+          .github/scripts/signature.sh shashki/target/debug/shashki shashki/nets > moves.txt
+          diff -u linux/moves.txt moves.txt
+
+  # Would the proofs notice a wrong engine? 32 bugs are planted one by one, and Verus has to reject each.
+  planted-bugs:
+    if: github.repository == 'grok-rs/draughts'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: .github/scripts/verus.sh
+      - run: python3 proofs/verus/check.py --bugs

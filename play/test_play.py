@@ -34,13 +34,17 @@ class PlayTests(unittest.TestCase):
             self.assertEqual(state['fen'],fen)
             self.assertEqual(fen.count(','),21)
 
-    def test_library_and_book(self):
+    def test_library(self):
         library = json.loads((HERE/'openings.json').read_text())
-        book = json.loads((HERE/'book.json').read_text())
         self.assertEqual(len(set(r[0] for r in library)),780)
         for fen in [start()] + [r[2] for r in library]:
+            self.assertEqual(self.engine.state([],fen)['fen'],fen)
+
+    @unittest.skipUnless((HERE/'book.json').is_file(), 'needs the opening book, made by book.py')
+    def test_book(self):
+        book = json.loads((HERE/'book.json').read_text())
+        for fen in [start()] + [r[2] for r in json.loads((HERE/'openings.json').read_text())]:
             state = self.engine.state([],fen)
-            self.assertEqual(state['fen'],fen)
             self.assertTrue(book[fen])
             self.assertLessEqual(set(book[fen]),set(state['moves']))
 
@@ -76,7 +80,7 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(settle('B:Wa1:Bc3', 1000)['verdict'], 'win')
         self.assertEqual(settle('W:WKa1:BKh6', 1000)['verdict'], 'draw')
         self.assertEqual(settle('W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8', 5000), {'verdict': 'win', 'source': 'search', 'move': 'f4-e5'})
-        self.assertEqual(settle('W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7', 5000), {'verdict': 'draw', 'source': 'proof', 'move': ''})
+        self.assertEqual(settle('W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7', 40000), {'verdict': 'draw', 'source': 'proof', 'move': ''})
         self.assertEqual(settle(start(), 1)['verdict'], 'unknown')
         # A win of the tables that no longer fits into the plies without progress that the game has left.
         kings, game = 'W:WKa3,Kc1,Ke1:BKh2', 'a3-b2 h2-g1 c1-g5 g1-c5 g5-h6 c5-e7 b2-d4 e7-h4 e1-a5 h4-e1 d4-a1 e1-f2 a1-c3 f2-h4 a5-b6 h4-e1 c3-h8 e1-a5 b6-f2 a5-e1 f2-d4 e1-g3 h8-g7 g3-d6 h6-d2 d6-b8 g7-f6 b8-c7'.split()

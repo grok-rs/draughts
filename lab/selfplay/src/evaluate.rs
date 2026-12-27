@@ -41,8 +41,5 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn evaluate(mut evaluator: impl Evaluator, records: &[[u8; Sample::SIZE]]) -> Vec<u8> {
-    records
-        .iter()
-        .flat_map(|r| (evaluator.evaluate::<White>(&Sample::from_bytes(r).board, 0) as i16).to_le_bytes())
-        .collect()
+    records.iter().flat_map(|r| (evaluator.evaluate::<White>(&Sample::from_bytes(r).board, 0) as i16).to_le_bytes()).collect()
 }

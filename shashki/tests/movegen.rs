@@ -77,11 +77,7 @@ fn capture_rich_placements() {
         let many = rng.board(12, 2);
         let few = rng.board(2, 7);
         let white = few.white & !many.black;
-        let b = Board {
-            white,
-            black: many.black,
-            kings: (few.kings & white) | (many.kings & many.black),
-        };
+        let b = Board { white, black: many.black, kings: (few.kings & white) | (many.kings & many.black) };
         if white != 0 {
             check(&b, Color::White);
             check(&b.flipped(), Color::Black);

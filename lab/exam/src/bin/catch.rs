@@ -2,8 +2,10 @@
 //! takes, by the tables, offline. Every quiet position is played out: White takes the quickest win the tables know
 //! (they count the 15-move clock), Black the longest defence, until Black has no king left or no move.
 //!
+//! ```text
 //!     catch --tables DIR --men a3,a5,a7 [--threads N]
 //!     catch --tables DIR --line FEN       the tables' line from one position, as moves
+//! ```
 use shashki::egdb::Outcome;
 use shashki::{Board, Color, Position, Tables};
 use std::collections::BTreeMap;
@@ -25,12 +27,17 @@ fn main() {
     if let Some(fen) = one {
         let start: Position = fen.parse().expect("FEN");
         let (line, _) = play(start, &tables);
-        let text: Vec<String> = line.windows(2).map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap())).collect();
+        let text: Vec<String> = line
+            .windows(2)
+            .map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap()))
+            .collect();
         println!("{}", text.join(" "));
         return;
     }
     let names: Vec<String> = (0..8u8)
-        .flat_map(|rank| (0..8u8).filter(move |file| (file + rank) % 2 == 0).map(move |file| format!("{}{}", (b'a' + file) as char, rank + 1)))
+        .flat_map(|rank| {
+            (0..8u8).filter(move |file| (file + rank) % 2 == 0).map(move |file| format!("{}{}", (b'a' + file) as char, rank + 1))
+        })
         .collect();
     let bit = |name: &str| -> u32 {
         let other = if name == "h8" { "a1" } else { "h8" };
@@ -178,7 +185,10 @@ fn report(man: &str, side: Color, found: Vec<(Position, Verdict)>, tables: &Tabl
     println!("    moves:positions {}", histogram.join(" "));
     if let Some((moves, p)) = longest {
         let (line, _) = play(p, tables);
-        let text: Vec<String> = line.windows(2).map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap())).collect();
+        let text: Vec<String> = line
+            .windows(2)
+            .map(|w| w[0].move_text(w[0].legal_moves().into_iter().find(|&m| w[0].make(m) == w[1]).unwrap()))
+            .collect();
         println!("    longest, {moves} moves: {p}  {}", text.join(" "));
     }
 }

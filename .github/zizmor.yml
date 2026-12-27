@@ -1,0 +1,12 @@
+# zizmor looks for ways to misuse a workflow. collect.yml was here before it and runs day and night. What zizmor says about
+# it is known, and it is for a change of its own. Every other rule counts for collect.yml, too.
+rules:
+  artipacked:
+    ignore: [collect.yml]
+  excessive-permissions:
+    ignore: [collect.yml]
+  unpinned-uses:
+    ignore: [collect.yml]
+  # `uses: ./...` and the new `uses: $/...` name the same files here: a job checks out the commit that its workflow is from.
+  self-repository:
+    disable: true

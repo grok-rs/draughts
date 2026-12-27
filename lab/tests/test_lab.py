@@ -18,21 +18,21 @@ from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small matrices, and other programs need the cores
 
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
+import numpy as np
+import pytest
 
 LAB = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LAB))
 
-import engine  # noqa: E402
-import harness  # noqa: E402
-import health  # noqa: E402
-import lab  # noqa: E402
-import stats  # noqa: E402
-import tuning  # noqa: E402
-import worker  # noqa: E402
-from hub import DirHub  # noqa: E402
-from planner import HANDCRAFTED, State, Task  # noqa: E402
+import engine
+import harness
+import health
+import lab
+import stats
+import tuning
+import worker
+from hub import DirHub
+from planner import HANDCRAFTED, State, Task
 
 SELFPLAY = LAB / "selfplay" / "target" / "release" / "selfplay"
 needs_engine = pytest.mark.skipif(not SELFPLAY.is_file(), reason="selfplay is not built")
@@ -322,7 +322,7 @@ def test_data_is_split_and_scaled(tmp_path):
 
 
 def test_positions_from_searches_are_only_for_recipes_that_ask(tmp_path):
-    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch")
     import recipe
 
     records = random_records(3000, 2)

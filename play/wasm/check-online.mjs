@@ -1,15 +1,15 @@
 // Run after build.py. Tests online play with the memory store, with the Redis store against a stand-in that speaks the
 // REST format of Upstash, and, if there is a redis-server or the docker image redis:7-alpine on this machine, against a real
-// Redis behind the same stand-in. Nothing is downloaded and nothing leaves the machine. Time belongs to the tests.
+// Redis behind the same stand-in; with --redis it is an error if there is none. Nothing is downloaded and nothing leaves
+// the machine. Time belongs to the tests.
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {connect, createServer as listen} from "node:net";
 import {execFileSync, spawn} from "node:child_process";
-import {readFileSync} from "node:fs";
 import {site} from "./serve.mjs";
 process.chdir(new URL("./target/site/", import.meta.url).pathname);
 const {memoryStore, redisStore, storeFrom, SWAP} = await import("./target/site/private/store.mjs");
-const {online, cleanName, idOf, Refusal} = await import("./target/site/private/rooms.mjs");
+const {online, idOf, Refusal} = await import("./target/site/private/rooms.mjs");
 const {handler, engine, hours, whole} = await import("./target/site/api/online.mjs");
 const {game, default: gameHandler} = await import("./target/site/api/game.mjs");
 const {remove} = await import("./remove.mjs");
@@ -610,6 +610,7 @@ await suite("the memory store", memoryStore);
 const standIn = await upstash();
 await suite("the Redis store and a stand-in", () => redisStore(standIn.url, KEY), standIn.clear, standIn.all);
 const redis = process.argv.includes("--no-redis") ? null : await realRedis();
+assert.ok(redis || !process.argv.includes("--redis"), "There is no real Redis on this machine");
 if (redis) try {
   const real = await upstash(redis);
   await suite(`the Redis store and a real Redis (${redis.name})`, () => redisStore(real.url, KEY), real.clear, real.all);
@@ -625,7 +626,7 @@ if (redis) try {
 if (only) { standIn.close(); process.exit(); }
 
 // The built site over HTTP. Whatever the server writes to its log is looked through as well.
-const said = [], loud = console.error;
+const said = [];
 console.error = (...what) => said.push(what.join(" "));
 async function served(handler, now = Date.now) {
   const {server, count} = await site({handler, now});
@@ -763,7 +764,7 @@ const hour = (idle, games) => async ({s, later}) => {
   for (let i = 0; i < games; i++) { const {body} = await s.act("A" + i, "create", {clock: null}); await s.act("B" + i, "join", {code: body.code}); }
   await s.act("Ann", "hello", {name: "Ann", where: "lobby"});
   return async () => {
-    const began = BIRTH, look = async () => { await s.get("/online/lobby"); };
+    const look = async () => { await s.get("/online/lobby"); };
     let minutes = 0;
     const round = async () => { await look(); const quiet = idle ? minutes : 0, rest = quiet > 30 ? MINUTE : quiet > 5 ? 15 * SECOND : 5 * SECOND; minutes += rest / MINUTE; later(rest, round); };
     await round();

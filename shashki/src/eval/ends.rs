@@ -137,7 +137,11 @@ mod tests {
 
     #[test]
     fn plies_played_and_plies_to_go_add_up() {
-        for scale in [Scale::default(), Scale { base: 1200, step: 5, cap: 100, sure: 1100 }, Scale { base: 700, step: 32, cap: 40, sure: 600 }] {
+        for scale in [
+            Scale::default(),
+            Scale { base: 1200, step: 5, cap: 100, sure: 1100 },
+            Scale { base: 700, step: 32, cap: 40, sure: 600 },
+        ] {
             for total in 2..=scale.cap {
                 for ply in 0..total {
                     let score = won(&scale, total - ply) - HURRY * ply;
@@ -153,7 +157,12 @@ mod tests {
     /// accepts; a win that counts plies does so at every ply.
     #[test]
     fn a_larger_output_is_never_worth_less() {
-        for scale in [Scale::default(), Scale { base: 1, step: 1, cap: 1, sure: 6500 }, Scale { base: 6500, step: 6500, cap: 6500, sure: 1 }, Scale { cap: 110, ..Scale::default() }] {
+        for scale in [
+            Scale::default(),
+            Scale { base: 1, step: 1, cap: 1, sure: 6500 },
+            Scale { base: 6500, step: 6500, cap: 6500, sure: 1 },
+            Scale { cap: 110, ..Scale::default() },
+        ] {
             assert_eq!(scale.read(0), 0);
             let mut last = 0;
             for output in 1..=EVAL_LIMIT {

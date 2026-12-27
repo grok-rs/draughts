@@ -17,7 +17,7 @@ export const bots = [
 
 const file = name => readFileSync(join(process.cwd(), "private", name));
 const book = JSON.parse(file("book.json"));
-let module;  // compiled for the first move, so that requests without a bot do not pay for it
+let wasm;  // made for the first move, so that requests without a bot do not pay for it, and kept as in game.mjs
 
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
@@ -31,11 +31,12 @@ export function think(botId, fen, moves) {
     throw new Error("Invalid position or move list");
   }
   const before = process.cpuUsage();
-  const wasm = new WebAssembly.Instance(module ??= new WebAssembly.Module(file("champion.wasm"))).exports;
+  wasm ??= new WebAssembly.Instance(new WebAssembly.Module(file("champion.wasm"))).exports;
   const bytes = Buffer.from([fen, ...moves].join("\n"));
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
   const call = (name, number) => {
-    const length = wasm[name](bytes.length, number);
+    let length;
+    try { length = wasm[name](bytes.length, number); } catch (error) { wasm = undefined; throw error; }
     if (!length) throw new Error("Invalid position, move or finished game");
     return Buffer.from(wasm.memory.buffer, wasm.output(), length).toString().split("\n");
   };

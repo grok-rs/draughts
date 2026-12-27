@@ -23,7 +23,7 @@ CALM = 0.1  # share of the batches before the steps get smaller
 
 
 def directions(name, count):
-    bits = int.from_bytes(hashlib.sha256(name.encode()).digest())
+    bits = int.from_bytes(hashlib.sha256(name.encode()).digest(), "big")
     return [1 if bits >> i & 1 else -1 for i in range(count)]
 
 
