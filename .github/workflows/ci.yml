@@ -213,7 +213,7 @@ jobs:
 
 
   # Is the engine weaker or slower than the one of main? The same search takes two minutes. Another one takes games: about 5
-  # minutes when nothing is lost or much is, and up to 25 in between. The engine report has the details, and stops nothing.
+  # minutes when nothing is lost or much is, and up to 30 in between. The engine report has the details, and stops nothing.
   strength:
     needs: changes
     if: needs.changes.outputs.strength == 'true'
