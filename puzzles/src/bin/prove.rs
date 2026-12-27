@@ -348,20 +348,10 @@ mod tests {
     }
 
     /// White wins with 20 plies played and no longer with 22: a win found with more plies left is not taken with fewer.
-    #[cfg(unix)]
     #[test]
     fn a_win_that_comes_too_late_is_not_claimed() {
         // The position has seven pieces and the search is to answer it, so the tables are opened only up to six.
-        let dir = std::env::temp_dir().join(format!("prove-six-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        for name in (2..=6).flat_map(|pieces| [format!("{pieces}.tbl"), format!("{pieces}.pak")]) {
-            if let Ok(file) = std::fs::canonicalize(std::path::Path::new("../shashki/db").join(&name)) {
-                std::os::unix::fs::symlink(file, dir.join(name)).unwrap();
-            }
-        }
-        let opened = Tables::open(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
-        let tables = match opened {
+        let tables = match Tables::open_to("../shashki/db", 6) {
             Ok(tables) if tables.max_pieces() == 6 => Arc::new(tables),
             _ => {
                 eprintln!("skipped: no endgame tables of six pieces");

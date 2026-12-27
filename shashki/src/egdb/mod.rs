@@ -106,9 +106,14 @@ impl Tables {
     /// files. The files are mapped into memory, so nobody may change them while
     /// they are open; `build` replaces them by renaming.
     pub fn open(dir: impl AsRef<Path>) -> io::Result<Tables> {
+        Tables::open_to(dir, MAX_PIECES)
+    }
+
+    /// The same, and no files of more than `most` pieces.
+    pub fn open_to(dir: impl AsRef<Path>, most: usize) -> io::Result<Tables> {
         let dir = dir.as_ref();
         let mut tables = Tables { maps: Vec::new(), starts: Box::new([0; SLOTS]) };
-        for pieces in 2..=MAX_PIECES {
+        for pieces in 2..=most.min(MAX_PIECES) {
             let path = file_name(dir, pieces);
             let packed = packed_name(dir, pieces);
             if !path.exists() && !packed.exists() {
