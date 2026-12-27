@@ -102,7 +102,13 @@ aside #stars button.on { color:var(--mark); }
 .match #replies button,.match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button {white-space:nowrap} .match #replies span {white-space:normal;text-align:right}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
-.match #replies:not([hidden]) {grid-template-columns:1fr;gap:2px}
+/* Eight rows, or sixteen: the header and every move take 24px, with 2px between. The game's own list keeps its room. */
+.match #moves {--rows:8;--replies:calc((var(--rows) + 1)*26px - 2px)} .match #moves.tall {--rows:16}
+.match #replies:not([hidden]) {grid-template-columns:1fr;grid-auto-rows:24px;gap:2px;height:var(--replies)}
+.match #replies p {display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.match #replies p span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.match #replies p button {flex:none;width:auto;padding:0 2px;border:0;background:none;color:var(--soft);font-size:12px;text-decoration:underline}
+.match #replies p button::before {content:none}
 .match #replies button {padding-block:1px;padding-inline:8px 14px}
 .match #replies small {display:inline-block;min-width:3.6em;margin-left:6px;font-size:11px;font-weight:400;color:#a33;text-align:right}
 .match #replies .best small {color:#cfd8c4}
@@ -111,7 +117,7 @@ aside #stars button.on { color:var(--mark); }
 .match #replies .played::before {content:"✓"}
 .match #replies .best.played::before {color:#9fe09f}
 /* The list gives room to the possible moves, so that nothing below moves when they appear. */
-.match #moves {height:clamp(270px,calc(100vh - 640px),340px);display:flex;flex-direction:column;gap:8px}
+.match #moves {height:calc(clamp(270px,calc(100vh - 640px),340px) + var(--replies) - 164px);display:flex;flex-direction:column;gap:8px}
 .match #list {flex:1;height:auto;min-height:0;gap:1px 6px;scrollbar-gutter:stable}
 .match #list button {width:auto;justify-self:start;border:0;background:none;padding:2px 6px;border-radius:6px}
 .match #list button[aria-current] {background:#364426;color:var(--page)}
