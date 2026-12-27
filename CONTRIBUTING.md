@@ -13,6 +13,5 @@ Pull requests are welcome, also from forks and as drafts. Small ones are read so
 - The Rust crates have no dependencies, and that should stay. The code has its own style: please do not run `cargo fmt`.
 - A change of the move generator needs its proofs, see [proofs](proofs/README.md).
 - Before a change in `collect/`, run its rehearsals, as the job `collect` does. After a merge it is at work within minutes.
-- Pull requests are merged as one commit, so the title should say what changes; if there is
-  only one commit, its message too.
+- Pull requests are merged as one commit. It gets the title of the pull request, so that should say what changes.
 - A merge does not update the website. The owner deploys it.
