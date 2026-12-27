@@ -8,6 +8,8 @@ Pull requests are welcome, also from forks and as drafts. Small ones are read so
 - The checks that take seconds are in `.pre-commit-config.yaml`. If you like them before each of your commits, too, install
   [prek](https://prek.j178.dev) (`brew install prek` or `uv tool install prek`) and run
   `prek install --allow-missing-config` once in your clone. You do not have to: CI runs the same.
+- Rust and Node have the versions of CI with [mise](https://mise.jdx.dev): `mise trust && mise install`, then `mise run` lists short
+  commands to build, play and test. With direnv, start from `.envrc.example`. Nobody needs either.
 - For your first pull request somebody has to start the tests. After that they start by themselves.
 - A change of the engine must not make it weaker. If it searches as before, a node may not take 5% more time. If not, the
   job `strength` plays the old engine against the new one, for up to half an hour, and is red when it loses about 5 Elo. One

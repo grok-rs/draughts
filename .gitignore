@@ -13,3 +13,6 @@ __pycache__/
 /play/wasm/book.json
 *.pdn
 *.rvb
+# Settings of one person, see mise.toml and .envrc.example.
+/.envrc
+/mise.local.toml

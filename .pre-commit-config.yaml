@@ -15,7 +15,7 @@ repos:
         name: No file that has to stay private
         language: fail
         entry: Networks and tables are too large for git, the opening book is not public, and games name people. git restore --staged FILE
-        files: (?i)(\.(bin|tbl|pak|pdn|rvb|pem|key)|(^|/)(book\.json|kaggle\.json|\.env[^/]*))$
+        files: (?i)(\.(bin|tbl|pak|pdn|rvb|pem|key)|(^|/)(book\.json|kaggle\.json|\.env(?!rc\.example$)[^/]*))$
         types: []  # links as well
         fail_fast: true
   - repo: builtin
@@ -85,7 +85,7 @@ repos:
         name: CI knows every crate and waits for every job
         language: system
         entry: python3 .github/scripts/complete.py
-        files: (^\.github/workflows/ci\.yml|(^|/)Cargo\.toml)$
+        files: (^\.github/workflows/ci\.yml|^mise\.toml|^\.envrc\.example|(^|/)Cargo\.toml)$
         pass_filenames: false
       - id: proofs
         name: The proofs are about the engine as it is
