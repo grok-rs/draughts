@@ -361,6 +361,7 @@ function render(){
     !auto?T("Computer to move. Press Continue, or make its move yourself."):
     players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
 }
+let offered=false;
 function replies(){
   const box=$("replies"), at=node;
   box.hidden=!exploring;
@@ -400,6 +401,8 @@ function replies(){
   });
   // A button that is taken out and put back loses the focus, the pointer and a click that has begun, so the list is touched only when its moves or their places change.
   if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1]))box.replaceChildren(box.firstChild,...shown);
+  // The choice of a taller list is offered from the first position whose moves do not fit, and stays then.
+  $("tall").hidden=!(offered||=tall||box.scrollHeight>box.clientHeight);
 }
 function tree(){
   let first=node; while(first.parent)first=first.parent;
