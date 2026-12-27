@@ -63,7 +63,7 @@ curl -L --create-dirs -o shashki/nets/champion.bin $hub/champion6.bin -o shashki
 python3 play/play.py
 ```
 
-Optional, for exact endgames (2.6 GB, takes minutes), in `shashki`: `target/release/shashki tables build --pieces 6 --out db`
+Optional, for exact endgames (2.6 GB, takes minutes), in `shashki`: `target/release/shashki tables build --pieces 6 --out db`. For seven pieces see [shashki](shashki).
 
 ## How strong did it get?
 

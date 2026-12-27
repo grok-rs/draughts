@@ -13,13 +13,15 @@ target/release/shashki help
 Tables of seven pieces, in the same directory:
 
 ```
-target/release/shashki tables build --pieces 7 --threads 16 --out db  # 37 GB of disk and about 43 GB of memory; 4 minutes on 16 threads
-target/release/shashki tables pack --pieces 7 --tables db             # db/7.pak, 10 GB; 5 minutes
-rm db/7.tbl
+target/release/shashki tables build --pieces 7 --threads 16 --out db  # the smaller ones too, if missing; 38 GB of memory, 4 minutes
+target/release/shashki tables pack --pieces 7 --tables db             # db/7.pak, 10 GB; 4 minutes
+rm db/7.tbl                                                           # 37 GB; until here both files are on the disk
+target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db  # "Win(1)" if seven pieces are there
 ```
 
-The engine reads every size it finds in the directory of its option `Tables`, from 2 pieces up to the first that is
-missing, so nothing has to be switched. `play/play.py` takes `shashki/db` when it is there.
+Times are from a laptop with 18 cores. Raw and packed files can stand side by side. The engine reads every size it
+finds in the directory of its option `Tables`, from 2 pieces up to the first that is missing, so a new file needs no
+other setting. `play/play.py` sets that option to `shashki/db` when the directory is there.
 
 As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
