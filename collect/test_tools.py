@@ -11,5 +11,5 @@ for program,commands in ASKED.items():
         assert r.returncode==0 and set(options)<=known,f'{program} {c}: {sorted(set(options)-known)} {(r.stdout+r.stderr)[-600:]}'
     print('ok  ',program,'knows its',len(commands),'commands')
 from colab_cli.common import state; assert callable(state.get_session)
-import requests,websocket; assert callable(websocket.create_connection)
+import requests,websocket; assert callable(requests.get) and callable(websocket.create_connection)
 print('ok   and the parts of colab_cli that colab.py uses are there')

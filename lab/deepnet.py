@@ -40,7 +40,6 @@ from pathlib import Path
 import numpy as np
 
 import designs
-import harness
 from harness import BUCKETS, OUTPUT_LIMIT, QA, QB
 
 BASE = "r0004-b0002"  # the recipe in use that `source_for` was written for

@@ -581,7 +581,7 @@ def verdict(results):
 
     lines = [f"Loss below the plain network (width {PLAIN['width']}), in percent, with 95% intervals", ""]
     lines.append(f"{'design':<12}{'seeds':>6}{'all':>16}{'games':>16}{'searches':>16}{'not rounded':>16}")
-    good, ahead = [], {}
+    good = []
     for name in DESIGNS:
         if name == BASE or not gains(name, "loss"):
             continue

@@ -1,4 +1,4 @@
-# Only rules that find faults. The style of the code is dense on purpose, so nothing here is about how it looks.
+# Only rules that find faults. The style of the code is dense on purpose, so none is about how it looks.
 target-version = "py310"  # promised in README.md for play/
 extend-exclude = ["collect/job.py"]  # a template with @WORDS@ in it: the programs made from it are checked instead, see .pre-commit-config.yaml
 builtins = ["once", "order", "pack", "solved"]  # publish.py runs store.py in its own namespace
@@ -7,9 +7,14 @@ builtins = ["once", "order", "pack", "solved"]  # publish.py runs store.py in it
 "collect/**" = "py312"  # collect.yml
 
 [lint]
-select = ["E9", "F", "PLE", "B0"]
-# Not faults here: unused names, and functions made in a loop that are called in the same turn of it.
-ignore = ["F401", "F841", "B007", "B008", "B023"]
+select = [
+    "E9", "F", "PLE", "B0", "E722",
+    "DTZ",  # a date without its zone: the collection runs in UTC, a laptop does not
+    "S113",  # a request without a time limit
+    "RUF100",  # a `noqa` that nothing needs any more
+]
+# Not faults here: functions made in a loop that are called in the same turn of it, and a loop variable that is not used.
+ignore = ["B007", "B008", "B023"]
 
 [lint.per-file-ignores]
 "collect/store.py" = ["F821"]  # pasted into programs that import what it needs

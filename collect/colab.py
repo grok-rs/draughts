@@ -4,7 +4,6 @@ The branch `stats-colab` keeps the state, and the sessions encrypted; the releas
 A file `stop` in that branch ends it. Never uses graphics cards; stops at FLOOR units."""
 import base64,hashlib,json,os,re,shutil,subprocess,sys,time
 from pathlib import Path
-import numpy as np
 C=Path(__file__).resolve().parent; D=Path(os.environ.get('COLAB_DIR',C/'colab-state')); os.environ.setdefault('STATE_DIR',str(D/'unused')); sys.dont_write_bytecode=True; sys.path.insert(0,str(C))
 import publish as P,recipe as R
 MACHINES,FLOOR,HOURS,FIRST,PART=2,20,11,4,40; REPO='grok-rs/draughts'; RELEASE='colab-shards'; CLI=Path.home()/'.config/colab-cli'
