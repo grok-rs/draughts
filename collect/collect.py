@@ -12,6 +12,7 @@ def kaggle(*c):
     except subprocess.TimeoutExpired: return 'timeout'
 name=lambda j:f'shashki-big-{int(j):05}'
 made=lambda x:(x.get('total') or x).get('recipe',1)  # by which recipe; a job from before there were numbers says nothing
+parts=lambda n:'{part}' in str(R.RECIPES.get(n,{}).get('options'))  # whether its jobs have groups of boards
 proven=lambda n:any(x['state']=='done' and made(x)==n for x in state.values())
 def turn(now):
     """Recipe and hours of the next job. A new recipe is tried in one short job, again six hours after a failure; until it has finished well the others play the one before."""
@@ -72,7 +73,7 @@ def once():
             note=f'{note} Recipe {R.RECIPE} is on hold: {len(wait)} finished job{'s wait' if len(wait)>1 else ' waits'} unpublished until somebody has looked.'.strip()
             # One mail, when the trial has finished.
             if not any(x.get('told') for x in wait): t=wait[0]['total']; wait[0]['told']=trial=True; save(); log(f"THE TRIAL OF RECIPE {R.RECIPE} HAS FINISHED: {t['positions']:,} positions, {t['positions']/max(1,t.get('seconds',0)):.0f} a second, {t['searches']/t['positions']:.0%} from searches. Look at it, then empty HOLD in recipe.py")
-    again=[int(j) for j,x in state.items() if made(x)==R.RECIPE and made(state.get(str(int(j)-80),dict(recipe=0)))==R.RECIPE] if '{part}' in str(R.RECIPES[R.RECIPE]['options']) else []
+    again=[int(j) for j,x in state.items() if made(x)==R.RECIPE and parts(made(state.get(str(int(j)-80),dict(recipe=0))))] if parts(R.RECIPE) else []  # two recipes with parts share the groups
     if again: note=f'{note} Since job {min(again)} the groups of boards are used a second time.'.strip()
     tried=[x for x in state.values() if made(x)==R.RECIPE]; due=health('recipe',f'the trial of recipe {R.RECIPE} failed' if R.RECIPE!=R.BEFORE and not proven(R.RECIPE) and any(x['state'] in('failed','refused') for x in tried) else None)
     due=health('jobs','three failed jobs in a row' if bad else refused[-1] if refused else None,note) or due or trial; short=[(j,x) for j,x in state.items() if any(x is y for y in ends) and str(x.get('why','')).startswith('STOPPED')]; due=health('early',f"{name(short[-1][0])} {short[-1][1]['why'][:120]}" if short else None) or due; c=growth.status.colab(); due=health('colab',c.get('problem') or None) or due

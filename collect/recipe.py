@@ -6,10 +6,10 @@ import re
 from pathlib import Path
 D=Path(__file__).resolve().parent
 # ---- THE SWITCHES ----
-RECIPE=2  # what new Kaggle jobs play
-BEFORE=1  # what they play while RECIPE is on trial, and if its trial fails
+RECIPE=3  # what new Kaggle jobs play
+BEFORE=2  # what they play while RECIPE is on trial, and if its trial fails
 COLAB=1   # what new Colab machines play; to be set to a new recipe only after its trial on Kaggle
-HOLD=(2,) # recipes whose shards are not published for now, such as (2,): Kaggle keeps them with their jobs
+HOLD=(2,3) # recipes whose shards are not published for now, such as (2,): Kaggle keeps them with their jobs
 # ---- THE RECIPES ----
 # commit   of the repository, on main, that is built; patch: a file here that changes it first, or None
 # options  of `selfplay generate`, one list for every chunk of 4 million positions, in turn; these are filled in: {job}, {chunk}, {work} (a folder that stays for the
@@ -34,6 +34,8 @@ RECIPES={1:dict(commit='acbdf7b',patch='patch.py',options=[['--nodes',5000,'--vi
 5. **Few repeats.** A formula divides all boards into 96 groups, and every job has one of them. It opens only with boards of its group, takes only those from the searches, and takes none of them twice. So two jobs with different groups share no positions with `visited` = 1. After 80 jobs on Kaggle, or 16 on Google Colab, the groups are used again, and then such positions can repeat too. Positions of games can always repeat. The longer a job runs, the fewer new boards its searches find, so its later files have fewer positions with `visited` = 1.
 6. **Filter.** Only positions in which the side to move has no capture are kept.
 ''')}
+# The same as 2 with the faster engine: 10 to 12% less time in a test on Kaggle.
+RECIPES[3]=dict(RECIPES[2],commit='dcc59bbb78d0')
 # ----
 def of(shard): m=re.search(r'-r(\d+)\.zst',str(shard)); return int(m[1]) if m else 1
 def tag(n): return '' if n==1 else f'-r{n}'
