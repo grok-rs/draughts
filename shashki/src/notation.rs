@@ -128,20 +128,10 @@ impl Board {
                 let bit = 1u32 << square(file, rank);
                 let king = self.kings & bit != 0;
                 out.push(match (self.white & bit != 0, self.black & bit != 0) {
-                    (true, _) => {
-                        if king {
-                            'O'
-                        } else {
-                            'o'
-                        }
-                    }
-                    (_, true) => {
-                        if king {
-                            'X'
-                        } else {
-                            'x'
-                        }
-                    }
+                    (true, _) if king => 'O',
+                    (true, _) => 'o',
+                    (_, true) if king => 'X',
+                    (_, true) => 'x',
                     _ => '.',
                 });
             }

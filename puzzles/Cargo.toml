@@ -13,6 +13,9 @@ shashki = { path = "../shashki" }
 [lints.rust]
 unsafe_code = "forbid"
 
+[lints.clippy]
+iter_over_hash_type = "warn"  # another order in every run, and here the same input has to give the same output
+
 [profile.release]
 opt-level = 3
 lto = "fat"

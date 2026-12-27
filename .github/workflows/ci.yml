@@ -71,6 +71,7 @@ jobs:
           enable-cache: false
       - name: The tools
         run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --component rustfmt
           for wait in 5 20 60 0; do uvx "$PREK" prepare-hooks && break; sleep $wait; done
           image=$(yq '.repos[].hooks[] | select(.language == "docker_image") | .entry' .pre-commit-config.yaml)
           for wait in 5 20 60 0; do docker pull --quiet "$image" && break; sleep $wait; done
@@ -110,10 +111,15 @@ jobs:
             echo "::endgroup::"
           done
           exit $failed
-      - name: It still compiles for Windows and for Macs
+      - name: Clippy for Windows and for Macs, which have code of their own
         env:
           RUSTFLAGS: -D warnings
-        run: for crate in $CRATES; do cargo check --manifest-path "$crate/Cargo.toml" --locked --all-targets --target x86_64-pc-windows-msvc --target aarch64-apple-darwin; done
+        run: |
+          # A conversion that is useless for one processor is needed for the next.
+          for crate in $CRATES; do
+            cargo clippy --manifest-path "$crate/Cargo.toml" --locked --all-targets --target x86_64-pc-windows-msvc \
+              --target aarch64-apple-darwin -- -A clippy::useless_conversion
+          done
       - name: Clippy for the website
         run: |
           # The networks are part of the module. Empty files will do here.

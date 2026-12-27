@@ -1412,7 +1412,10 @@ mod tests {
         let table = Table::new(1 << 10).unwrap();
         let mut memory = Memory::new(Perfect(&solved), Params::default());
         let (mut count, mut longest) = (0, 0);
-        for (&(board, side), &plies) in &solved.0 {
+        // The memory of one search goes into the next, so they have to come in the same order every time.
+        let mut endings: Vec<_> = solved.0.iter().collect();
+        endings.sort_unstable_by_key(|((b, side), _)| (b.white, b.black, b.kings, *side as u8));
+        for (&(board, side), &plies) in endings {
             let root = Position { board, side, quiet_plies: 0 };
             let (Some(plies), moves) = (plies, root_moves(&root, None)) else { continue };
             if moves.len() < 2 {

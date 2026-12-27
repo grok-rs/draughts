@@ -87,6 +87,12 @@ repos:
         entry: python3 .github/scripts/complete.py
         files: (^\.github/workflows/ci\.yml|^mise\.toml|^\.envrc\.example|(^|/)Cargo\.toml)$
         pass_filenames: false
+      - id: rustfmt  # before the proofs, which compare the text of the engine
+        name: Rust is formatted
+        language: script
+        entry: .github/scripts/rustfmt.sh
+        files: \.rs$
+        exclude: ^proofs/verus/  # Verus, and compared with the engine by its text
       - id: proofs
         name: The proofs are about the engine as it is
         language: system
