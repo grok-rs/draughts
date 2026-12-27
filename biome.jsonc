@@ -1,0 +1,50 @@
+// Only rules that find faults in the pages and their server. The style of the code is dense on purpose, so nothing here is about
+// how it looks, and nothing is formatted.
+{
+  // The website that build.py puts together has copies of the same files.
+  "files": {"includes": ["play/**/*.js", "play/**/*.mjs", "play/**/*.html", "play/**/*.css", "!**/target"]},
+  "formatter": {"enabled": false},
+  "assist": {"enabled": false},
+  "html": {"experimentalFullSupportEnabled": true},  // reads the scripts and the styles inside the pages
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "preset": "recommended",
+        "noEmptyCharacterClassInRegex": "off",  // `[^]` is any character, also the end of a line
+        "noUndeclaredVariables": "error",
+        "noUnusedFunctionParameters": "off",  // a function says what it is given, also when it does not need all of it
+        // These are used by another script of the page, or by the server.
+        "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
+          "Board", "WORDS", "ask", "film", "listMoves", "readCode", "readFile", "readRvb", "relabel", "sheet", "still", "translate",
+          "within", "writeCode", "writeGame"
+        ]}}}
+      },
+      "suspicious": {
+        "preset": "recommended",
+        "noAssignInExpressions": "off",  // a habit here, as in `const stop=whole=new AbortController()`
+        "noConstantBinaryExpressions": "error",
+        "noDuplicateElseIf": "error",
+        "noSelfCompare": "error",
+        "useIterableCallbackReturn": {"level": "error", "options": {"checkForEach": false}}
+      }
+    }
+  },
+  // The scripts of a page share their names, and Biome reads one file at a time. So these are the names that each file takes from
+  // the scripts before it. play/test_pages.mjs finds a name that is on no page with the file, or is there twice.
+  "overrides": [
+    {"includes": ["play/i18n.js"], "javascript": {"globals": ["WORDS", "relabel"]}},
+    {"includes": ["play/board.js"], "javascript": {"globals": ["T", "readRvb"]}},
+    {"includes": ["play/rvb.js"], "javascript": {"globals": ["T", "fault", "field"]}},
+    {"includes": ["play/gif.js"], "javascript": {"globals": ["T", "lang", "pieces", "squares"]}},
+    {"includes": ["play/index.html"], "javascript": {"globals": [
+      "Board", "LONGEST", "START", "T", "WORDS", "ask", "caption", "fault", "film", "lang", "pieces", "readFile", "readText", "sheet",
+      "still", "translate", "within", "writeCode", "writeGame"
+    ]}},
+    {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [
+      "Board", "LOCALES", "START", "T", "after", "lang", "translate", "within", "writeGame"
+    ]}},
+    {"includes": ["play/puzzles.html"], "javascript": {"globals": ["Board", "T", "ask", "lang", "listMoves", "pieces", "translate"]}},
+    {"includes": ["play/growth.html", "play/growth.js"], "javascript": {"globals": ["LOCALES", "T", "lang", "translate"]}}
+  ]
+}

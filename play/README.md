@@ -200,6 +200,10 @@ work on such a build, and so does `serve.mjs`. It says "(stand-ins)" on the page
 `check-native.py` compares the module with the same engine built for this machine, and `check-pages.mjs` plays on the pages in
 Chrome or Chromium.
 
+The scripts of a page share their names, and [Biome](https://biomejs.dev), which looks for faults in them, reads one file at a time.
+So `biome.jsonc` lists what each file takes from the others, and a new shared name needs its place there. `node play/test_pages.mjs`
+compares these lists with the pages.
+
 Only the generated directory `play/wasm/target/site` is the Vercel project.
 Use the Other preset with output directory `public`. The function reads
 `private/champion.wasm`, which contains the network. Keep the build

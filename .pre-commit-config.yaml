@@ -61,6 +61,23 @@ repos:
           for n in R.RECIPES: Path(sys.argv[1], f'job-r{n}.py').write_text(R.text(n, 1, 11))" "$jobs"
           ruff check --no-cache --isolated --select E9,F,PLE --target-version py311 "$jobs"
 
+  # The pages, their styles and their server. biome.jsonc has the rules, and the names that the scripts of a page share.
+  - repo: https://github.com/biomejs/pre-commit
+    rev: c5af139375d63013448d618854b2e095fedd2ed2  # frozen: v2.6.11
+    hooks:
+      - id: biome-lint
+        name: No known fault in the pages (a name that scripts share goes into biome.jsonc)
+        entry: biome lint --error-on-warnings --no-errors-on-unmatched  # it only reads
+        files: ^play/.*\.(js|mjs|html|css)$
+  - repo: local
+    hooks:
+      - id: pages
+        name: The scripts of every page fit together
+        language: node
+        entry: node play/test_pages.mjs
+        files: ^(play/[^/]+\.(js|html)|play/test_pages\.mjs|biome\.jsonc)$
+        pass_filenames: false
+
   # The workflows run with rights that a mistake can give away.
   - repo: https://github.com/zizmorcore/zizmor-pre-commit
     rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
