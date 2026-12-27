@@ -351,9 +351,10 @@ mod tests {
     #[test]
     fn a_win_that_comes_too_late_is_not_claimed() {
         let tables = match Tables::open("../shashki/db") {
-            Ok(tables) if tables.max_pieces() >= 6 => Arc::new(tables),
+            // With seven pieces the tables answer this position themselves, and the search is not asked.
+            Ok(tables) if tables.max_pieces() == 6 => Arc::new(tables),
             _ => {
-                eprintln!("skipped: no endgame tables of six pieces");
+                eprintln!("skipped: needs endgame tables of exactly six pieces");
                 return;
             }
         };

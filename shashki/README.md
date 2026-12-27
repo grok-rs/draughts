@@ -6,6 +6,7 @@ An engine for Russian draughts, written for speed. No dependencies; needs Rust 1
 cargo build --release
 target/release/shashki                                   # play, with commands like those of UCI
 target/release/shashki tables build --pieces 6 --out db  # exact endgames; 2.6 GB, takes minutes
+target/release/shashki tables pack --pieces 6 --tables db # the same in 0.75 GB; db/6.tbl can go then
 target/release/shashki help
 ```
 
@@ -26,7 +27,8 @@ Champion 6 is two networks and some settings: `EvalFile` champion6.bin, `EndFile
   while there is other work. Several threads share the table and nothing else.
 - **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one. What a network with
   more layers said is remembered, 2 MB for each thread.
-- **Endgames**: exact tables up to six pieces.
+- **Endgames**: exact tables up to seven pieces. A packed file is under a third of the raw one and reads as fast; seven
+  pieces are 37 GB raw and 10 GB packed.
 
 That the generator lists exactly the legal moves of every position is proved in [proofs](../proofs), from the text of the
 Rust functions.

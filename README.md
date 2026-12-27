@@ -200,7 +200,7 @@ rules and publishes its failures, a star helps others to find it.**
 
 | Folder | |
 |---|---|
-| [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, neural network or hand-written evaluation, exact endgame tables up to six pieces |
+| [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, neural network or hand-written evaluation, exact endgame tables up to seven pieces |
 | [lab](lab) | Self-improvement: self-play, training, matches that decide which network is champion, automatic experiments |
 | [proofs](proofs) | The rules, and proofs in Lean 4 and Verus that the move generator follows them. [What is not proved](proofs/README.md#what-is-not-proved) |
 | [puzzles](puzzles) | Composes combinations with one proved solution |
