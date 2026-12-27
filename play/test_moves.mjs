@@ -49,7 +49,7 @@ assert.equal(proofOf({...move, estimate: {kind: "win", score: 2, plies: 3}}), un
 for (const other of [{...quiet, fen: "W:WKa1:BKh8:6"}, {...quiet, fen: "W:WKa1:BKh8"}, {...quiet, result: "Draw by repetition"}]) assert.equal(proofAt({state: other}), undefined);
 
 // What a move gives away: against the best, only between estimates in men, and nothing where a settled draw makes moves equal.
-const reply = (score, n, proof) => ({estimate: {kind: "cp", score}, state: {fen: "W:WKc1:BKh8:" + n, result: "*"}, proof});
+const reply = (score, n) => ({estimate: {kind: "cp", score}, state: {fen: "W:WKc1:BKh8:" + n, result: "*"}});
 const gaps = (all, settled) => plain(compared(all, settled).map(m => [m.best, m.gap]));
 assert.deepEqual(gaps([reply(6, 1), reply(6, 2), reply(-6, 3), {estimate: {kind: "failed"}}]), [[true, 0], [true, 0], [false, 12], [false, null]]);
 assert.deepEqual(gaps([{estimate: {kind: "win", score: 2, plies: 3}}, reply(6, 4)]), [[true, null], [false, null]]);

@@ -276,7 +276,6 @@ const proofOf=r=>provable(r)?proofAt(r):undefined;
 // The verdict is for the side that answers the move. A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
 const worth=({kind,score,plies},p)=>settles(p)?{loss:9e4,draw:0,win:-9e4}[p.verdict]:
   kind==="failed"?-1e6:kind==="won"?1e5:kind==="drawn"?0:kind==="win"?Math.sign(score)*((plies?1e5:95e3)-Math.abs(score)):score;
-// For every move: whether it is among the best, and what it gives away against them, in hundredths of a man.
 // No move wins a position that is settled as a draw, so an estimate above 0 is neither marked above the draws there nor said to give anything away.
 // Only an estimate in men can be compared, and only if a best move has one too: otherwise `gap` is null. Equal best moves answer alike, whichever of them is proved.
 function compared(all,drawn){
@@ -369,16 +368,17 @@ function render(){
     !auto?T("Computer to move. Press Continue, or make its move yourself."):
     players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
 }
-let offered=false;
+let offered=false, tall=false;
 function replies(){
   const box=$("replies"), at=node;
   box.hidden=!exploring;
+  // The taller list has its room only while it is shown: "Shorter" cannot be reached anywhere else.
+  $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
   const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[];
-  const tall=$("moves").classList.contains("tall");
   Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
   box.firstChild.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   const shown=(ready?all:[]).map((r,i)=>{
@@ -399,8 +399,12 @@ function replies(){
     return b;
   });
   // A button that is taken out and put back loses the focus, the pointer and a click that has begun, so the list is touched only when its moves or their places change.
-  if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1]))box.replaceChildren(box.firstChild,...shown);
-  // The choice of a taller list is offered from the first position whose moves do not fit, and stays then.
+  if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1])){
+    // The header stays where it is, with the focus on its button.
+    while(box.children.length>1)box.lastChild.remove();
+    box.append(...shown);
+  }
+  // Once offered, the choice stays: a control that comes and goes with the position would move under the pointer.
   $("tall").hidden=!(offered||=tall||box.scrollHeight>box.clientHeight);
 }
 function tree(){
@@ -487,8 +491,7 @@ $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
 // The height of the list of possible moves is the player's choice, not that of the position: nothing moves during play.
-try{$("moves").classList.toggle("tall",localStorage.getItem("tall")==="1");}catch{}
-$("tall").onclick=()=>{const tall=$("moves").classList.toggle("tall");try{localStorage.setItem("tall",tall?"1":"0");}catch{} replies();};
+$("tall").onclick=()=>{tall=!tall;replies();};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
