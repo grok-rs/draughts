@@ -93,29 +93,24 @@ aside #stars button.on { color:var(--mark); }
 .match .row > label {min-width:0} .match #yours {flex:.6}
 .match #steps button {font-size:20px;line-height:1;padding:8px 0 11px}
 .match #explore[aria-pressed=true] {background:#364426;color:var(--page);border-color:#364426}
-.match #replies:not([hidden]) {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;height:164px;flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
+/* The possible moves, one in a row: a header and eight rows, or sixteen. */
+.match #moves {--rows:8;--row:24px;--gap:2px;--replies:calc((var(--rows) + 1)*(var(--row) + var(--gap)) - var(--gap))} .match #moves.tall {--rows:16}
+.match #replies:not([hidden]) {display:grid;grid-template-columns:1fr;grid-auto-rows:var(--row);gap:var(--gap);height:var(--replies);flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
 .match #proving:not([hidden]) {display:grid;gap:10px}
 /* The line of the answer keeps its place while it is empty, so that nothing below moves when an answer comes. */
 .match #settled,.match #settled:empty {display:block;min-height:1.45em}
-.match #replies p {grid-column:1/-1}
-.match #replies button {display:flex;justify-content:space-between;gap:6px;padding:4px 11px;font-size:14px;font-variant-numeric:tabular-nums}
-.match #replies button,.match #game .row button,.match #keep button {padding-inline:6px}
-.match #replies button {white-space:nowrap} .match #replies span {white-space:normal;text-align:right}
-.match #replies .seen {border-color:var(--dark);font-weight:700}
-/* Eight rows, or sixteen: the header and every move take 24px, with 2px between. The game's own list keeps its room. */
-.match #moves {--rows:8;--replies:calc((var(--rows) + 1)*26px - 2px)} .match #moves.tall {--rows:16}
-.match #replies:not([hidden]) {grid-template-columns:1fr;grid-auto-rows:24px;gap:2px;height:var(--replies)}
 .match #replies p {display:flex;justify-content:space-between;align-items:baseline;gap:6px}
-.match #replies p span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.match #replies p span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .match #replies p button {flex:none;width:auto;padding:0 2px;border:0;background:none;color:var(--soft);font-size:12px;text-decoration:underline}
 .match #replies p button[hidden] {display:none}
-.match #replies button {padding-block:1px;padding-inline:8px 14px}
-.match #replies small[hidden] {display:none}
+.match #replies button {display:flex;gap:6px;padding:1px 14px 1px 8px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.match #game .row button,.match #keep button {padding-inline:6px}
+.match #replies button>span {margin-left:auto;align-self:baseline;white-space:normal;text-align:right}
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
 .match #replies .best small {color:#cfd8c4}
-.match #replies button {justify-content:flex-start} .match #replies button>span {margin-left:auto;align-self:baseline}
-/* The list gives room to the possible moves, so that nothing below moves when they appear. */
-.match #moves {height:calc(clamp(270px,calc(100vh - 640px),340px) + var(--replies) - 164px);display:flex;flex-direction:column;gap:8px}
+.match #replies .seen {border-color:var(--dark);font-weight:700}
+/* The list of the game has its room and the possible moves have theirs, so that nothing below moves when they appear. */
+.match #moves {height:calc(clamp(106px,calc(100vh - 804px),176px) + var(--replies));display:flex;flex-direction:column;gap:8px}
 .match #list {flex:1;height:auto;min-height:0;gap:1px 6px;scrollbar-gutter:stable}
 .match #list button {width:auto;justify-self:start;border:0;background:none;padding:2px 6px;border-radius:6px}
 .match #list button[aria-current] {background:#364426;color:var(--page)}

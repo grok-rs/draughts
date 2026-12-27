@@ -382,18 +382,18 @@ function replies(){
   Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
   box.firstChild.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   const shown=(ready?all:[]).map((r,i)=>{
-    const p=proofOf(r), v=p?.verdict, {best,gap}=marks[i], men=gap&&inWords((gap/100).toFixed(2));
+    const p=proofOf(r), v=p?.verdict, {best,gap}=marks[i], men=gap?(gap/100).toFixed(2):"";
     if(!r.button){
       r.button=document.createElement("button");
       // Made once: a press on something that is made anew before the release is no click.
       r.button.append(r.move,document.createElement("span"),document.createElement("small")); r.button.value=r.move;
       r.button.onclick=()=>show(child(at,r.move,r.state));
     }
-    const b=r.button;
-    b.children[0].textContent=reads(r.estimate,p);
+    const b=r.button, [estimate,less]=b.children;
+    estimate.textContent=reads(r.estimate,p);
     // Nothing where a move gives nothing away, but its room stays, so that the estimates stand in one column.
-    Object.assign(b.children[1],{textContent:men?inWords("-"+(gap/100).toFixed(2)):"",hidden:gap===null});
-    b.title=[men?T("Worse than the best move by {n}",{n:men}):"",v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
+    Object.assign(less,{textContent:men&&inWords("-"+men),hidden:gap===null});
+    b.title=[men&&T("Worse than the best move by {n}",{n:inWords(men)}),v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
     b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
     b.classList.toggle("best",best);
     return b;
