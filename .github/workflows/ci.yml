@@ -181,7 +181,8 @@ jobs:
 
 
   # Is the engine weaker or slower than the one of main? The same search takes two minutes. Another one takes games: about 5
-  # minutes when nothing is lost or much is, and up to 30 in between. The engine report has the details, and stops nothing.
+  # minutes when nothing is lost or much is, and up to 30 in between. Then some minutes for endings. The engine report has the
+  # details, and stops nothing.
   strength:
     needs: changes
     if: needs.changes.outputs.strength == 'true'
@@ -203,7 +204,28 @@ jobs:
           for tree in . "$RUNNER_TEMP/base"; do cargo build --release --locked --quiet --manifest-path "$tree/shashki/Cargo.toml" & builds+=($!); done
           for build in "${builds[@]}"; do wait "$build"; done
       - name: Compare
+        id: compare
         run: python3 -u .github/scripts/strength.py "$RUNNER_TEMP/base" . | tee -a "$GITHUB_STEP_SUMMARY"
+      # Games hardly show how well endings are played. The exam and the tables are those of main, once it has them.
+      - name: Endings against a perfect opponent
+        if: success() || steps.compare.outcome == 'failure'
+        run: |
+          base=$RUNNER_TEMP/base nets=$RUNNER_TEMP/champion
+          mkdir "$nets"
+          cp shashki/nets/web-champion.bin "$nets/champion.bin"
+          cp shashki/nets/web-endings.bin "$nets/champion-endings.bin"
+          exam=$base/lab/exam
+          if [ ! -f "$exam/src/bin/endings.rs" ]; then exam=lab/exam; fi
+          cargo build --release --locked --quiet --manifest-path "$exam/Cargo.toml" --bin endings
+          "$base/shashki/target/release/shashki" tables build --pieces 4 --threads 4 --out "$RUNNER_TEMP/db"
+          { echo '### Endings: main | this change'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bad=0
+          "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
+            --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --positions 50 \
+            --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
+            tee -a "$GITHUB_STEP_SUMMARY" || bad=1
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $bad
 
 
   # Reads and writes outside of what the unsafe code owns.
