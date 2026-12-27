@@ -103,7 +103,7 @@ aside #stars button.on { color:var(--mark); }
 .match #replies p span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .match #replies p button {flex:none;width:auto;padding:0 2px;border:0;background:none;color:var(--soft);font-size:12px;text-decoration:underline}
 .match #replies p button[hidden] {display:none}
-.match #replies button {display:flex;gap:6px;padding:1px 14px 1px 8px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.match #replies button {display:flex;gap:6px;padding:1px 14px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button>span {margin-left:auto;align-self:baseline;white-space:normal;text-align:right}
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
