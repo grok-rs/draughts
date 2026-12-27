@@ -228,7 +228,8 @@ keeps; *Delete my data* removes the name, rating and results of a player.
 To try it on this machine, with the data in memory until it stops:
 
 ```sh
-python3 play/wasm/build.py
+python3 play/wasm/networks.py             # the networks that are public
+python3 play/wasm/build.py --stand-ins    # two files are not public; this puts others in their place
 node play/wasm/serve.mjs 8787      # http://127.0.0.1:8787/online; --off is a site without storage
 ```
 
