@@ -1316,6 +1316,16 @@ mod tests {
         }
     }
 
+    /// A gift is a piece that can be taken so that nobody takes back.
+    #[test]
+    fn gifts() {
+        let after = |fen: &str| gift::<White>(&fen.parse::<Position>().unwrap().board);
+        // Nothing hangs; the man hangs; it hangs and f2 takes back.
+        assert!(!after("B:Wc3:Bf8"));
+        assert!(after("B:We5:Bf6"));
+        assert!(!after("B:Wf4,f2,g1:Bg5"));
+    }
+
     /// `known`, which skips what cannot apply, finds the same draws as the
     /// rules in random games with few pieces.
     #[test]

@@ -286,13 +286,14 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
 
     #[inline(always)]
     fn thorough<S: Side>(&self, root: &Board) -> bool {
-        self.on && root.piece_count() <= ANSWERED && weaker::<S::Opp>(root)
+        let kings = root.own::<S>() & root.kings != 0;
+        self.on && self.few == 0 && kings && root.piece_count() <= ANSWERED && weaker::<S::Opp>(root)
     }
 
     #[inline(always)]
     fn doubt(&self, b: &Board, ply: usize, score: i32) -> i32 {
         // The side at the root wants to win. It moves at even plies.
-        let own = ply % 2 == 0;
+        let own = ply.is_multiple_of(2);
         let kings = (b.white & b.kings != 0) & (b.black & b.kings != 0);
         // Where the first judge sees little for it, the second is not worth its price.
         let open = (if own { LITTLE..=METHOD } else { -METHOD..=-LITTLE }).contains(&score);
@@ -305,7 +306,7 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
 
     #[inline(always)]
     fn second<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
-        let own = ply % 2 == 0;
+        let own = ply.is_multiple_of(2);
         let more = self.ends.as_mut().map_or(0, |ends| ends.chance::<S>(b, ply, own));
         if own { more } else { -more }
     }
@@ -833,6 +834,30 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
 mod tests {
     use super::*;
     use crate::board::Position;
+
+    /// Only the winner with a king is `thorough`, and its second judge speaks only
+    /// where the first sees something for it and no principle knows the way.
+    #[test]
+    fn the_winner_has_a_second_judge() {
+        let file = crate::eval::nnue::tests::random_file(&mut 1, 128);
+        let network = crate::eval::nnue::Network::from_bytes(&file).unwrap();
+        let ends = Ends::new(std::sync::Arc::new(network), crate::Scale::default());
+        let mut e = Endgame::new(crate::eval::hce::Handcrafted, true).with_ends(ends, 5, true).for_weaker(true);
+        let board = |fen: &str| fen.parse::<Position>().unwrap().board;
+        let kings = board("W:WKa1,Kc1,c3:BKh8,h6");
+        e.begin::<White>(&kings);
+        assert!(e.thorough::<White>(&kings) && !e.thorough::<White>(&board("W:Wa1,c1,e1:Bf8,h8")));
+        assert_eq!((e.doubt(&kings, 0, 100), e.doubt(&kings, 1, -100)), (SECOND, -SECOND));
+        for (ply, score) in [(0, LITTLE - 1), (0, -100), (1, 100), (0, METHOD + 1)] {
+            assert_eq!(e.doubt(&kings, ply, score), 0, "{ply} {score}");
+        }
+        // A lone king: by principle.
+        assert_eq!(e.doubt(&board("W:WKa1,Kc1,c3:BKh8"), 0, 100), 0);
+        // The weaker side has one judge, and no second.
+        e.begin::<Black>(&kings);
+        assert!(!e.thorough::<Black>(&kings));
+        assert_eq!(e.doubt(&kings, 0, 100), 0);
+    }
 
     #[test]
     fn masks() {
