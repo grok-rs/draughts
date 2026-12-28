@@ -1,7 +1,8 @@
 # Changelog
 
 What players, and people who use the engine, the networks or the positions, notice. Newest first. There are no version numbers:
-the engine is known by its champion and by the commit. What concerns the engine is on the [website](https://shashki-champion-4.vercel.app).
+the engine is known by its champion and by the commit. What is on `main`, but not on the
+[website](https://shashki-champion-4.vercel.app) yet, stands under "Waiting for the website".
 
 ## 28 December 2026
 
@@ -16,9 +17,6 @@ the engine is known by its champion and by the commit. What concerns the engine 
 - **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
 - **Explore:** a small number beside each estimate says what the move gives away against the best one. Each move has a row of
   its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
-
-## 28 December 2026
-
 - **Endgame tables:** `shashki tables pack` makes a table file less than a third of its size, and the engine reads it as it is:
   six pieces in 0.75 GB instead of 2.6. Tables of seven pieces can be built too, with 38 GB of memory (#22).
 
