@@ -29,8 +29,7 @@ fn grid_of(b: &Board) -> Grid {
                 (_, true) => Color::Black,
                 _ => continue,
             };
-            g[rank as usize][file as usize] =
-                if b.kings & bit != 0 { Cell::King(color) } else { Cell::Man(color) };
+            g[rank as usize][file as usize] = if b.kings & bit != 0 { Cell::King(color) } else { Cell::Man(color) };
         }
     }
     g
@@ -103,11 +102,8 @@ fn extend(
     for (victim, landings) in options {
         taken.push(victim);
         let becomes = |l: (i32, i32)| king || l.0 == last_rank(side);
-        let going_on: Vec<_> = landings
-            .iter()
-            .copied()
-            .filter(|&l| !jumps(g, l.0, l.1, side, becomes(l), taken).is_empty())
-            .collect();
+        let going_on: Vec<_> =
+            landings.iter().copied().filter(|&l| !jumps(g, l.0, l.1, side, becomes(l), taken).is_empty()).collect();
         let allowed = if going_on.is_empty() { landings } else { going_on };
         for l in allowed {
             extend(g, from, l, side, becomes(l), taken, out);
@@ -164,7 +160,11 @@ pub fn reference_make(b: &Board, m: Move) -> Board {
     for set in [&mut next.white, &mut next.black, &mut next.kings] {
         *set &= !(m.from_bit() | m.captured());
     }
-    if white { next.white |= m.to_bit() } else { next.black |= m.to_bit() }
+    if white {
+        next.white |= m.to_bit()
+    } else {
+        next.black |= m.to_bit()
+    }
     if m.king_after() != 0 {
         next.kings |= m.to_bit();
     }

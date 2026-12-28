@@ -1,0 +1,4 @@
+paths:
+  .github/workflows/collect.yml:
+    ignore:
+      - "SC2034:.+: i appears unused"  # a loop that only counts

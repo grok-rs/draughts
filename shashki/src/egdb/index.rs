@@ -161,8 +161,7 @@ pub fn men_number<S: Side>(white: u32, black: u32, balance: &Balance) -> usize {
 #[inline(always)]
 pub fn kings_number<S: Side>(free: u32, white: u32, black: u32, balance: &Balance) -> usize {
     let left = 32 - balance.white_men - balance.black_men - balance.white_kings;
-    rank::<S>(white, free) as usize * CHOOSE[balance.black_kings][left] as usize
-        + rank::<S>(black, free & !white) as usize
+    rank::<S>(white, free) as usize * CHOOSE[balance.black_kings][left] as usize + rank::<S>(black, free & !white) as usize
 }
 
 /// All `k`-subsets of some squares in rank order.

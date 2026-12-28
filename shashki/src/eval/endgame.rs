@@ -65,7 +65,7 @@ use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
 use crate::board::{Black, Board, Side, White};
 use crate::eval::Evaluator;
 use crate::eval::ends::Ends;
-use crate::movegen::{captures, has_capture, king_reach, quiets};
+use crate::movegen::{captures, has_capture, king_reach, man_quiets, quiets};
 use crate::moves::{Move, MoveList};
 use crate::score::{EVAL_LIMIT, METHOD, per_ply};
 
@@ -87,9 +87,7 @@ pub const DOUBLE_A7G1: u32 = set(&[b"a7", b"b6", b"c5", b"d4", b"e3", b"f2", b"g
 pub const DOUBLE_B8H2: u32 = set(&[b"b8", b"c7", b"d6", b"e5", b"f4", b"g3", b"h2"]);
 pub const TRIPLE_A3F8: u32 = set(&[b"a3", b"b4", b"c5", b"d6", b"e7", b"f8"]);
 pub const TRIPLE_C1H6: u32 = set(&[b"c1", b"d2", b"e3", b"f4", b"g5", b"h6"]);
-pub const KOSYAK: u32 = set(&[
-    b"a5", b"b6", b"c7", b"d8", b"e1", b"f2", b"g3", b"h4", b"b4", b"c3", b"d2", b"e7", b"f6", b"g5",
-]);
+pub const KOSYAK: u32 = set(&[b"a5", b"b6", b"c7", b"d8", b"e1", b"f2", b"g3", b"h4", b"b4", b"c3", b"d2", b"e7", b"f6", b"g5"]);
 /// All diagonals of two squares or more: the five roads, the four sides of the
 /// kosyak, the short sides of the triple roads and the two at the corners.
 const LINES: [u32; 13] = [
@@ -171,6 +169,11 @@ impl<E> Endgame<E> {
         Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false }
     }
 
+    #[cfg(feature = "visited")]
+    pub(crate) fn inner(&mut self) -> &mut E {
+        &mut self.eval
+    }
+
     /// With a network for the endings of at most `most` pieces, which then need
     /// no principle. By request the side that starts a search with three kings
     /// against a lone king still plays by Petrov's triangle.
@@ -194,13 +197,12 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
         {
             return ends.evaluate::<S>(b, ply);
         }
-        if self.on
-            && let Some(score) = principle::<S>(b)
-        {
-            return score;
+        if !self.on {
+            return self.eval.evaluate::<S>(b, ply);
         }
-        let score = self.eval.evaluate::<S>(b, ply);
-        if self.on && hunted(b) { score + guide::<S>(b) } else { score }
+        // In here, so that `Cached` keeps what the principles say: they try many
+        // moves, and were an eighth of the time in endings.
+        self.eval.judged::<S>(b, ply, || principle::<S>(b), |score| if hunted(b) { score + guide::<S>(b) } else { score })
     }
 
     #[inline(always)]
@@ -340,7 +342,7 @@ fn gated<T: Side>(b: &Board) -> bool {
     let kings = b.white & b.kings;
     b.white & !b.kings == at(b"c3")
         && b.black & !b.kings == at(b"a3")
-        && (kings == set(&[b"e5", b"f2"]) || kings == set(&[b"e5", b"b6"]))
+        && (kings == const { set(&[b"e5", b"f2"]) } || kings == const { set(&[b"e5", b"b6"]) })
 }
 
 /// For every step of the `ladder`.
@@ -365,14 +367,14 @@ fn ladder<T: Side>(b: &Board) -> Option<i32> {
         4 + beside as i32 + (beside && any(at(b"f6"))) as i32
     } else if beside {
         0
-    } else if all(set(&[b"f4", b"h4", b"e7"])) || all(set(&[b"d6", b"d8", b"g5"])) {
+    } else if all(const { set(&[b"f4", b"h4", b"e7"]) }) || all(const { set(&[b"d6", b"d8", b"g5"]) }) {
         3
-    } else if all(set(&[b"f4", b"h4"])) && any(set(&[b"a3", b"b4", b"c5", b"d6"]))
-        || all(set(&[b"d6", b"d8"])) && any(set(&[b"c1", b"d2", b"e3", b"f4"]))
+    } else if all(const { set(&[b"f4", b"h4"]) }) && any(const { set(&[b"a3", b"b4", b"c5", b"d6"]) })
+        || all(const { set(&[b"d6", b"d8"]) }) && any(const { set(&[b"c1", b"d2", b"e3", b"f4"]) })
     {
         2
     } else {
-        (any(set(&[b"d8", b"h4"])) && any(DOUBLE_B8H2 & !MAIN_ROAD)) as i32
+        (any(const { set(&[b"d8", b"h4"]) }) && any(DOUBLE_B8H2 & !MAIN_ROAD)) as i32
     })
 }
 
@@ -389,7 +391,8 @@ fn locked<S: Side>(b: &Board) -> bool {
     b.white & !b.kings == 0
         && b.black == at(b"g7") | CORNER
         && b.black & b.kings == at(b"g7")
-        && (pair(at(b"e7"), set(&[b"c1", b"d2", b"e3", b"f4"])) || pair(at(b"g5"), set(&[b"a3", b"b4", b"c5", b"d6"])))
+        && (pair(at(b"e7"), const { set(&[b"c1", b"d2", b"e3", b"f4"]) })
+            || pair(at(b"g5"), const { set(&[b"a3", b"b4", b"c5", b"d6"]) }))
 }
 
 /// A line the enemy king has lost, and a square of room. In the men exam (three
@@ -567,9 +570,9 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
         return None;
     }
     // The rows of the two men that lead.
-    let (first, second) = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).fold((7, 7), |(first, second), rows| {
-        if rows < first { (rows, first) } else { (first, second.min(rows)) }
-    });
+    let (first, second) = Bits(men)
+        .map(|man| 7 - RANK_OF[man as usize] as i32)
+        .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) });
     let (stage, key) = progress(kings, b.black);
     let plan = match kings.count_ones() {
         1 => -ROW * (first + second),
@@ -592,12 +595,18 @@ fn keeps(b: &Board, again: bool) -> bool {
     if !again && firm(b) {
         return true;
     }
-    let mut list = MoveList::new();
-    quiets::<White>(b, &mut list);
-    list.iter().any(|&m| {
-        let after = b.make::<White>(m);
-        firm(&after) && (!again || lasts(&after, false))
-    })
+    let suits = |after: &Board| firm(after) && (!again || lasts(after, false));
+    // Mostly one of the first moves will do, so the kings' are not listed.
+    let mut men = MoveList::new();
+    man_quiets::<White>(b, &mut men);
+    let kings = b.white & b.kings;
+    men.iter().any(|&m| suits(&b.make::<White>(m)))
+        || Bits(kings).any(|from| {
+            let left = 1u32 << from;
+            let road = if kings & !left & MAIN_ROAD != 0 { !0 } else { MAIN_ROAD };
+            Bits(king_reach(from, b.occupied()) & road)
+                .any(|to| suits(&Board { white: b.white ^ left | 1 << to, black: b.black, kings: b.kings ^ left | 1 << to }))
+        })
 }
 
 /// The same with the lone king to move.
@@ -849,7 +858,10 @@ mod tests {
     fn the_ladder_drives_the_king_off_the_road_its_own_man_shuts() {
         let step = |fen: &str| ladder::<White>(&fen.parse::<crate::board::Position>().unwrap().board);
         assert_eq!(step("W:WKa1,Kc1,Ke1:BKb4,h6"), None);
-        let steps = ["Kf4,Ke1,Kc1:BKa1", "Kg3,Kh4,Ka7:BKa1", "Kf4,Kh4,Kd6:BKa1", "Kf4,Kh4,Ke7:BKa1", "Ka1,Kc1,Ke1:BKb8", "Ka1,Kh6,Ke1:BKb8", "Kf6,Kh6,Ke1:BKb8"];
+        let steps = [
+            "Kf4,Ke1,Kc1:BKa1", "Kg3,Kh4,Ka7:BKa1", "Kf4,Kh4,Kd6:BKa1", "Kf4,Kh4,Ke7:BKa1", "Ka1,Kc1,Ke1:BKb8",
+            "Ka1,Kh6,Ke1:BKb8", "Kf6,Kh6,Ke1:BKb8",
+        ];
         for (i, men) in steps.iter().enumerate() {
             assert_eq!(step(&format!("B:W{men},h8")), Some(i as i32), "{men}");
         }

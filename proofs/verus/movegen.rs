@@ -2250,7 +2250,7 @@ fn men_captures<S: Side, const LIST: bool>(
     origins: [u32; 4],
     enemy: u32,
     occ: u32,
-    list: &mut MoveList,
+    list: &mut MoveList
 ) -> /*@*/(r: /*@*/u32/*@*/)/*@*/
     //@{
     requires

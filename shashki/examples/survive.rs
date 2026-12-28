@@ -6,30 +6,17 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 
 fn key(p: Position) -> String {
-    format!(
-        "{} {} {} {}",
-        p.board.white, p.board.black, p.board.kings, p.side as u8
-    )
+    format!("{} {} {} {}", p.board.white, p.board.black, p.board.kings, p.side as u8)
 }
 fn children(p: Position) -> Vec<Position> {
-    p.legal_moves()
-        .into_iter()
-        .map(|m| Position {
-            quiet_plies: 0,
-            ..p.make(m)
-        })
-        .collect()
+    p.legal_moves().into_iter().map(|m| Position { quiet_plies: 0, ..p.make(m) }).collect()
 }
 fn wins(p: Position, side: Color, d: usize) -> bool {
     let mut next = children(p).into_iter();
     if d == 0 {
         return p.side != side && next.len() == 0;
     }
-    if p.side == side {
-        next.any(|q| wins(q, side, d - 1))
-    } else {
-        next.all(|q| wins(q, side, d - 1))
-    }
+    if p.side == side { next.any(|q| wins(q, side, d - 1)) } else { next.all(|q| wins(q, side, d - 1)) }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
@@ -80,15 +67,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if edges.len() >= nodes.len() {
                 return Err("too many rows".into());
             }
-            let row = line?
-                .split_whitespace()
-                .map(str::parse::<usize>)
-                .collect::<Result<Vec<_>, _>>()?;
+            let row = line?.split_whitespace().map(str::parse::<usize>).collect::<Result<Vec<_>, _>>()?;
             for &child in &row {
-                parents
-                    .get_mut(child)
-                    .ok_or("invalid child")?
-                    .push(edges.len());
+                parents.get_mut(child).ok_or("invalid child")?.push(edges.len());
             }
             edges.push(row);
         }
@@ -158,11 +139,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let replies = &edges[i];
         let chosen;
         let children = if nodes[i].side == us {
-            let next = *replies
-                .iter()
-                .filter(|&&j| safe[j])
-                .min_by_key(|&&j| (nodes[j].board.piece_count(), !seen[j], j))
-                .unwrap();
+            let next =
+                *replies.iter().filter(|&&j| safe[j]).min_by_key(|&&j| (nodes[j].board.piece_count(), !seen[j], j)).unwrap();
             chosen = [next];
             &chosen[..]
         } else {

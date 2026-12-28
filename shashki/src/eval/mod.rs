@@ -12,6 +12,7 @@ pub mod endgame;
 pub mod ends;
 pub mod hce;
 pub mod nnue;
+mod order;
 #[cfg(feature = "visited")]
 pub mod visited;
 
@@ -22,11 +23,23 @@ pub trait Evaluator {
     /// `±EVAL_LIMIT`. Only called when `S` has no capture.
     fn evaluate<S: Side>(&mut self, b: &Board, ply: usize) -> i32;
 
-    /// Says that the search uses what `evaluate` says about `b`. Sometimes it
-    /// asks before it knows whether it will. It must be called exactly once
-    /// for every evaluation whose value is used, and for no other: `Visited`
-    /// counts on it, and its samples must not depend on when evaluations are
-    /// made.
+    /// `evaluate` with rules around it: what `first` knows needs no evaluation,
+    /// any other is put through `then`. Both must always say the same of one
+    /// board and side, so that `Cached` can keep the result.
+    #[inline(always)]
+    fn judged<S: Side>(
+        &mut self,
+        b: &Board,
+        ply: usize,
+        first: impl FnOnce() -> Option<i32>,
+        then: impl FnOnce(i32) -> i32,
+    ) -> i32 {
+        first().unwrap_or_else(|| then(self.evaluate::<S>(b, ply)))
+    }
+
+    /// Says that the search uses what `evaluate` says about `b`. It must be
+    /// called exactly once for every evaluation whose value is used, and for no
+    /// other: `Visited` counts on it.
     #[inline(always)]
     fn note<S: Side>(&mut self, _b: &Board) {}
 

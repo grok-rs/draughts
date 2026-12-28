@@ -7,13 +7,20 @@ const {game} = await import('./target/site/api/game.mjs');
 assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
   'rvb.js','style.css','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
+// A build with stand-ins can be checked like any other, but Vercel has to refuse it.
+const standIns = readFileSync('public/index.html','utf8').includes('(stand-ins)');
+assert.equal(/exit 1$/.test(JSON.parse(readFileSync('vercel.json','utf8')).buildCommand),standIns);
+if (standIns) console.log('This build has stand-ins for the files that are not public. It is only for tests.');
 const library = JSON.parse(readFileSync('public/openings.json','utf8'));
 assert.equal(library.length,780);
-for (const [, , fen] of library) {
+const book = JSON.parse(readFileSync('private/book.json','utf8'));
+assert.ok(library.every(([, , fen]) => fen in book));
+for (const [fen, known] of Object.entries(book)) {
   const options = {fen, moves:[], vary:true, nodes:25000};
   const state = game('state',options);
   assert.equal(state.fen,fen);
   assert.equal(state.result,'*');
+  assert.ok(known.length && known.every(move => state.moves.includes(move)),fen);  // the site leaves out what is impossible, and says nothing
   const reply = game('go',options);
   assert.equal(reply.source,'Opening book');
   assert.ok(state.moves.includes(reply.move));
@@ -126,5 +133,9 @@ for (let i=0; i<100 && !size; i++) { search(5000); for (let k=0; k<10 && prove()
 const made = JSON.parse(Buffer.from(memory.buffer,output(),size).toString());
 wins(made);
 assert.ok(made.length>=4);
-for (const name of readdirSync('public')) assert.ok(!/\/home\/|\/Users\//.test(readFileSync('public/'+name,'latin1')),name);
+const folder = fileURLToPath(new URL('../..', import.meta.url));
+for (const name of readdirSync('public')) {
+  const text = readFileSync('public/'+name,'latin1');
+  assert.ok(!text.includes(folder) && !/\/home\/|\/Users\//.test(text),name);
+}
 console.log(`Passed ${collection.length} puzzles, and composed one: ${made.fen}`);

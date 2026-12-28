@@ -38,6 +38,9 @@ def main (args : List String) : IO UInt32 := do
   let counts := (List.range 6).map fun n => perft n start .white
   IO.println s!"moves from the start, by depth: {counts}"
   let lines ← IO.FS.lines args.head!
+  if lines.isEmpty then
+    IO.println "no positions"
+    return 1
   let mut moves := 0
   let mut captures := 0
   for line in lines do

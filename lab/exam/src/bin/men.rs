@@ -92,7 +92,7 @@ fn defend(p: &Position, tables: &Tables) -> shashki::Move {
     let rank = |q: &Position| match tables.outcome(q) {
         Some(Outcome::Loss(t)) => 2000 - t as i64, // the mover after us loses: worst for us
         Some(Outcome::Draw) => 1000,
-        Some(Outcome::Win(t)) => t as i64,          // the strong side wins in t: longer is better for us
+        Some(Outcome::Win(t)) => t as i64, // the strong side wins in t: longer is better for us
         None => 1000,
     };
     p.legal_moves().into_iter().min_by_key(|&m| (-rank(&p.make(m)), p.move_text(m))).unwrap()
@@ -148,7 +148,12 @@ fn play(start: Position, options: &Options, nodes: u64, tables: &Tables) -> (boo
     let won = shashki::game::result(&history) == Some("White wins");
     if !won && std::env::var_os("MEN_FAILURES").is_some() {
         let line: Vec<String> = history.windows(2).zip(&moves).map(|(w, &m)| w[0].move_text(m)).collect();
-        eprintln!("failed {start}: {} {:?} | {}", shashki::game::result(&history).unwrap_or("cap"), tables.outcome(&start), line.join(" "));
+        eprintln!(
+            "failed {start}: {} {:?} | {}",
+            shashki::game::result(&history).unwrap_or("cap"),
+            tables.outcome(&start),
+            line.join(" ")
+        );
     }
     (won, kept, strong)
 }

@@ -416,12 +416,7 @@ fn material(p: &Position) -> /*@*/(r: /*@*/(u32, u32, u32, u32)/*@*/)/*@*/
         fewer(b.black, b.kings, 32);
     }
     //@}
-    (
-        b.white.count_ones(),
-        b.black.count_ones(),
-        (b.white & b.kings).count_ones(),
-        (b.black & b.kings).count_ones(),
-    )
+    (b.white.count_ones(), b.black.count_ones(), (b.white & b.kings).count_ones(), (b.black & b.kings).count_ones())
 }
 
 /// The moves `side` has against a lone king, or 0.

@@ -10,7 +10,9 @@ python3 play/test_play.py
 python3 play/play.py
 ```
 
-The tests of *Prove* also need the endgame tables in `shashki/db`, built as in the [root README](../README.md).
+The tests of *Prove* also need the endgame tables in `shashki/db` and the network `shashki/nets/champion.bin`, both as in the
+[root README](../README.md). Tables of four pieces are enough, and after `python3 play/wasm/networks.py` a copy of
+`web-champion.bin` serves as the network.
 
 The board supports classical play, removing any one engine man, relocating men before play,
 the [IDF 780-entry table](https://idf64.org/tables-of-draw/), the women's table of 2016 and a full editor. White starts
@@ -168,7 +170,8 @@ triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
 roads a3-f8 and c1-h6 in turn. Three pieces or more with men and a king run to the
 crown first, while a king of theirs keeps the main road. Such scores show as "Wins by method". The book and numbered opening library are included.
 
-Install the network of [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
+`python3 play/wasm/networks.py` downloads the public networks to their places. By hand: install the network of
+[release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
 [champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which the weaker
 side of an ending asks how long the other needs to win, is
 [champion6-endings.bin](https://huggingface.co/dromix/shashki/blob/main/champion6-endings.bin) there; install it as
@@ -185,9 +188,21 @@ python3 play/wasm/build.py
 node play/wasm/check.mjs
 node play/wasm/check-bots.mjs
 node play/wasm/check-online.mjs
+python3 play/wasm/check-native.py
+node play/wasm/check-pages.mjs
 node play/test_online.mjs
 node play/test_words.mjs
 ```
+
+Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
+`networks.py` puts champion 5 in the place of the second, and `build.py --stand-ins` makes a book of all legal moves. All checks
+work on such a build, and so does `serve.mjs`. It says "(stand-ins)" on the page, and Vercel does not deploy it.
+`check-native.py` compares the module with the same engine built for this machine, and `check-pages.mjs` plays on the pages in
+Chrome or Chromium.
+
+The scripts of a page share their names, and [Biome](https://biomejs.dev), which looks for faults in them, reads one file at a time.
+So `biome.jsonc` lists what each file takes from the others, and a new shared name needs its place there. `node play/test_pages.mjs`
+compares these lists with the pages.
 
 Only the generated directory `play/wasm/target/site` is the Vercel project.
 Use the Other preset with output directory `public`. The function reads
@@ -217,7 +232,8 @@ keeps; *Delete my data* removes the name, rating and results of a player.
 To try it on this machine, with the data in memory until it stops:
 
 ```sh
-python3 play/wasm/build.py
+python3 play/wasm/networks.py             # the networks that are public
+python3 play/wasm/build.py --stand-ins    # two files are not public; this puts others in their place
 node play/wasm/serve.mjs 8787      # http://127.0.0.1:8787/online; --off is a site without storage
 ```
 

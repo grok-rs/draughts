@@ -1,0 +1,27 @@
+# Does the title of a pull request say what it is about? It becomes the title of the commit on main. Not in ci.yml, because
+# this has to run again when somebody edits the title: there it would start every test again, or show a green `CI` without
+# them. The form, and how to change it: .github/scripts/title.py
+name: Title
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  title:
+    name: Title
+    # A draft may have any title. That of Dependabot begins with the area that dependabot.yml names, but can be too long.
+    if: "!github.event.pull_request.draft && github.event.pull_request.user.login != 'dependabot[bot]'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}  # from here only: a title in the text of a script could run as one
+        run: python3 .github/scripts/title.py

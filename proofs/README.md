@@ -66,8 +66,9 @@ accepts none of the results.
 
 ## What is taken on trust
 
-- Verus, the solver Z3 and the Rust compiler. `bv_decide` proofs in Lean rely on its compiler besides its kernel;
-  `#print axioms` shows which ones do.
+- Verus, the solver Z3 and the Rust compiler. `bv_decide` proofs in Lean rely on its compiler besides its kernel.
+  `Axioms.lean` lists the theorems that do, and fails if any proof rests on more: on a `sorry`, a new axiom or one
+  more run of the compiler.
 - `to_lean.py`, some 500 lines that translate the rules from Verus to Lean, and `act` in `moves.rs`, which says what the
   bits of a move mean. The translator stops at anything it does not know, and what Verus leaves undefined becomes a value
   of which nothing is known. The comparison of positions below does not depend on either.
@@ -86,7 +87,9 @@ accepts none of the results.
 ## Run
 
 ```
-lake build                                              # checks the Lean proofs, half a minute
+lake build --wfail                                      # checks the Lean proofs, half a minute
+lake env lean --run Axioms.lean Shashki                 # what they rest on
+lake env leanchecker Shashki                            # the kernel once more, over all that was written
 lake build Endings                                      # solves three kings against one, four minutes
 cd compare && cargo run --release 2000000 99 > /tmp/positions.txt && cd ..
 lake exe compare /tmp/positions.txt                     # the rules against the engine

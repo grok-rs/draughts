@@ -15,10 +15,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-import health  # noqa: E402
-import lab  # noqa: E402
-import stats  # noqa: E402
-from planner import HANDCRAFTED, State, constant  # noqa: E402
+import health
+import lab
+import stats
+from planner import HANDCRAFTED, State, constant
 
 
 def dates(hub):

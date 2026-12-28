@@ -25,6 +25,9 @@ LAB = Path(__file__).resolve().parent
 TURN = 1000
 TIMED = {"limit": ("--movetime", 20), "hash": 16, "tables": True}
 SITE = {"hash": 4, "tables": False}  # as play/wasm/src/lib.rs
+# Networks of the data ladder, issue 42: learned from 300 million positions (r75) or 1.75 billion (r437), in 110,000 or 330,000 steps.
+# None has seen fewer than seven pieces, so both sides have tables.
+LADDER = {"hash": 4, "tables": True}
 PLANS = {
     # centre+deep trained on 300 million positions, against champion 4 and the plain twins; seeds 0 and 1 have met the former.
     "designs": [("centre-deep-s2", "champion4", TIMED, 6), ("centre-deep-s3", "champion4", TIMED, 6)]
@@ -33,6 +36,13 @@ PLANS = {
     "site": [
         ("centre-deep-s1", "student-2", {**SITE, "limit": ("--nodes", 25_000)}, 3),
         ("centre-deep-s1", "student-2", {**SITE, "limit": ("--nodes", 100_000)}, 2),
+    ],
+    # First against the base of champion 6 (w512), every seed against every seed. Then what more positions bring, and what more steps bring.
+    "ladder": [
+        *((f"r437-k330-s{a}", f"w512s{b}", {**LADDER, "limit": ("--nodes", 25_000)}, 5) for a in (0, 1) for b in (0, 1)),
+        *((f"r437-k330-s{a}", f"w512s{b}", {**LADDER, "limit": ("--nodes", 100_000)}, 1) for a in (0, 1) for b in (0, 1)),
+        *((f"r437-k330-s{s}", f"r75-k330-s{s}", {**LADDER, "limit": ("--nodes", 25_000)}, 5) for s in (0, 1)),
+        *((f"r437-k330-s{s}", f"r437-k110-s{s}", {**LADDER, "limit": ("--nodes", 25_000)}, 5) for s in (0, 1)),
     ],
 }
 
@@ -135,7 +145,7 @@ if __name__ == "__main__":
     p.add_argument("--work", default="/tmp/match-work")
     p.add_argument("--pieces", type=int, default=6)
     p.add_argument("--games", type=int, default=TURN)
-    p.add_argument("--hours", type=float, default=5)
+    p.add_argument("--hours", type=float, default=9)
     p = commands.add_parser("notebook")
     p.add_argument("--out", required=True)
     for p in commands.choices.values():

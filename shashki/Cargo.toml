@@ -25,6 +25,7 @@ missing_debug_implementations = "warn"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(slow_pext)'] }
 
 [lints.clippy]
+iter_over_hash_type = "warn"  # another order in every run, and here the same input has to give the same output
 undocumented_unsafe_blocks = "warn"
 
 [profile.release]

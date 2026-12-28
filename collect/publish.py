@@ -1,6 +1,6 @@
 """publish.py: puts the shards of finished jobs into public, numbered Kaggle datasets, each written once. Runs after collect.py, on the same schedule.
 Every step can be repeated: a part that was cut off goes on where it stopped. A shard that fails a check is never published."""
-import csv,io,json,os,shutil,subprocess,sys,time
+import csv,io,json,shutil,subprocess,sys,time
 from pathlib import Path
 import numpy as np
 D=Path(__file__).resolve().parent; exec((D/'store.py').read_text()); sys.path.insert(0,str(D/'dataset')); sys.dont_write_bytecode=True

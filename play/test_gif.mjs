@@ -54,7 +54,7 @@ let seed = 1;
 const random = n => (seed = seed * 48271 % 2147483647) % n;
 const colors = Array.from({length: 256}, (_, i) => i < 255 ? i * 0x010101 : 0);
 // Noise fills the table of codes several times, stripes give long codes, and the small sizes end the table at every width.
-const kinds = [() => random(255), i => i >> 6 & 1, () => 5, i => random(40) ? 7 : random(255)];
+const kinds = [() => random(255), i => i >> 6 & 1, () => 5, () => random(40) ? 7 : random(255)];
 for (const [width, height] of [[1, 1], [7, 5], [200, 150], ...Array.from({length: 60}, (_, i) => [1 + random(90), 1 + i])]) {
   const gif = new Gif(width, height, colors), wanted = [];
   for (const kind of [...kinds, null, kinds[1]]) {

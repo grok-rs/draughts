@@ -75,8 +75,14 @@ fn entry(p: &Puzzle, nodes: u64, depth: u32, first_look: i32, trails: usize, pro
         "  {{\"fen\": \"{}\", \"moves\": {}, \"ideas\": {}, \"length\": {}, \"given\": {}, \"strike\": {}, \"locked\": {}, \
          \"score\": {:.1}, \"first_look\": {first_look}, \"depth\": {depth}, \"nodes\": {nodes}, \"trails\": {trails}, \
          \"proof\": {proof}}}",
-        white_to_move(&p.board), json_list(&texts(p)), json_list(&names), p.line.len(), p.story.given, p.story.strike,
-        p.story.locked, p.score,
+        white_to_move(&p.board),
+        json_list(&texts(p)),
+        json_list(&names),
+        p.line.len(),
+        p.story.given,
+        p.story.strike,
+        p.story.locked,
+        p.score,
     )
 }
 
@@ -216,9 +222,7 @@ fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
     let seed: u64 = a.number("seed", 1);
     let count: usize = a.number("count", 5);
     let out = a.0.get("out").cloned().unwrap_or_else(|| "hardest.txt".into());
-    let network = a.0.get("network").map(|f| {
-        Arc::new(Network::load(f).unwrap_or_else(|e| fail(&format!("{f}: {e}"))))
-    });
+    let network = a.0.get("network").map(|f| Arc::new(Network::load(f).unwrap_or_else(|e| fail(&format!("{f}: {e}")))));
     let mut first = Vec::new();
     for file in &a.1[1..] {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
@@ -260,8 +264,18 @@ fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
                         let best = pool.iter().take(20).map(|p| (*p).clone()).collect();
                         let mut shared = shared.lock().unwrap();
                         shared[t as usize] = best;
-                        if t == 0 && let Some(p) = shared.iter().flatten().max_by(|x, y| x.score.total_cmp(&y.score)) {
-                            eprintln!("{:.1} {} {} {} | tried {} kinds {}", p.score, p.effort.nodes, p.line.len(), white_to_move(&p.board), c.tried, c.kinds.len());
+                        if t == 0
+                            && let Some(p) = shared.iter().flatten().max_by(|x, y| x.score.total_cmp(&y.score))
+                        {
+                            eprintln!(
+                                "{:.1} {} {} {} | tried {} kinds {}",
+                                p.score,
+                                p.effort.nodes,
+                                p.line.len(),
+                                white_to_move(&p.board),
+                                c.tried,
+                                c.kinds.len()
+                            );
                         }
                         let others: Vec<Puzzle> = shared.iter().flatten().cloned().collect();
                         drop(shared);
@@ -278,8 +292,7 @@ fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
                     }
                 }
                 c.settle(3);
-                let mut best: Vec<Puzzle> =
-                    c.kinds.into_values().filter(|p| p.board.piece_count() >= order.pieces).collect();
+                let mut best: Vec<Puzzle> = c.kinds.into_values().filter(|p| p.board.piece_count() >= order.pieces).collect();
                 best.sort_by(|x, y| y.score.total_cmp(&x.score));
                 best.truncate(60);
                 all.lock().unwrap().extend(best);
@@ -366,4 +379,3 @@ fn main() {
         _ => fail("usage: puzzles compose [--minutes 2] [--threads 4] [--count 24] [--out FILE] | puzzles solve FEN"),
     }
 }
-

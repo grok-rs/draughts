@@ -1,0 +1,489 @@
+# Tests every pull request as merged into main, and main after every push. A pull request runs only the jobs that its files
+# can break, see .github/scripts/changes.sh. The last job, `CI`, is the one that a merge waits for.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# Pull requests come from forks, so nothing here has a secret or may write, and nothing here ever should.
+permissions:
+  contents: read
+# A new push to a pull request ends the run for the one before. A run on main has a group of its own and is never ended.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1  # as play/wasm/build.py and Verus ask for; weekly.yml tries the newest
+# About RUSTFLAGS below: .cargo/config.toml says target-cpu=native, which differs from one runner to the next. The variable
+# replaces it, and it would replace the flags of the website's module too, so it is set by the jobs that need it, never here.
+# Nothing compiled is cached: the crates have no dependencies, so there is nothing to win.
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:  # each has the name of the job that it decides about
+      rust: ${{ steps.need.outputs.rust }}
+      engine: ${{ steps.need.outputs.engine }}
+      moves: ${{ steps.need.outputs.moves }}
+      sanitizer: ${{ steps.need.outputs.sanitizer }}
+      programs: ${{ steps.need.outputs.programs }}
+      site: ${{ steps.need.outputs.site }}
+      collect: ${{ steps.need.outputs.collect }}
+      lab: ${{ steps.need.outputs.lab }}
+      play: ${{ steps.need.outputs.play }}
+      verus: ${{ steps.need.outputs.verus }}
+      lean: ${{ steps.need.outputs.lean }}
+      endings: ${{ steps.need.outputs.endings }}
+      strength: ${{ steps.need.outputs.strength }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # a pull request is tested as merged: HEAD^1 is main, and the difference is the change
+      - id: need
+        env:
+          # On another base everything runs: when the base becomes main, no new run starts, and this one has to do.
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        run: |
+          if "$PULL_REQUEST"; then need=$(.github/scripts/changes.sh HEAD^1 HEAD); else need=$(.github/scripts/changes.sh); fi
+          # Only a pull request has an engine to be compared with.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then need=${need/strength=true/strength=false}; fi
+          echo "$need" | tee -a "$GITHUB_OUTPUT"
+
+  # What takes seconds, for every pull request: the checks of .pre-commit-config.yaml, on all files. That file has the commands
+  # and the versions, and `prek install` runs the same before a commit.
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PREK: prek@0.6.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known  # comes with the pinned action, so uv changes only when the action does
+          enable-cache: false
+      - name: The tools
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --component rustfmt
+          for wait in 5 20 60 0; do uvx "$PREK" prepare-hooks && break; sleep $wait; done
+          image=$(yq '.repos[].hooks[] | select(.language == "docker_image") | .entry' .pre-commit-config.yaml)
+          for wait in 5 20 60 0; do docker pull --quiet "$image" && break; sleep $wait; done
+      - name: The checks
+        env:
+          RUFF_OUTPUT_FORMAT: github
+        run: |
+          bad=0
+          uvx "$PREK" run --all-files --no-hide-status --show-diff-on-failure || bad=1
+          uvx "$PREK" run actionlint --all-files --no-hide-status --hook-stage manual || bad=1
+          exit $bad
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CRATES: shashki lab/selfplay lab/exam puzzles proofs/compare
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --component clippy \
+            --target x86_64-pc-windows-msvc --target aarch64-apple-darwin --target wasm32-unknown-unknown
+      - name: Clippy and the documentation
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          failed=0
+          for crate in $CRATES; do
+            echo "::group::$crate"
+            cargo clippy --manifest-path "$crate/Cargo.toml" --locked --keep-going --all-targets --all-features -- -D warnings || failed=1
+            cargo doc --manifest-path "$crate/Cargo.toml" --locked --no-deps --all-features --document-private-items || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
+      - name: Clippy for Windows and for Macs, which have code of their own
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          # A conversion that is useless for one processor is needed for the next.
+          for crate in $CRATES; do
+            cargo clippy --manifest-path "$crate/Cargo.toml" --locked --all-targets --target x86_64-pc-windows-msvc \
+              --target aarch64-apple-darwin -- -A clippy::useless_conversion
+          done
+      - name: Clippy for the website
+        run: |
+          # The networks are part of the module. Empty files will do here.
+          mkdir -p shashki/nets/bots
+          jq -r '.bots_sha256 | keys[] | "shashki/nets/bots/" + .' play/wasm/release.json | xargs touch shashki/nets/web-{champion,endings}.bin
+          for crate in play/wasm play/wasm/composer; do (cd $crate && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings); done
+
+
+  engine:
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    # The code for vectors is different in every line, and `visited` is the engine as self-play uses it. No Macs here: GitHub
+    # sometimes has none free, and then a merge would wait for hours. They have their turn in weekly.yml.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: AVX2, runner: ubuntu-24.04, cpu: x86-64-v3}
+          - {name: AVX2 with visited, runner: ubuntu-24.04, cpu: x86-64-v3, features: visited}
+          - {name: no vectors, runner: ubuntu-24.04, cpu: x86-64}
+          - {name: ARM, runner: ubuntu-24.04-arm, cpu: generic}
+          - {name: ARM with dotprod, runner: ubuntu-24.04-arm, cpu: neoverse-n1}  # as every Mac with an M1 or newer has it
+    name: engine (${{ matrix.name }})
+    env:
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
+      FEATURES: ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: cargo test --manifest-path shashki/Cargo.toml --locked --features "$FEATURES"
+      - uses: ./.github/actions/networks
+      # `cargo test` has left the program in target/debug, with checks for overflow, so nothing is built again.
+      - run: |
+          mkdir out
+          .github/scripts/signature.sh shashki/target/debug/shashki shashki/nets | tee out/moves.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moves-${{ matrix.name }}
+          path: out/moves.txt
+          if-no-files-found: error
+          retention-days: 7
+
+
+  # Every processor has to search the same nodes and find the same moves. A change of the search changes all of them alike.
+  moves:
+    needs: [changes, engine]
+    if: needs.changes.outputs.moves == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: moves-*
+          path: moves
+      - run: |
+          files=(moves/*/moves.txt)
+          if [ ${#files[@]} -ne 5 ]; then echo "::error::There are ${#files[@]} results, not 5"; exit 1; fi
+          bad=0
+          for file in "${files[@]}"; do diff -u "${files[0]}" "$file" || bad=1; done
+          exit $bad
+
+
+  # Is the engine weaker or slower than the one of main? The same search takes two minutes. Another one takes games: about 5
+  # minutes when nothing is lost or much is, and up to 30 in between. Then some minutes for endings. The engine report has the
+  # details, and stops nothing.
+  strength:
+    needs: changes
+    if: needs.changes.outputs.strength == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+      CARGO_PROFILE_RELEASE_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # merged into main: the first parent is main as it is now
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: ./.github/actions/networks
+      - name: Build both
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+          for tree in . "$RUNNER_TEMP/base"; do cargo build --release --locked --quiet --manifest-path "$tree/shashki/Cargo.toml" & builds+=($!); done
+          for build in "${builds[@]}"; do wait "$build"; done
+      - name: Compare
+        id: compare
+        run: python3 -u .github/scripts/strength.py "$RUNNER_TEMP/base" . | tee -a "$GITHUB_STEP_SUMMARY"
+      # Games hardly show how well endings are played. The exam and the tables are those of main, once it has them.
+      - name: Endings against a perfect opponent
+        if: success() || steps.compare.outcome == 'failure'
+        run: |
+          base=$RUNNER_TEMP/base nets=$RUNNER_TEMP/champion
+          mkdir "$nets"
+          cp shashki/nets/web-champion.bin "$nets/champion.bin"
+          cp shashki/nets/web-endings.bin "$nets/champion-endings.bin"
+          exam=$base/lab/exam
+          if [ ! -f "$exam/src/bin/endings.rs" ]; then exam=lab/exam; fi
+          cargo build --release --locked --quiet --manifest-path "$exam/Cargo.toml" --bin endings
+          "$base/shashki/target/release/shashki" tables build --pieces 4 --threads 4 --out "$RUNNER_TEMP/db"
+          { echo '### Endings: main | this change'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          bad=0
+          "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
+            --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --positions 50 \
+            --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
+            tee -a "$GITHUB_STEP_SUMMARY" || bad=1
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $bad
+
+
+  # Reads and writes outside of what the unsafe code owns.
+  sanitizer:
+    needs: changes
+    if: needs.changes.outputs.sanitizer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTC_BOOTSTRAP: 1  # allows the flag with the compiler of the other jobs, which has the sanitizer in it
+      RUSTFLAGS: -C target-cpu=x86-64-v3 -Zsanitizer=address
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      # --target keeps the flag away from programs that run while cargo builds.
+      - run: cargo test --manifest-path shashki/Cargo.toml --locked --lib --target x86_64-unknown-linux-gnu
+
+
+  programs:
+    needs: changes
+    if: needs.changes.outputs.programs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+      CARGO_PROFILE_TEST_OPT_LEVEL: 2  # the engine is a dependency here, and slow without
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      # Without tables the tests of the puzzles skip the best of them. Those that need six pieces run in weekly.yml.
+      - run: cd shashki && cargo run --locked -- tables build --pieces 4 --threads 4 --out db
+      - run: cd lab/selfplay && cargo test --locked
+      - run: cd puzzles && cargo test --locked
+
+
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      REDIS: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Texts, notation, GIFs and estimates of the pages
+        run: for test in words notation moves gif; do node "play/test_$test.mjs"; done
+      - uses: ./.github/actions/networks
+      - name: The real website cannot be built from stand-ins
+        run: |
+          if python3 play/wasm/build.py 2> refused.txt; then echo "::error::build.py took a stand-in for the real file"; exit 1; fi
+          grep 'Unexpected champion5-plus.bin' refused.txt
+      - name: Build it with stand-ins for the two files that are not public
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --target wasm32-unknown-unknown
+          python3 play/wasm/build.py --stand-ins
+      - name: Redis for the tests of online play
+        run: |
+          for wait in 5 20 60 0; do docker pull --quiet "$REDIS" && break; sleep $wait; done
+          docker tag "$REDIS" redis:7-alpine  # the name that check-online.mjs looks for
+      - name: Check it
+        run: |
+          # They share the four processors. The log of one that fails is shown in full.
+          mkdir logs
+          check() {
+            if "${@:2}" > "logs/$1" 2>&1; then echo "ok $1: $(tail -1 "logs/$1")"; return; fi
+            echo "::group::FAILED $1"; cat "logs/$1"; echo "::endgroup::"; echo "::error::$1 failed"; return 1
+          }
+          check site node play/wasm/check.mjs &
+          check bots node play/wasm/check-bots.mjs &
+          check online node play/wasm/check-online.mjs --redis &
+          check moves node play/test_online.mjs &
+          check pages node play/wasm/check-pages.mjs &
+          check native python3 play/wasm/check-native.py &
+          bad=0; for one in $(jobs -p); do wait "$one" || bad=1; done; exit $bad
+      - name: Sizes
+        run: |
+          cd play/wasm/target/site
+          { echo '| file of the website | bytes |'; echo '|---|---|'; stat -c '| %n | %s |' private/champion.wasm public/composer.wasm
+            echo "| all of public | $(du -bs public | cut -f1) |"; } >> "$GITHUB_STEP_SUMMARY"
+
+
+  # A merge into collect/ is at work on main within minutes, with nobody in between, so this looks closely.
+  collect:
+    needs: changes
+    if: needs.changes.outputs.collect == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # test_job.py looks up in main the commits that the recipes name
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The versions that collect.yml installs
+        run: |
+          grep -ohP '(?<=pip install -q ).+' .github/workflows/collect.yml | tr ' ' '\n' | sort -u | tee "$RUNNER_TEMP/versions.txt"
+          pip install -q -r "$RUNNER_TEMP/versions.txt"
+          pip check
+      - run: python collect/test_tools.py
+      - run: cd collect && mkdir "$RUNNER_TEMP/colab" && python test_colab.py "$RUNNER_TEMP/colab"
+      - run: cd collect && python test_collect.py
+      - name: The jobs themselves, in miniature
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          cd collect && python test_job.py "$RUNNER_TEMP/jobs"
+
+
+  lab:
+    needs: changes
+    if: needs.changes.outputs.lab == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known  # comes with the pinned action, so uv changes only when the action does
+          enable-cache: false
+      - run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          uv venv -q -p 3.12 .venv
+          uv pip install -q -p .venv/bin/python --require-hashes --index-strategy unsafe-best-match -r lab/tests/requirements.txt
+      - uses: ./.github/actions/networks
+      - name: The names that the tests of the lab know them by
+        run: |
+          cd shashki/nets
+          cp bots/champion4.bin champion4.bin
+          cp bots/champion5-plus.bin champion5.bin  # networks.py puts champion 5 there
+          cp web-champion.bin champion.bin
+          cp web-endings.bin champion-endings.bin
+      - name: Tests with the engine
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: |
+          (cd lab/selfplay && cargo build --release --locked)
+          cd lab
+          ../.venv/bin/python -m pytest -q -rs tests | tee "$RUNNER_TEMP/tests.txt"
+          # A test that finds nothing to work with is skipped in silence. Only the file of recipe 4, which is not public, may be missing.
+          if grep -E 'selfplay is not built|private network|could not import' "$RUNNER_TEMP/tests.txt"; then echo "::error::Tests were skipped"; exit 1; fi
+      - name: What the public notebooks do with main
+        run: |
+          cd lab
+          PROGRAMS="$RUNNER_TEMP/programs" CHAMPION6="$PWD/../shashki/nets" ../.venv/bin/python -m pytest -q tests/test_notebooks.py
+
+
+  play:
+    needs: changes
+    if: needs.changes.outputs.play == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known  # comes with the pinned action, so uv changes only when the action does
+          enable-cache: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: .github/scripts/lean.sh
+      - uses: ./.github/actions/networks
+      - name: The engine, the provers and four-piece tables
+        run: |
+          cp shashki/nets/web-champion.bin shashki/nets/champion.bin
+          (cd shashki && cargo build --release --locked --bins --example survive)
+          (cd puzzles && cargo build --release --locked)
+          (cd proofs && lake build cert)
+          shashki/target/release/shashki tables build --pieces 4 --threads 4 --out shashki/db
+      - name: The board on the oldest and the newest Python
+        run: for version in 3.10 3.12 3.14; do uv run --no-project --python "$version" play/test_play.py; done
+
+
+  verus:
+    needs: changes
+    if: needs.changes.outputs.verus == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: .github/scripts/verus.sh
+      - run: python3 proofs/verus/check.py
+
+
+  lean:
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: .github/scripts/lean.sh
+      - name: The proofs, what they rest on, and the kernel once more
+        run: |
+          cd proofs
+          lake build --wfail Shashki compare cert
+          lake env lean --run Axioms.lean Shashki
+          lake env leanchecker Shashki
+      - name: The rules against the engine
+        run: |
+          cd proofs
+          cargo build --release --locked --manifest-path compare/Cargo.toml
+          compare/target/release/compare 200000 99 > "$RUNNER_TEMP/positions.txt"
+          lake exe compare "$RUNNER_TEMP/positions.txt"
+      - name: Certificates of the engine against the checker
+        run: |
+          (cd shashki && cargo build --release --locked --bin shashki --example survive)
+          cd play
+          python3 -m unittest -v test_play.PlayTests.test_short_win_and_loss test_play.PlayTests.test_one_king_against_two test_play.PlayTests.test_incomplete_proof
+      - name: Three kings against one, solved in Lean
+        if: needs.changes.outputs.endings == 'true'
+        run: |
+          cd proofs
+          lake build Endings
+          lake env lean --run Axioms.lean Shashki Endings
+
+
+  # The one check that the rules of main ask for. GitHub takes a job that is skipped for one that passed, so this one always
+  # runs and looks for itself: every job above has succeeded, or was left out because `changes` said so.
+  ci:
+    name: CI
+    needs: [changes, quick, rust, engine, moves, strength, sanitizer, programs, site, collect, lab, play, verus, lean]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '.changes.outputs as $wanted | all(to_entries[];
+            .value.result == "success" or .value.result == "skipped" and $wanted[.key] == "false")' <<< "$NEEDS" > /dev/null

@@ -60,8 +60,7 @@ fn closed(tables: &Tables, set: &HashSet<Board>) -> bool {
 /// The same for a whole position: the boards that the proof starts from are inside too.
 fn checked(tables: &Tables, set: &HashSet<Board>, b: &Board, white_to_move: bool) -> bool {
     let inside = |b: &Board| set.contains(b) || table_win(tables, b, Color::Black) == Some(false);
-    closed(tables, set)
-        && if white_to_move { moves_of_white(b).iter().all(|&m| inside(&b.make::<White>(m))) } else { inside(b) }
+    closed(tables, set) && if white_to_move { moves_of_white(b).iter().all(|&m| inside(&b.make::<White>(m))) } else { inside(b) }
 }
 
 fn word(outcome: Outcome) -> &'static str {
@@ -103,8 +102,8 @@ fn neither_wins(
     let first = white_cannot_win(judge, b, white);
     judge.deadline = Some(end);
     let second = first.and_then(|_| white_cannot_win(judge, &b.flipped(), !white));
-    let passes = second
-        .map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
+    let passes =
+        second.map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
     (first, second, passes)
 }
 
@@ -123,8 +122,7 @@ struct Answer {
 fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, limit: Duration) -> Answer {
     let start = Instant::now();
     judge.forget();
-    let plain =
-        |verdict, source| Answer { verdict, source, best: String::new(), first: None, second: None, passes: None };
+    let plain = |verdict, source| Answer { verdict, source, best: String::new(), first: None, second: None, passes: None };
     if let Some(outcome) = tables.outcome(&p) {
         return plain(word(outcome), "tables");
     }
@@ -266,8 +264,7 @@ mod tests {
         assert!(white_cannot_win(&mut judge, &p.board, true).is_some());
         let set = judge.proved().clone();
         assert!(checked(&tables, &set, &p.board, true));
-        let needed: Vec<Board> =
-            set.iter().copied().filter(|b| table_win(&tables, b, Color::Black).is_none()).collect();
+        let needed: Vec<Board> = set.iter().copied().filter(|b| table_win(&tables, b, Color::Black).is_none()).collect();
         assert!(!needed.is_empty());
         let rejected = needed
             .iter()

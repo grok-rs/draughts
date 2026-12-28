@@ -21,6 +21,10 @@ impl<E> Visited<E> {
         Visited { eval, interval: u32::MAX, left: u32::MAX, boards: Vec::new() }
     }
 
+    pub fn inner(&mut self) -> &mut E {
+        &mut self.eval
+    }
+
     /// Returns what was remembered and goes on with a new interval.
     pub fn take(&mut self, interval: u32) -> Vec<Board> {
         self.interval = interval.max(1);

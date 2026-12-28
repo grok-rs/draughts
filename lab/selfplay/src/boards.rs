@@ -110,7 +110,11 @@ mod tests {
         while b.piece_count() < pieces {
             let bit = 1 << random.below(32);
             if b.occupied() & bit == 0 {
-                if b.piece_count().is_multiple_of(2) { b.white |= bit } else { b.black |= bit }
+                if b.piece_count().is_multiple_of(2) {
+                    b.white |= bit
+                } else {
+                    b.black |= bit
+                }
                 b.kings |= bit;
             }
         }

@@ -1,0 +1,21 @@
+name: A problem with a page
+description: Something on the website, in online play or on the board of play.py fails, looks wrong or is badly translated.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: >-
+        On which page and in which language, what you did, what you saw and what you expected. A picture helps, you can paste it
+        here. This will be public, and whoever has the link of a private game can open it. English, Ukrainian or Russian, as
+        you like.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Safari 15 on an iPhone 7, Firefox on Windows 11
+    validations:
+      required: true
