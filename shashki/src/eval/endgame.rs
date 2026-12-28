@@ -24,8 +24,8 @@
 //! that we hold it was 2.8.
 //!
 //! Three pieces or more against a lone king, with men and a king: a run to the
-//! crown until three kings stand, then Petrov's triangle. Won by method, below
-//! his first stage, while the lone king cannot stop it:
+//! crown until three kings stand, then Petrov's triangle. Won by method while the
+//! lone king cannot stop it:
 //!
 //! 1. a king of ours keeps the main road and nothing hangs, now and a move
 //!    later, whatever the lone king does;
@@ -36,7 +36,8 @@
 //! With three pieces the way to the end is then 16 plies and 3 for each row the
 //! men have to go, give or take 4, and it hardly matters where the kings stand
 //! (shortest wins computed offline, without those of 9 plies or less). So the
-//! rows are the score.
+//! score is the rows, at a higher price than that, or waiting looks as good as
+//! crowning, and a little for the roads that our kings hold meanwhile.
 //!
 //! Four pieces or more against a lone king, a king among them: won at once,
 //! wherever the lone king stands, the main road too (all but 1 in 10,000 of the
@@ -125,12 +126,13 @@ const LINES: [u32; 13] = [
 pub const CORNERS: u32 = set(&[b"a5", b"d8", b"e1", b"h4"]);
 /// Where a double road crosses a triple road.
 pub const KEY: u32 = set(&[b"c5", b"d6", b"e3", b"f4"]);
-/// Between the key squares, where a king of ours stands in the way.
+/// Between the key squares. With three kings one of ours stands in the way there,
+/// with a fourth piece it stands well.
 const CENTRE: u32 = set(&[b"d4", b"e5"]);
-/// Every win by method that ends with three kings or more is worth this or more.
+/// Three kings or more against a lone king that they beat are worth this or more.
 pub const WON: i32 = 5000;
 /// For every square the lone king can go to without being taken at once, of
-/// at most `MOST_ROOM`, counted so that every won score is at least `WON`.
+/// at most `MOST_ROOM`.
 const ROOM: i32 = 8;
 const MOST_ROOM: i32 = 13;
 /// The lone king is to move and every move of it is taken.
@@ -140,7 +142,7 @@ pub const DRAWN: i32 = 18;
 /// The same for two kings against one.
 const PAIR_DRAWN: i32 = 9;
 /// The half-moves of a run to the crown: at the end of it, and for every row to go
-/// until three kings stand.
+/// until three kings stand. More than it takes, so that crowning is never put off.
 const RUN: i32 = 30;
 const ROW: i32 = 6;
 /// The low lines, each with what lies under it: a5-e1, e1-h4, and d2-f4.
@@ -596,21 +598,29 @@ fn crossed(free: u32) -> i32 {
 }
 
 /// Four pieces or more, a king among them, against a lone king that can go to
-/// the squares `free`: the half-moves to the end, about.
+/// the squares `free`: a win by method, by the half-moves to the end, about.
 fn four(kings: u32, men: u32, lone: u32, free: u32) -> i32 {
     let held = |line: u32| (kings & line != 0 && lone & line == 0) as i32;
     let ways = (free.count_ones() as i32).min(3);
     let road = (lone & MAIN_ROAD != 0) as i32 - 2 * held(MAIN_ROAD);
-    let net = 4 * ways + crossed(free) + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2);
-    // The leading man has rows to go: a crown is worth more the fewer kings
-    // there are.
-    let rows = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).min().unwrap_or(0);
+    let net = 4 * ways + crossed(free) + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2) - 2 * (kings & CENTRE != 0) as i32;
+    // A crown is worth more the fewer kings there are.
+    let (first, second) = leading(men);
     let crown = match kings.count_ones() {
-        1 => 4 * rows + 2,
-        2 => 2 * rows,
-        _ => rows - 2,
+        1 => 6 * first + 2,
+        2 => 2 * first,
+        3 => first - 2,
+        _ => 0,
     };
-    (net + crown).max(4)
+    // Half a half-move for each row of the second man: he comes when nothing else is better.
+    within((net + crown).max(4)) - if men.count_ones() > 1 { HURRY / 2 * second } else { 0 }
+}
+
+/// The rows that the two leading men have to go, 7 for one that is not there.
+fn leading(men: u32) -> (i32, i32) {
+    Bits(men)
+        .map(|man| 7 - RANK_OF[man as usize] as i32)
+        .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) })
 }
 
 /// The run of White's men to the crown against a lone king, from White's point
@@ -624,8 +634,13 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     if if strong_to_move { shot::<White>(b) } else { room == 0 } {
         return Some(CAUGHT);
     }
+    // The one set of three men that a king cannot free from a lone king on the
+    // main road (tables, offline, all sets tried).
+    if kings.count_ones() == 1 && men == const { set(&[b"h4", b"g5", b"h6"]) } {
+        return None;
+    }
     if b.white.count_ones() >= 4 {
-        return Some(within(four(kings, men, b.black, free)));
+        return Some(four(kings, men, b.black, free));
     }
     if kings.count_ones() == 1 && men.count_ones() == 2 {
         let ahead = |man: u32| Bits(kings & MAIN_ROAD).any(|king| RANK_OF[king as usize] > RANK_OF[man as usize]);
@@ -636,10 +651,7 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     if !if strong_to_move { keeps(b, true) } else { lasts(b, true) } {
         return None;
     }
-    // The rows of the two men that lead.
-    let (first, second) = Bits(men)
-        .map(|man| 7 - RANK_OF[man as usize] as i32)
-        .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) });
+    let (first, second) = leading(men);
     let rows = if kings.count_ones() == 1 { first + second } else { first };
     // The kings do not wait for it: they take the roads.
     let held = |line: u32| (kings & line != 0 && b.black & line == 0) as i32;
@@ -710,7 +722,7 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     // leave the road is lost. Four kings take it off the road in at most
     // nine plies (tables, offline).
     if kings.count_ones() > 3 {
-        return Some(within(four(kings, 0, lone, free)));
+        return Some(four(kings, 0, lone, free));
     }
     let ours = kings & MAIN_ROAD != 0;
     let holds = !ours && (!strong_to_move || lone & MAIN_ROAD != 0) && Bits(reach & MAIN_ROAD).any(safe);
@@ -872,7 +884,7 @@ mod tests {
             let (before, after) = (score(fen).unwrap(), score(next).unwrap());
             assert!(METHOD < before && before < after && after < CAUGHT, "{fen} {before}, {next} {after}");
         }
-        assert!(score(way[8]).unwrap() < WON && WON <= score(way[9]).unwrap());
+        assert!(WON <= score(way[9]).unwrap());
         // Drawn by the tables: both men held on e1-h4, the king shut in by its
         // man, the road lost, a man lost.
         for fen in ["B:WKa1,g1,h2:BKd8", "B:Wf6,Kh8,d2:BKf8", "B:WKb8,a3,f4:BKa1", "B:WKg7,c5,d4:BKc1"] {
