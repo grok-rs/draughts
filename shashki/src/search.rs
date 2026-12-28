@@ -28,7 +28,10 @@
 //! it would not change the decision it is not asked. That leaves one estimate in
 //! four or fewer, and a third of the price. It also looks at every answer before it
 //! trusts an estimate (`thorough`): no leaf has the other side to move. Of many
-//! leaves the search picks the one that is wrong in its favour.
+//! leaves the search picks the one that is wrong in its favour. The gifts of the
+//! defender on the last ply, a piece for nothing, are left out as long as it has a
+//! king: the nodes are better spent. With men alone one gives itself so that another
+//! crowns. The gifts of the winner must stay, as with kings that is how a win ends.
 
 use crate::bitboard::MAIN_ROAD;
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
@@ -44,6 +47,18 @@ use core::hint::select_unpredictable;
 use core::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
+
+/// Whether the move of `S` that led to `b` gives a piece for nothing: the other
+/// side can take so that `S` cannot take back.
+#[inline(never)]
+fn gift<S: Side>(b: &Board) -> bool {
+    if !has_capture::<S::Opp>(b) {
+        return false;
+    }
+    let mut replies = MoveList::new();
+    captures::<S::Opp>(b, &mut replies);
+    replies.iter().any(|&m| !has_capture::<S>(&b.make::<S::Opp>(m)))
+}
 
 /// How many nodes pass between two looks at the clock and the stop flag.
 const CHECK_INTERVAL: u64 = 1024;
@@ -648,9 +663,24 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let mut child = self.child::<S>(first, &list, b, clock, inner);
         let mut next = if AHEAD { self.child::<S>(second, &list, b, clock, inner) } else { child };
 
+        // Whether gifts of the defender, who moves at odd plies, are left out.
+        let sparing = self.thorough && ply % 2 == 1 && !capturing && !inner && b.own::<S>() & b.kings != 0;
         loop {
             let index = (child.order & 255) as usize;
             let m = list[index];
+            if sparing && searched > 0 && best > -EVAL_LIMIT && gift::<S>(&child.board) {
+                if !AHEAD {
+                    next = self.child::<S>(order.below(child.order), &list, b, clock, inner);
+                }
+                if next.order == NO_KEY {
+                    break;
+                }
+                child = next;
+                if AHEAD {
+                    next = self.child::<S>(order.below(child.order), &list, b, clock, inner);
+                }
+                continue;
+            }
 
             let mut reduction = 0;
             if searched > 0 && best > -EVAL_LIMIT {
