@@ -199,7 +199,8 @@ impl Player {
             bare.go(&Limits::nodes(nodes), |_| {});
             bare.swap_evaluations(&mut self.engine);
             let mut boards = bare.visited(7);
-            boards.retain(|b| tables.covers(b) && has_quiet::<White>(b));
+            // The file is one of boards of 2 to 6 pieces (`solved` in collect/store.py), whatever the tables cover.
+            boards.retain(|b| tables.covers(b) && b.piece_count() <= 6 && has_quiet::<White>(b));
             for _ in 0..count.min(boards.len()) {
                 let board = boards.swap_remove(random.below(boards.len() as u64) as usize);
                 self.small.extend(teacher::solved(tables, board));

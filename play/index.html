@@ -19,7 +19,7 @@
       <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
-        <div id="replies" aria-label="Possible moves" hidden><p></p></div>
+        <div id="replies" aria-label="Possible moves" hidden><p><span></span><button id="tall"></button></p></div>
         <div id="list" aria-label="Moves and variations"></div>
       </div>
       <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
@@ -276,6 +276,13 @@ const proofOf=r=>provable(r)?proofAt(r):undefined;
 // The verdict is for the side that answers the move. A draw is worth 0 whatever the estimate was, as a draw by the rules is, so that all draws are marked alike.
 const worth=({kind,score,plies},p)=>settles(p)?{loss:9e4,draw:0,win:-9e4}[p.verdict]:
   kind==="failed"?-1e6:kind==="won"?1e5:kind==="drawn"?0:kind==="win"?Math.sign(score)*((plies?1e5:95e3)-Math.abs(score)):score;
+// No move wins a position that is settled as a draw, so an estimate above 0 is neither marked above the draws there nor said to give anything away.
+// Only an estimate in men can be compared, and only if a best move has one too or is a draw, which is worth 0: otherwise `gap` is null. Equal best moves answer alike, whichever of them is proved.
+function compared(all,drawn){
+  const cap=drawn?0:Infinity, value=r=>Math.min(worth(r.estimate,proofOf(r)),cap), best=Math.max(...all.map(value));
+  const plain=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r)), any=best===0||all.some(r=>value(r)===best&&plain(r));
+  return all.map(r=>({best:value(r)===best,gap:any&&plain(r)?best-value(r):null}));
+}
 // Only a draw from the proof keeps the estimate and gets the mark: it alone is checked a second time.
 function reads(e,p){
   const v=p?.verdict;
@@ -361,32 +368,44 @@ function render(){
     !auto?T("Computer to move. Press Continue, or make its move yourself."):
     players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
 }
+let offered=false, tall=false;
 function replies(){
   const box=$("replies"), at=node;
   box.hidden=!exploring;
+  // The taller list has its room only while it is shown: "Shorter" cannot be reached anywhere else.
+  $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
-  // No move wins a position that is settled as a draw, so an estimate above 0 is not marked above the draws.
-  const cap=proofAt(at)?.verdict==="draw"?0:Infinity, value=r=>Math.min(worth(r.estimate,proofOf(r)),cap), best=ready?Math.max(...all.map(value)):NaN;
-  box.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
-  const shown=(ready?all:[]).map(r=>{
-    const p=proofOf(r), v=p?.verdict;
+  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[];
+  Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
+  box.firstChild.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
+  const shown=(ready?all:[]).map((r,i)=>{
+    const p=proofOf(r), v=p?.verdict, {best,gap}=marks[i], men=gap?(gap/100).toFixed(2):"";
     if(!r.button){
       r.button=document.createElement("button");
-      r.button.append(r.move,document.createElement("span")); r.button.value=r.move;
+      // Made once: a press on something that is made anew before the release is no click.
+      r.button.append(r.move,document.createElement("span"),document.createElement("small")); r.button.value=r.move;
       r.button.onclick=()=>show(child(at,r.move,r.state));
     }
-    const b=r.button;
-    b.lastChild.textContent=reads(r.estimate,p);
-    b.title=[v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
+    const b=r.button, [estimate,less]=b.children;
+    estimate.textContent=reads(r.estimate,p);
+    // Nothing where a move gives nothing away, but its room stays, so that the estimates stand in one column.
+    Object.assign(less,{textContent:men&&inWords("-"+men),hidden:gap===null});
+    b.title=[men&&T("Worse than the best move by {n}",{n:inWords(men)}),v==="asking"?T("Looking for a proof…"):v==="unknown"?T("Not settled in {n} s",{n:EACH/1000}):v==="draw"&&p.source==="proof"?T("Proven draw, checked a second time"):"",r.line].filter(Boolean).join("\n");
     b.classList.toggle("seen",at.children.some(c=>c.move===r.move));
-    b.classList.toggle("best",value(r)===best);
+    b.classList.toggle("best",best);
     return b;
   });
   // A button that is taken out and put back loses the focus, the pointer and a click that has begun, so the list is touched only when its moves or their places change.
-  if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1]))box.replaceChildren(box.firstChild,...shown);
+  if(shown.length!==box.children.length-1||shown.some((b,i)=>b!==box.children[i+1])){
+    // The header stays where it is, with the focus on its button.
+    while(box.children.length>1)box.lastChild.remove();
+    box.append(...shown);
+  }
+  // Once offered, the choice stays: a control that comes and goes with the position would move under the pointer.
+  $("tall").hidden=!(offered||=tall||box.scrollHeight>box.clientHeight);
 }
 function tree(){
   let first=node; while(first.parent)first=first.parent;
@@ -471,6 +490,8 @@ $("cut").onclick=()=>{
 $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
+// The height of the list of possible moves is the player's choice, not that of the position: nothing moves during play.
+$("tall").onclick=()=>{tall=!tall;replies();tree();};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");

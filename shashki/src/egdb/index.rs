@@ -17,7 +17,7 @@
 use crate::board::{Board, Side};
 
 /// Largest supported total number of pieces.
-pub const MAX_PIECES: usize = 6;
+pub const MAX_PIECES: usize = 7;
 
 const fn binomials() -> [[u32; 33]; MAX_PIECES + 1] {
     let mut t = [[0; 33]; MAX_PIECES + 1];

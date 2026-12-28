@@ -50,7 +50,7 @@ usage: selfplay generate --out FILE [options]
   --nodes N          search nodes per move, default 5000
   --threads T        default 1
   --starts FILE      sample uniformly from fresh FEN positions, one per line
-  --tables DIR       endgame tables for search
+  --tables DIR       endgame tables for search, those of up to six pieces
   --network FILE     network to play with, default the hand-written evaluation
   --seed N           any 64-bit number; different seeds give different games, default 1
   --visited N        positions from each search, besides that of the game, default 0
@@ -118,7 +118,9 @@ fn parse(args: &[String]) -> Result<Settings, Box<dyn Error>> {
             "--seed" => seed = number()?,
             "--visited" => rules.visited = number()? as usize,
             "--visited-nodes" => rules.visited_nodes = number()?,
-            "--tables" => options.tables = Some(Arc::new(Tables::open(value)?)),
+            // Boards that the tables cover are never searched, and the networks play without tables: with a seventh size in the
+            // folder no search would give a board of seven pieces any more.
+            "--tables" => options.tables = Some(Arc::new(Tables::open_to(value, 6)?)),
             "--network" => options.network = Some(Arc::new(Network::load(value)?)),
             "--tables-end" => rules.tables_end = number()?.min(32) as u32,
             "--plies" => {

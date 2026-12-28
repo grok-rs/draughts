@@ -1,6 +1,6 @@
 {
   "name": "Champion #6",
-  "source": "lab/endnet.py and the training on lost endings of 2026-12-23 (network B); a second network for the weaker side of endings",
+  "source": "lab/endnet.py and the training on lost endings of 2026-12-23 (network B); a second network for endings",
   "version": 2,
   "artifact": "lost-b.bin",
   "network_sha256": "006633b9e1639f8106e3e7d5a4ca03232f85d7f1c3e4e54694167f8f0eeaec89",

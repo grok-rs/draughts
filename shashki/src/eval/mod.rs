@@ -50,6 +50,13 @@ pub trait Evaluator {
         false
     }
 
+    /// Whether `S`, to move, is nearly caught, so that its moves deserve a ply
+    /// more.
+    #[inline(always)]
+    fn hemmed<S: Side>(&self, _b: &Board) -> bool {
+        false
+    }
+
     /// Whether `S`, to move at the root, is the weaker side of an ending. Then
     /// the search takes no shortcuts, as they hide the shots that end it early.
     #[inline(always)]
