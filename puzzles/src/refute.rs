@@ -26,7 +26,7 @@ pub struct Attempt {
     nodes: u64,
     /// What a new board in the set costs Black, in hundredths of a man. It keeps Black from wandering about.
     tightness: i32,
-    /// Whether the engine uses the network.
+    /// Whether the engine uses the network, if there is one.
     network: bool,
 }
 
@@ -35,19 +35,20 @@ pub const fn attempt(cap: usize, nodes: u64, tightness: i32, network: bool) -> A
 }
 
 /// The quick ones first. Each finds proofs that others do not.
+/// All with the network: the same twelve prove more with it, and sooner, than with three of them (#33).
 pub const ATTEMPTS: [Attempt; 12] = [
-    attempt(1_000, 3_000, 10, false),
-    attempt(2_000, 10_000, 3, false),
-    attempt(1_500, 3_000, 30, false),
-    attempt(1_500, 1_000, 100, false),
-    attempt(4_000, 10_000, 10, false),
+    attempt(1_000, 3_000, 10, true),
+    attempt(2_000, 10_000, 3, true),
+    attempt(1_500, 3_000, 30, true),
+    attempt(1_500, 1_000, 100, true),
+    attempt(4_000, 10_000, 10, true),
     attempt(2_000, 3_000, 10, true),
-    attempt(6_000, 3_000, 3, false),
+    attempt(6_000, 3_000, 3, true),
     attempt(2_500, 10_000, 100, true),
-    attempt(8_000, 10_000, 3, false),
+    attempt(8_000, 10_000, 3, true),
     attempt(8_000, 10_000, 30, true),
-    attempt(8_000, 30_000, 10, false),
-    attempt(20_000, 10_000, 10, false),
+    attempt(8_000, 30_000, 10, true),
+    attempt(20_000, 10_000, 10, true),
 ];
 
 /// How many replies of Black ahead `closing` looks, and how many boards at most.
@@ -192,8 +193,9 @@ impl Judge {
             if self.lost.contains(b) {
                 break;
             }
-            if how.network {
-                let Some(second) = &mut self.second else { continue };
+            if how.network
+                && let Some(second) = &mut self.second
+            {
                 std::mem::swap(&mut self.engine, second);
             }
             self.engine.new_game();
