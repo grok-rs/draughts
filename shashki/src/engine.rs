@@ -98,9 +98,8 @@ pub struct Options {
     /// network. That takes a ply longer than a good network does, and wins where
     /// a poor one lets the lone king go.
     pub end_triangle: bool,
-    /// With `end_network`: it takes the place of the first only in searches of the
-    /// weaker side of an ending of at most 6 pieces. The stronger one asks it as a
-    /// second judge (`eval::endgame`).
+    /// With `end_network`: it is asked only in searches of the weaker side of an
+    /// ending of at most 6 pieces.
     pub end_weaker: bool,
     /// With `end_weaker`: the stronger side asks it too, once at most
     /// `end_pieces` pieces are left.
@@ -680,11 +679,11 @@ mod tests {
         assert_eq!(run(2), run(1));
     }
 
-    /// With `end_weaker` the network for endings is the judge of the weaker side of
-    /// an ending, and the second judge of the stronger, which has a principle where
-    /// the king is alone. A new mode in the same game starts with an empty table.
+    /// With `end_weaker` the network for endings is asked by the weaker side of
+    /// an ending alone: the stronger searches as without it, a new mode in the
+    /// same game starts with an empty table.
     #[test]
-    fn who_asks_the_network_for_endings() {
+    fn only_the_weaker_side_asks_the_network_for_endings() {
         let plain = Options { hash_kb: 1 << 10, network: Some(constant(50)), endgame: true, ..Default::default() };
         let with = Options { end_network: Some(constant(1300)), end_weaker: true, ..plain.clone() };
         let run = |options: &Options, fens: &[&str]| {
@@ -698,21 +697,14 @@ mod tests {
         };
         // White has two kings and a man, Black a king and a man.
         let (stronger, weaker) = ("W:WKa1,Kc1,c3:BKh8,h6", "B:WKa1,Kc1,c3:BKh8,h6");
-        // 50 of the first judge, and 120 as the second is sure.
-        let open = "W:WKe1,Kg1,a3:BKb8,d8";
-        assert_eq!((run(&with, &[open])[0].0, run(&plain, &[open])[0].0), (170, 50));
+        assert_eq!(run(&with, &[stronger]), run(&plain, &[stronger]));
         assert_ne!(run(&with, &[weaker]), run(&plain, &[weaker]));
-        let alone = "W:WKa1,Kc1,c3:BKh8";
-        assert_eq!(run(&with, &[alone]), run(&plain, &[alone]));
         // Seven pieces, equal pieces: nobody asks it.
         for fen in ["B:WKa1,Kc1,c3,e1,g1:BKh8,h6", "W:WKa1,c3:BKh8,h6"] {
             assert_eq!(run(&with, &[fen]), run(&plain, &[fen]), "{fen}");
         }
-        // The history of moves stays, so the nodes may differ.
-        for [before, now] in [[stronger, weaker], [weaker, stronger]] {
-            let (after, alone) = (run(&with, &[before, now])[1], run(&with, &[now])[0]);
-            assert_eq!((after.0, after.2), (alone.0, alone.2));
-        }
+        assert_eq!(run(&with, &[stronger, weaker])[1], run(&with, &[weaker])[0]);
+        assert_eq!(run(&with, &[weaker, stronger])[1], run(&with, &[stronger])[0]);
     }
 
     /// `pace` spends about the nodes of the limit, never more than twice and a

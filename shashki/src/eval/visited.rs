@@ -69,21 +69,6 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     }
 
     #[inline(always)]
-    fn thorough<S: Side>(&self, root: &Board) -> bool {
-        self.eval.thorough::<S>(root)
-    }
-
-    #[inline(always)]
-    fn doubt(&self, b: &Board, ply: usize, score: i32) -> i32 {
-        self.eval.doubt(b, ply, score)
-    }
-
-    #[inline(always)]
-    fn second<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
-        self.eval.second::<S>(b, ply)
-    }
-
-    #[inline(always)]
     fn proved<S: Side>(&self, b: &Board) -> Option<i32> {
         self.eval.proved::<S>(b)
     }

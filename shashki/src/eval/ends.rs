@@ -92,8 +92,6 @@ impl Scale {
 
 /// See `Scale::read`: 480 at p = 1.
 const DOUBT: i32 = 480;
-/// The same where this network is the second judge.
-pub const SECOND: i32 = 120;
 
 /// In how many plies, about, a game with this score at the root ends. `None`
 /// if it is not the score of a win or a loss. Only with a network for endings
@@ -126,15 +124,6 @@ impl Ends {
     #[inline(always)]
     pub fn evaluate<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
         self.scale.read(self.network.evaluate::<S>(b, ply))
-    }
-
-    /// How surely the side to move wins, or the other one if not `own`: from 0
-    /// to `SECOND`, with the curve of `Scale::read`. Not how fast.
-    #[inline(always)]
-    pub fn chance<S: Side>(&mut self, b: &Board, ply: usize, own: bool) -> i32 {
-        let output = self.network.evaluate::<S>(b, ply);
-        let size = (if own { output } else { -output }).clamp(0, self.scale.base);
-        SECOND * size / (3 * self.scale.base - 2 * size)
     }
 
     #[inline(always)]

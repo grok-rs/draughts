@@ -21,17 +21,6 @@
 //! a win in 9 plies was still unseen after 15 plies of depth. With a network
 //! that knows how long an ending lasts it does reduce late moves: the depth is
 //! then worth more, 0.3 to 1.2 plies a game.
-//!
-//! The stronger side of an ending has two judges: the first network with the
-//! principles says where to go, that for endings whether the win is still there
-//! (`Evaluator::doubt`). The second may add a limited amount, so where even all of
-//! it would not change the decision it is not asked. That leaves one estimate in
-//! four or fewer, and a third of the price. It also looks at every answer before it
-//! trusts an estimate (`thorough`): no leaf has the other side to move. Of many
-//! leaves the search picks the one that is wrong in its favour. The gifts of the
-//! defender on the last ply, a piece for nothing, are left out as long as it has a
-//! king: the nodes are better spent. With men alone one gives itself so that another
-//! crowns. The gifts of the winner must stay, as with kings that is how a win ends.
 
 use crate::bitboard::MAIN_ROAD;
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
@@ -48,18 +37,6 @@ use core::hint::select_unpredictable;
 use core::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
-
-/// Whether the move of `S` that led to `b` gives a piece for nothing: the other
-/// side can take so that `S` cannot take back.
-#[inline(never)]
-fn gift<S: Side>(b: &Board) -> bool {
-    if !has_capture::<S::Opp>(b) {
-        return false;
-    }
-    let mut replies = MoveList::new();
-    captures::<S::Opp>(b, &mut replies);
-    replies.iter().any(|&m| !has_capture::<S>(&b.make::<S::Opp>(m)))
-}
 
 /// How many nodes pass between two looks at the clock and the stop flag.
 const CHECK_INTERVAL: u64 = 1024;
@@ -338,9 +315,6 @@ struct Searcher<'a, E> {
     /// Late moves are reduced: also for the weaker side if a network knows how
     /// long the ending lasts.
     reducing: bool,
-    /// The side to move at the root is the stronger one of an ending: a leaf with
-    /// the other side to move is searched a ply deeper.
-    thorough: bool,
 }
 
 impl<'a, E: Evaluator> Searcher<'a, E> {
@@ -363,7 +337,6 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             learning: false,
             white: true,
             reducing: true,
-            thorough: false,
         }
     }
 
@@ -372,7 +345,6 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         self.memory.eval.begin::<S>(root);
         self.white = S::WHITE;
         self.stubborn = self.memory.eval.stubborn::<S>(root);
-        self.thorough = self.memory.eval.thorough::<S>(root);
         let measured = self.memory.eval.measured(root);
         self.learning = !self.stubborn && measured;
         self.reducing = !self.stubborn || measured;
@@ -523,12 +495,6 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             self.memory.pv[ply].len = 0;
         }
         if depth <= 0 {
-            // The other side is to move at odd plies.
-            if self.thorough && ply % 2 == 1 {
-                // A leaf has no key yet.
-                let key = self.key::<S>(hash::<S>(b), b, clock);
-                return self.node::<S, PV>(b, key, clock, 1, ply, alpha, beta, excluded);
-            }
             self.quiesce::<S>(b, clock, ply, alpha, beta)
         } else {
             self.node::<S, PV>(b, key, clock, depth, ply, alpha, beta, excluded)
@@ -618,14 +584,6 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             estimate = self.evaluate::<S>(b, ply);
             if self.learning {
                 estimate = self.mend::<S>(b, estimate);
-            }
-            let most = self.memory.eval.doubt(b, ply, estimate);
-            if most != 0 {
-                let (low, high) = (estimate.min(estimate + most), estimate.max(estimate + most));
-                let (enough, hopeless) = (beta + rfp_margin * depth, alpha - futility_base - futility_slope * depth);
-                if (low < enough && enough <= high) || (low <= hopeless && hopeless < high) {
-                    estimate += self.memory.eval.second::<S>(b, ply);
-                }
             }
             if let Some(e) = found {
                 let tighter = match e.bound {
@@ -723,24 +681,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let mut child = self.child::<S>(first, &list, b, clock, inner);
         let mut next = if AHEAD { self.child::<S>(second, &list, b, clock, inner) } else { child };
 
-        // Whether gifts of the defender, who moves at odd plies, are left out.
-        let sparing = self.thorough && ply % 2 == 1 && !capturing && !inner && b.own::<S>() & b.kings != 0;
         loop {
             let index = (child.order & 255) as usize;
             let m = list[index];
-            if sparing && searched > 0 && best > -EVAL_LIMIT && gift::<S>(&child.board) {
-                if !AHEAD {
-                    next = self.child::<S>(order.below(child.order), &list, b, clock, inner);
-                }
-                if next.order == NO_KEY {
-                    break;
-                }
-                child = next;
-                if AHEAD {
-                    next = self.child::<S>(order.below(child.order), &list, b, clock, inner);
-                }
-                continue;
-            }
 
             let mut reduction = 0;
             if searched > 0 && best > -EVAL_LIMIT {
@@ -888,19 +831,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         } else if self.learning {
             self.recall::<S>(b, clock, ply, alpha, beta)
         } else {
-            let mut score = self.evaluate::<S>(b, ply);
-            let most = self.memory.eval.doubt(b, ply, score);
-            if most != 0 {
-                let (one, other) = (self.fade::<S>(b, score, clock), self.fade::<S>(b, score + most, clock));
-                let (low, high) = (one.min(other), one.max(other));
-                if low >= beta {
-                    return low;
-                }
-                if high <= alpha {
-                    return high;
-                }
-                score += self.memory.eval.second::<S>(b, ply);
-            }
+            let score = self.evaluate::<S>(b, ply);
             self.fade::<S>(b, score, clock)
         }
     }
@@ -1451,16 +1382,6 @@ mod tests {
             self.0 ^= self.0 << 17;
             (self.0 >> 32) as usize % n
         }
-    }
-
-    /// A gift is a piece that can be taken so that nobody takes back.
-    #[test]
-    fn gifts() {
-        let after = |fen: &str| gift::<White>(&fen.parse::<Position>().unwrap().board);
-        // Nothing hangs; the man hangs; it hangs and f2 takes back.
-        assert!(!after("B:Wc3:Bf8"));
-        assert!(after("B:We5:Bf6"));
-        assert!(!after("B:Wf4,f2,g1:Bg5"));
     }
 
     /// `known`, which skips what cannot apply, finds the same draws as the
