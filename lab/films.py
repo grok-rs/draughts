@@ -37,6 +37,17 @@ PETROV = (
     "d6-e5 f8-a3 d8-g5 a3-f8 a7-e3 f8-b4 g5-f4 b4-a5 e5-b2 a5-b4 b2-f6 b4-a5 e3-c5 a5-d8 f6-h4 d8-a5 f4-c7 a5:d8 c5-e7 d8:f6 h4:e7"
 ).split()
 
+# Two kings and two men against a lone king moved by the exact tables, W:WKc1,Kd2,g3,f4:BKa3, 100,000 positions a move, 28 December
+# 2026: champion 6 before the research on endings and after it. The shortest win takes 15. Picked out of 360 as an example of what
+# went wrong; on average the difference is much smaller (`lab/endings`).
+RACE = [
+    (
+        "f4-g5 a3-d6 g5-f6 d6:h2 f6-g7 h2-b8 d2-e3 b8-a7 e3-g1 a7-b8 c1-e3 b8-e5 g7-h8 e5-h2 h8-b2 h2-c7 g1-h2 c7-d8 h2-f4 d8-a5 f4-d6 "
+        "a5-d8 b2-c3 d8-a5 d6-b4 a5-c7 e3-b6 c7:a5 c3-e1 a5:c3 e1:b4"
+    ).split(),
+    "d2-c3 a3-c5 f4-g5 c5-b6 c3-f6 b6-c7 c1-f4 c7-d8 g3-h4 d8-a5 f4-c7 a5:d8 g5-h6 d8:g5 h4:f6".split(),
+]
+
 # Three white kings on b2, d4 and f6, White to move: the squares where a lone king has lost after so many half-moves, both
 # sides at their best. And of all 143,840 positions of three kings against one with White to move, how many end after so many;
 # the other 11,600 never do. Counted from the rules by `python3 lab/counts.py`, 28 December 2026, and the same in the tables.
@@ -413,9 +424,34 @@ def wave(theme):
     f.save(f"wave-{theme}.svg")
 
 
+def race(theme):
+    f = Film(theme, 486, "The same ending twice, two kings and two men against a lone king that defends perfectly. On the left the engine as it was wins after 31 half-moves. On the right the engine as it is now wins after 15, the shortest way there is")  # fmt: skip
+    f.text(24, 34, "The same ending, before and after", size=18, weight=600)
+    f.text(24, 56, "White: two kings and two men. Black: a lone king that has the exact tables and holds out as long as it can.", "soft")
+    begin, slot, glide, whole = 1.2, 0.72, 0.4, 27.0
+    best = len(RACE[1])
+    for x, moves, name in zip((52, 480), RACE, ("Before", "Now")):
+        f.text(x, 90, name, size=15, weight=600)
+        f.board(x, 102, 36)
+        pieces = {at("c1"): "Wk", at("d2"): "Wk", at("g3"): "Wm", at("f4"): "Wm", at("a3"): "Bk"}
+        took = begin + slot * len(moves)
+        times, last = f.play(pieces, moves, begin, slot, still=0, glide=glide, hop=0, end=whole - took)
+        # A tick for each half-move, those beyond the shortest win in orange.
+        pitch = 288 / len(RACE[0])
+        for i, t in enumerate(times):
+            tick = f'<rect x="{x + pitch * i + 1:.1f}" y="420" width="{pitch - 2:.1f}" height="14" rx="2" fill="{f.c["bar" if i < best else "bad"]}"/>'
+            f.shows([(t, whole - 0.5)], tick, still=True, fade=0.1)
+            if i + 1 < len(moves):
+                f.shows([(t, times[i + 1])], f'<text x="{x}" y="460" fill="{f.c["ink"]}" font-size="15" font-weight="600">Half-move {i + 1}</text>', fade=0.01)
+        says = f"Won after {len(moves)}" + (", the shortest way" if len(moves) == best else f", {len(moves) - best} more than needed")
+        f.shows([(times[-1], whole - 0.5)], f'<text x="{x}" y="460" fill="{f.c["ink"]}" font-size="15" font-weight="600">{says}</text>', still=True, fade=0.01)
+    f.save(f"race-{theme}.svg")
+
+
 if __name__ == "__main__":
     for theme in THEMES:
         two_opinions(theme)
         all_at_once(theme)
         triangle(theme)
         wave(theme)
+        race(theme)

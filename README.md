@@ -34,6 +34,7 @@ nobody knows yet.
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
 | [**What did it have to be taught?**](#what-it-had-to-be-taught) | To catch a lone king with three. Without help it won 8 of 500 hard starts, and **798 of 800** with the method players use |
+| [**Does it win won endings?**](#a-won-ending-is-not-over-either) | All of 312 hard ones at the website's depth, 92% of them by the shortest way. With 128 times fewer positions a move it still lets 22 of 3,120 go |
 | [**Is it the best?**](#open-questions) | Nobody knows. It beat two engines of 2007 and 2008 by about 100 Elo, in [matches of a contributor](https://github.com/grok-rs/draughts/issues/23), and has not met the strongest of today |
 
 <details>
@@ -296,7 +297,7 @@ nobody is picked by, mostly against the champion two generations back. They are 
 
 By that measure champion 6 is no better than champion 5. It earned its title elsewhere. A lost ending can still be saved if the other side
 has a long and hard way to go. So champion 6 learned from solved endings how long each one lasts, and the weaker side asks a second
-network that knows only that. The tables are used for the lessons and the exam, not in the game:
+network that knows only that. (By now the stronger side [asks it too](#a-won-ending-is-not-over-either).) The tables are used for the lessons and the exam, not in the game:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/endings-dark.svg">
@@ -359,7 +360,7 @@ need five moves or more, champion 5 won 8.
 
 Players have known the way for generations. It is named after Alexander Petrov, whose
 [book of 1827](https://ludii.games/details.php?keyword=Shashki) was the first in Russian on this game. Written into the engine as
-[four stages](shashki/src/eval/endgame.rs), each worth more than the one before, it is all the search needs:
+four stages, each worth more than the one before, it was all the search needed:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/triangle-dark.svg">
@@ -375,7 +376,8 @@ has one more stage, the roads from a3 to f8 and from c1 to h6. The two kings giv
 | With Petrov's stages | 788 of 800 |
 | And a small bonus for kings on c5, d6, e3 and f4 | **798 of 800** |
 
-It then takes 10.9 moves on average, where a perfect player needs 9.6. The same ending is also solved in [Lean](proofs): White forces the end
+It then took 10.9 moves on average, where a perfect player needs 9.6. Since then the engine asks [where the lone king can still
+go](shashki/src/eval/endgame.rs) and not on which roads its own kings stand, which is [quicker](#a-won-ending-is-not-over-either). The same ending is also solved in [Lean](proofs): White forces the end
 within 26 half-moves, or the lone king is safe for ever.
 
 ### An ending solved backwards
@@ -429,8 +431,14 @@ into a sentence. In other fields such a $V$ is called a ranking function or a Ly
 also stands for a king already given. In all 194,792 won positions of up to three kings against one, the next step or a later
 one can be forced: the first within 5 half-moves, then within 15, 11 and 10. Together that is a win within 41, where the best
 play needs 26 at most. But 30 half-moves of kings without a capture are a draw. So the steps alone do not promise a win in time,
-and the search has to find a short way through them. The [research on endings](lab/endings/program.md) looks for more principles
-of this kind.
+and the search has to find a short way through them.
+
+**The best ladder is not the fastest player.** The [research on endings](#a-won-ending-is-not-over-either) replaced these steps
+by a rule about the squares the lone king has left. With three kings it is worse as a $V$: the old one could be forced to improve
+within 8 half-moves from 99.6% of the won positions, the new one from 90.2%. Yet with it, and without the second network, the
+engine wins sooner. A search does not need a proof, only a good direction. For three or four pieces with a king
+against a lone king the new rules reach 93.9% of 7.9 million won positions, the old ones 73.5%, mostly because
+those had nothing to say about many of them.
 
 </details>
 
@@ -487,6 +495,64 @@ number for it. A table of them all would fill 500 million disks of a terabyte. T
 </details>
 
 [counts.py](lab/counts.py) counts all this again, from the rules and without the engine, in about a minute.
+
+### A won ending is not over either
+
+Champion 6 won such endings, but too late, and now and then not at all. So a loop like
+[karpathy/autoresearch](https://github.com/karpathy/autoresearch) went to work on them: AI agents change the engine, a perfect
+opponent [examines every change](lab/endings/program.md), and one number decides what stays: the half-moves above the shortest win,
+and 60 for a win given away. The exact tables are the examiner. The engine does not get them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/race-dark.svg">
+  <img src="assets/race-light.svg" alt="The same ending twice: two white kings and two men against a lone king that defends perfectly. The engine as it was needs 31 half-moves, the engine as it is now 15, the shortest way there is" width="820">
+</picture>
+
+**Figure 9.** 100,000 positions a move. This one was picked because so much went wrong in it. On average the difference is smaller:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/wins-dark.svg">
+  <img src="assets/wins-light.svg" alt="Half-moves above the shortest win, before and after: 7.4 and 2.5 with 25,000 positions a move, 3.7 and 0.9 with 100,000, 2.5 and 0.2 with 3.2 million" width="820">
+</picture>
+
+**Figure 10.** Hard endings of four and five pieces with a king, none of them used to choose anything. The number of positions the website
+takes here is 3.2 million; it does not play with this engine yet. There 92% were won by the shortest way, 60% before.
+
+| Positions a move | Endings | Wins given away before | Now |
+|---:|---:|---:|---:|
+| 25,000 | 3,120 | 61 | **22** |
+| 100,000 | 780 | 3 | **0** |
+| 3.2 million | 312 | 1 | **0** |
+
+None of 312 is not never: up to 1 in 100 would fit that as well. Most of the 22 are one ending, a king and two men against a king and a
+man. What helped, by what the engine loses without it, at 25,000 positions a move:
+
+| | Half-moves |
+|---|---:|
+| **It remembers.** What the search found out about a position is kept from move to move | 0.61&nbsp;±&nbsp;0.15 |
+| **It learns in the game.** If a win does not come nearer, the network was wrong about it, and so it is about every position with the hunted king and the men on the same squares | 0.49&nbsp;±&nbsp;0.17 |
+| **A mirror image is the same position**, as long as there are only kings | 0.35&nbsp;±&nbsp;0.08 |
+| **Three kings trust the network**, no longer Petrov's steps | 0.30&nbsp;±&nbsp;0.03 |
+
+All of them serve one change: the second network now also guides the side that wins. That had been tried before and failed.
+The network was not the reason. At every move the winner went to the position that looked nearest to the end, and so to the network's
+largest error, where it said "31 to go" again and again.
+
+**And the principles?** With five pieces or fewer the network is better than any rule here, so they speak from six pieces on, or in an engine
+without the second network. There, against a lone king, they cut the waste from 6.3 to 2.4 half-moves. In words:
+
+1. **With four pieces, catch at once.** Do not wait for the main road. Where nothing hangs and it is your move, all but 115 of 3.9
+   million such positions are won. With three pieces and the lone king on that road, 6 of 7 are not.
+2. **With three kings, count where the lone king can still go**, not which roads you hold. Shut the two double roads to it, put kings on
+   c5, d6, e3 and f4, then take its last two ways out.
+3. **The leading man runs first**, and while he runs the kings take the double roads.
+4. **The exception:** a single king and men on h4, g5 and h6 do not win against a lone king. The first version of rule 1 did not know that.
+   It passed the exam, which ends at five pieces, and threw away 90 of 406 won positions of six. Another agent, told to refute
+   the result, found it. Now it is 1 of 406, as before.
+
+Not everything got better. With six pieces the new engine wins as often as the old one, and as fast. In lost endings it holds out as well
+as before. A search takes about 7% more work in such endings. Whether it wins more whole games is not known: none were played.
+More than half of the experiments failed, and [the log](lab/endings/results.tsv) has all of them.
 
 ## Can we trust it?
 
@@ -558,7 +624,7 @@ rules and publishes its failures, a star helps others to find it.**
   <img src="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-light.svg" alt="How the number of positions collected from self-play grows" width="820">
 </picture></a>
 
-**Figure 9.** The engine plays itself around the clock on free Kaggle machines, and for a smaller part on Google Colab, for the
+**Figure 11.** The engine plays itself around the clock on free Kaggle machines, and for a smaller part on Google Colab, for the
 next champion. Whether billions of positions help a larger network is not known yet. The chart renews itself after every
 finished job.
 

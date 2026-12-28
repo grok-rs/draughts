@@ -70,3 +70,6 @@ all	-	without the network for the stronger side, 9 endings, seeds 100 and 200	2.
 all	0d61c98	without the network for the stronger side, 9 endings, seeds 100 and 200	2.908	2.899	-0.009 ± 0.078	16 -> 17	keep	all of these together: fewer rules, level. With six pieces, 3,900 won endings, -0.04 ± 0.08
 all	332925c	dev	7.863	2.537	-5.327 ± 0.610	30 -> 11	keep	the engine of all three against champion 6; lost endings -0.258 ± 0.198, work +6.5% in endings and +1.3% in the middlegame
 all	332925c	fresh starts, 240 each, seeds 100 and 200	7.836	2.715	-5.121 ± 0.269	161 -> 78	keep	the same on 6,240 starts that none of the three researchers had seen
+all	96b10d1	dev, seed 9000, 240 each	7.399	2.461	-4.938 ± 0.346	61 -> 22	keep	the final engine, with the faults mended that two skeptics found, on starts nobody had used
+all	96b10d1	check, seed 3000	3.669	0.851	-2.818 ± 0.407	3 -> 0	keep	the final engine, with the faults mended that two skeptics found, on starts nobody had used
+all	96b10d1	deep, seeds 3 to 6	2.474	0.186	-2.288 ± 0.602	1 -> 0	keep	the final engine, with the faults mended that two skeptics found, on starts nobody had used

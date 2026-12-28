@@ -24,8 +24,10 @@ opponent: the half-moves above the shortest win, and 60 for a win given away. 0 
 2. Commit every experiment, run the judge on the `dev` set, write a line to `results.tsv`. `keep` stays, `discard` is reverted.
 3. The `check` and `deep` sets are for the end, once, on what was kept. A look at them to find ideas makes them worthless.
 4. Many tries at such a risk find false winners. Say how many there were.
-5. Simpler is better. A rule that can be taken out without loss is a success.
-6. An exam takes less than a minute. Matches of thousands of games belong on Kaggle or in the tests of a pull request.
+5. The exam ends at five pieces, and principles speak beyond. So count a new one over all solved boards as well: how often it says
+   "won" of a draw, and what those boards have in common.
+6. Simpler is better. A rule that can be taken out without loss is a success.
+7. An exam takes less than a minute. Matches of thousands of games belong on Kaggle or in the tests of a pull request.
 
 ## The judge
 
