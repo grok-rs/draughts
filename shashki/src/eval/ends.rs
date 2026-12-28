@@ -28,9 +28,15 @@
 //!
 //! One principle can stay, by the root: a side that starts a search with three
 //! kings against a lone king then plays by Petrov's triangle, without this
-//! network (`Options::end_triangle`). It has never failed there. A network that
-//! takes one shot in ten for a longer win failed in one game of ten; one that is
-//! right about 98 of 100 did not, and won a ply sooner than the triangle.
+//! network (`Options::end_triangle`). A network that takes one shot in ten for a
+//! longer win failed in one game of ten. That of champion 6 has not failed in
+//! 240, and needs 1.4 half-moves more than the least where the triangle needs 3.0.
+//!
+//! The winner goes where the win looks nearest, and so after the largest error of
+//! the network that he can reach. At every move it was "31 to go", until the
+//! fifteen moves were over. The cure is memory: what a search has found out
+//! stays in the table whatever the clock says, serves at the horizon too, and
+//! corrects what the network says about positions like it (`search::Lessons`).
 
 use crate::board::{Board, Side};
 use crate::eval::Evaluator;

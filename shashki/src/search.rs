@@ -1600,6 +1600,9 @@ mod tests {
         fn measured(&self, _b: &Board) -> bool {
             true
         }
+        fn stubborn<S: Side>(&self, root: &Board) -> bool {
+            self.0.0[&(*root, S::COLOR)].is_some_and(|plies| plies % 2 == 0)
+        }
         fn fades(&self) -> bool {
             true
         }
@@ -1624,10 +1627,12 @@ mod tests {
     /// With exact lengths at the leaves a search of any depth finds the
     /// shortest win and the longest defence, and its score says how long it
     /// takes: the plies played and the plies to go add up, in the table too.
+    /// The winner begins every ending without what he learned in others, as in a
+    /// game: a position that was a repetition there is none here.
     #[test]
     fn exact_lengths_make_exact_play() {
         let solved = Solved::new();
-        let table = Table::new(1 << 10).unwrap();
+        let mut table = Table::new(1 << 10).unwrap();
         let mut memory = Memory::new(Perfect(&solved), Params::default());
         let (mut count, mut longest) = (0, 0);
         // The memory of one search goes into the next, so they have to come in the same order every time.
@@ -1638,6 +1643,11 @@ mod tests {
             let (Some(plies), moves) = (plies, root_moves(&root, None)) else { continue };
             if moves.len() < 2 {
                 continue;
+            }
+            if plies % 2 == 1 {
+                table.next_age();
+                table.clear();
+                memory.forget();
             }
             for depth in 1..=4 {
                 let shared = Shared {
