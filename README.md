@@ -115,9 +115,7 @@ like the rest of the move generator.
 Let a square be $u$ steps up to the right and $v$ steps up to the left from a1, with $v$ below zero for steps down to the right.
 Its bit is
 
-```math
-b(u, v) = (28 + u + 7v) \bmod 32
-```
+$$b(u, v) = (28 + u + 7v) \bmod 32$$
 
 A step up to the right adds 1 to that number and a step up to the left adds 7, wherever the man stands. To add the same to the
 number of every bit, modulo 32, is to rotate the word.
@@ -417,9 +415,7 @@ $V(p) \ge 0$ that can be read off the board and says how much is still to do.
 **Theorem.** Give each position of some set such a number, 0 only where the game is won. If from each with $V(p) > 0$ the winner
 can force, within $k$ half-moves and whatever the other side does, one with a smaller $V$, then he wins, and
 
-```math
-d(p) \le k \cdot V(p)
-```
+$$d(p) \le k \cdot V(p)$$
 
 *Proof*, by induction on $V(p)$. For 0 the game is won. Otherwise he forces a position $q$ with $V(q) \le V(p) - 1$ within $k$
 half-moves, and from there needs at most $k \cdot (V(p) - 1)$ more. ∎
@@ -453,9 +449,7 @@ on its two sides have to agree.
 How many positions of three kings against one are really different, then? By Burnside's lemma as many as the four symmetries,
 the one that does nothing included, leave unchanged on average:
 
-```math
-\frac{143{,}840 + 952 + 0 + 0}{4} = 36{,}198
-```
+$$\dfrac{143{,}840 + 952 + 0 + 0}{4} = 36{,}198$$
 
 Only the mirror in the main road leaves any unchanged. The lone king then stands on one of the 8 squares of the road, and the
 others are three more on it, or one and a pair of mirror images: $8 \cdot (35 + 7 \cdot 12) = 952$.
@@ -470,9 +464,7 @@ Give each square a factor with a term for everything that can stand there: 1 for
 one. Most squares can hold a man or a king of either side, which makes $1 + 2x + 2y$. But a white man never stands on the last
 row, where he is a king, nor a black one on the first. The product of all 32 is
 
-```math
-(1 + 2x + y)^4 \, (1 + 2x + 2y)^{24} \, (1 + x + 2y)^4
-```
+$$(1 + 2x + y)^4 \thinspace (1 + 2x + 2y)^{24} \thinspace (1 + x + 2y)^4$$
 
 Multiplied out, the number before $x^w y^b$ is that of all boards with $w$ white and $b$ black pieces. With both sides on the
 board:
