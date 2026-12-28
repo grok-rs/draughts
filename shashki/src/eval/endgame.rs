@@ -7,17 +7,21 @@
 //! clock or the ply: `Cached` and the transposition table keep values by
 //! board and side alone.
 //!
-//! Three or more kings against a lone king, Petrov's triangle:
+//! Three kings against a lone king, Petrov's triangle, judged by where the lone
+//! king can go and not by where it stands:
 //!
 //! 1. the main road a1-h8 is ours, the lone king is off it; if it holds the
 //!    road against three pieces the game is a draw (five-move rule);
-//! 2. both double roads a7-g1 and b8-h2 hold a king of ours, the lone king
-//!    on neither;
-//! 3. the triple roads a3-f8 and c1-h6 as well: a hook c5+f4 or d6+e3 with
-//!    the main road does it, and leaves the lone king the corners of the
-//!    kosyak, a5 d8 e1 h4;
-//! 4. the triangle: the road king on c3 or f6 with a hook; the search sees
-//!    the catch from here.
+//! 2. the double roads a7-g1 and b8-h2 are shut to it: each one that it can
+//!    still go to without being taken costs 6 plies;
+//! 3. our kings stand on the key squares c5 d6 e3 f4, each worth 3 plies, and
+//!    not on d4 or e5 between them;
+//! 4. it has two ways to go, then one: 4 and 10 plies. The search sees the catch
+//!    from here.
+//!
+//! The four steps say about how many plies are left (`three`). With 25,000 nodes a
+//! move that is 1.9 plies above the shortest win, and with a stage for each road
+//! that we hold it was 2.8.
 //!
 //! Three pieces or more against a lone king, with men and a king: a run to the
 //! crown until three kings stand, then Petrov's triangle. Won by method, below
@@ -116,16 +120,10 @@ const LINES: [u32; 13] = [
 pub const CORNERS: u32 = set(&[b"a5", b"d8", b"e1", b"h4"]);
 /// Where a double road crosses a triple road.
 pub const KEY: u32 = set(&[b"c5", b"d6", b"e3", b"f4"]);
-/// For every king on a key square: they lead from the double roads to the
-/// triple roads, and a stage alone does not say that a king went there.
-const KEY_SQUARE: i32 = 30;
-const HOOKS: [u32; 2] = [set(&[b"c5", b"f4"]), set(&[b"d6", b"e3"])];
-/// Where the road king of the triangle stands.
-const APEX: u32 = set(&[b"c3", b"f6"]);
-
-/// Won by method, before the road is ours. Each stage adds `STEP`.
+/// Between the key squares, where a king of ours stands in the way.
+const CENTRE: u32 = set(&[b"d4", b"e5"]);
+/// Every win by method that ends with three kings or more is worth this or more.
 pub const WON: i32 = 5000;
-const STEP: i32 = 150;
 /// For every square the lone king can go to without being taken at once, of
 /// at most `MOST_ROOM`, counted so that every won score is at least `WON`.
 const ROOM: i32 = 8;
@@ -151,7 +149,7 @@ const RUN_DOWN: i32 = CAUGHT;
 const SHOT: i32 = CAUGHT - 200;
 // Two men have at most 14 rows to go.
 const _: () = assert!(WON - 14 * ROW > METHOD + 60 * per_ply(WON));
-const _: () = assert!(CAUGHT < EVAL_LIMIT && WON + 6 * STEP + 3 * KEY_SQUARE + ROOM * MOST_ROOM < CAUGHT);
+const _: () = assert!(CAUGHT < EVAL_LIMIT && within(MOST) >= WON);
 
 /// An evaluator that plays some endings by method, or by a network of their own.
 #[derive(Debug)]
@@ -448,26 +446,6 @@ fn takes_and_wins<T: Side>(b: &Board) -> bool {
     })
 }
 
-/// The stage on Petrov's roads, and the bonus for key squares: the main road
-/// ours and not the lone king's, then the double roads, the triple roads, the
-/// triangle.
-fn progress(kings: u32, lone: u32) -> (i32, i32) {
-    let road = kings & MAIN_ROAD != 0 && lone & MAIN_ROAD == 0;
-    if !road {
-        return (0, 0);
-    }
-    let held = |line: u32| (kings & line != 0 && lone & line == 0) as i32;
-    let doubles = held(DOUBLE_A7G1) + held(DOUBLE_B8H2);
-    let mut stage = 1 + doubles;
-    if doubles == 2 {
-        stage += held(TRIPLE_A3F8) + held(TRIPLE_C1H6);
-        if stage == 5 && kings & APEX != 0 && HOOKS.iter().any(|&h| kings & h == h) {
-            stage = 6;
-        }
-    }
-    (stage, KEY_SQUARE * (kings & KEY).count_ones() as i32)
-}
-
 /// The score by principle for the side to move `S`, `None` for any other
 /// material.
 #[inline(always)]
@@ -562,14 +540,35 @@ const fn within(plies: i32) -> i32 {
     END - HURRY * plies
 }
 
+/// The half-moves that `three` says at most.
+const MOST: i32 = 34;
+
+/// Three kings against a lone king that can go to the squares `free`: the
+/// half-moves to the end, about.
+fn three(kings: u32, lone: u32, free: u32) -> i32 {
+    if kings & MAIN_ROAD == 0 || lone & MAIN_ROAD != 0 {
+        return 26;
+    }
+    let ways = match free.count_ones() {
+        1 => 10,
+        2 => 4,
+        _ => 0,
+    };
+    20 + 6 * crossed(free) - 3 * (kings & KEY).count_ones() as i32 + 2 * (kings & CENTRE != 0) as i32 - ways
+}
+
+/// How many double roads the lone king can go to.
+fn crossed(free: u32) -> i32 {
+    (free & DOUBLE_A7G1 != 0) as i32 + (free & DOUBLE_B8H2 != 0) as i32
+}
+
 /// Four pieces or more, a king among them, against a lone king that can go to
 /// the squares `free`: the half-moves to the end, about.
 fn four(kings: u32, men: u32, lone: u32, free: u32) -> i32 {
     let held = |line: u32| (kings & line != 0 && lone & line == 0) as i32;
     let ways = (free.count_ones() as i32).min(3);
-    let crossed = (free & DOUBLE_A7G1 != 0) as i32 + (free & DOUBLE_B8H2 != 0) as i32;
     let road = (lone & MAIN_ROAD != 0) as i32 - 2 * held(MAIN_ROAD);
-    let net = 4 * ways + crossed + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2);
+    let net = 4 * ways + crossed(free) + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2);
     // The leading man has rows to go: a crown is worth more the fewer kings
     // there are.
     let rows = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).min().unwrap_or(0);
@@ -608,12 +607,7 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (first, second) = Bits(men)
         .map(|man| 7 - RANK_OF[man as usize] as i32)
         .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) });
-    let (stage, key) = progress(kings, b.black);
-    let plan = match kings.count_ones() {
-        1 => -ROW * (first + second),
-        2 => -ROW * first,
-        _ => STEP * stage + key,
-    };
+    let plan = -ROW * if kings.count_ones() == 1 { first + second } else { first };
     Some(WON + plan + ROOM * (MOST_ROOM - room).max(0))
 }
 
@@ -655,7 +649,6 @@ fn lasts(b: &Board, again: bool) -> bool {
 /// Petrov's triangle for the side `T` with the kings, from its point of view.
 fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (kings, lone) = (b.own::<T>(), b.enemy::<T>());
-    let three = kings.count_ones() == 3;
     let occ = b.occupied();
     let from = lone.trailing_zeros();
     // Whether the lone king could stand on `to` without being taken at once.
@@ -680,7 +673,7 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     // it; when we are to move, it must already stand there. One that must
     // leave the road is lost. Four kings take it off the road in at most
     // nine plies (tables, offline).
-    if !three {
+    if kings.count_ones() > 3 {
         return Some(within(four(kings, 0, lone, free)));
     }
     let ours = kings & MAIN_ROAD != 0;
@@ -688,8 +681,7 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     if holds {
         return Some(DRAWN);
     }
-    let (stage, key) = progress(kings, lone);
-    Some(WON + STEP * stage + key + ROOM * (MOST_ROOM - room).max(0))
+    Some(within(three(kings, lone, free)))
 }
 
 #[cfg(test)]
