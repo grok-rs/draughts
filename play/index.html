@@ -313,9 +313,10 @@ function evaluate(at,again){
           // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
           if(r.state.result!=="*"){if(unanswered(r))r.estimate=ended(r.state);}
           else{
-            // A depth means the same on every computer, and 14 takes about as long as the 150 ms before it. The time is only a limit:
-            // four questions at once, each within it, stay under LATE. The website searches by nodes.
-            const a=await ask("/go",{...about,ms:3000,depth:14,nodes:25000},within(LATE));
+            // A depth means the same on every computer, and 14 takes about as long as the 150 ms before it. The time is only a limit, for a
+            // slow computer: eight questions, four of the position just left and four of this one, each within it, stay under LATE.
+            // The website searches by nodes.
+            const a=await ask("/go",{...about,ms:1500,depth:14,nodes:25000},within(LATE));
             // A hint with the move alone would say nothing.
             if(unanswered(r)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
           }

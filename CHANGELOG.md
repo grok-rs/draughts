@@ -8,8 +8,8 @@ the engine is known by its champion and by the commit. "Waiting" is on `main`, b
 
 - **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
 - **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
-- **Explore:** with `play.py`, every estimate is a search 14 half-moves deep, so the same position gets the same numbers each time.
-  Before, it was what 150 ms found.
+- **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
+  time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
 
 ## 27 December 2026
 
