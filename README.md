@@ -65,7 +65,7 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 | [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 53 combinations to solve, each with one solution | nothing |
 | [**Play online**](https://shashki-champion-4.vercel.app/online) | Games with a friend or a stranger, watching, and nine bots | nothing, not even an account |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve puzzles, and measure the six champions yourself | a Kaggle account to run it |
-| [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about 35 minutes without a GPU | a Kaggle account to run it |
+| [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about half an hour without a GPU | a Kaggle account to run it |
 | [**Research log on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-self-play-research-log) | What worked, what did not, and how we know | nothing |
 
 On your own computer, with Rust 1.100 and Python 3.10 or newer:
