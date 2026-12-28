@@ -539,7 +539,7 @@ $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.d
 $("tall").onclick=()=>{tall=!tall;replies();tree();};
 for(const b of $("deeper").querySelectorAll("button"))b.onclick=()=>deepen(node,+b.value);
 // The baseline holds for the position on the board too, once its list is shown. A deeper search that runs there is already beyond it.
-$("depth").onchange=()=>{if(exploring&&!over()&&!deep&&node.replies?.every(r=>r.estimate))deepen(node,+$("depth").value);};
+$("depth").onchange=()=>{if(exploring&&!over()&&!deep&&node.replies?.every(r=>r.estimate))deepen(node,+$("depth").value);replies();};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
