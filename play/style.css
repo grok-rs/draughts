@@ -94,8 +94,8 @@ aside #stars button.on { color:var(--mark); }
 .match #steps button {font-size:20px;line-height:1;padding:8px 0 11px}
 .match #explore[aria-pressed=true] {background:#364426;color:var(--page);border-color:#364426}
 /* A fixed number of rows: the height must not follow the number of moves, or the page would move during play. */
-.match #moves {--rows:8;--row:24px;--gap:2px;--replies:calc((var(--rows) + 1)*(var(--row) + var(--gap)) - var(--gap))} .match #moves.tall {--rows:16}
-.match #replies:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:var(--row);gap:var(--gap);height:var(--replies);flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
+.match #moves {--rows:8;--row:24px;--gap:2px;--game:106px;--replies:calc(24px + var(--rows)*(var(--row) + var(--gap)))} .match #moves.tall {--rows:16}
+.match #replies:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:24px;grid-auto-rows:var(--row);gap:var(--gap);height:var(--replies);flex:none;align-content:start;overflow:auto;scrollbar-gutter:stable}
 .match #proving:not([hidden]) {display:grid;gap:10px}
 /* The line of the answer keeps its place while it is empty, so that nothing below moves when an answer comes. */
 .match #settled,.match #settled:empty {display:block;min-height:1.45em}
@@ -107,13 +107,15 @@ aside #stars button.on { color:var(--mark); }
 .match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button>span {margin-left:auto;align-self:baseline;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
-/* A finger needs taller rows than a mouse. */
-@media(pointer:coarse){.match #moves{--row:30px} .match #replies>button{padding-block:4px}}
+/* The list cuts off what stands out of it, so the ring in its header is a thin one. */
+.match #replies p button:focus-visible {outline-width:2px;outline-offset:0}
+/* A finger needs taller rows than a mouse. One row fewer and a lower list of the game keep the page below where a mouse has it. */
+@media(pointer:coarse){.match #moves{--rows:7;--row:30px;--game:90px} .match #replies>button{padding-block:4px} .match #replies p button{padding:3px 4px} .match #replies p button:focus-visible{outline-offset:-2px}}
 /* The rows are 2px apart, so the next one would cover the ring of the focus. */
 .match #replies>button:focus-visible {position:relative;z-index:1}
 .match #replies .seen {border-color:var(--dark);font-weight:700}
 /* The list of the game has its room and the possible moves have theirs, so that nothing below moves when they appear. */
-.match #moves {height:calc(clamp(106px,calc(100vh - 640px - var(--replies)),176px) + var(--replies));display:flex;flex-direction:column;gap:8px}
+.match #moves {height:calc(clamp(var(--game),calc(100vh - 640px - var(--replies)),176px) + var(--replies));display:flex;flex-direction:column;gap:8px}
 .match #list {flex:1;height:auto;min-height:0;gap:1px 6px;scrollbar-gutter:stable}
 .match #list button {width:auto;justify-self:start;border:0;background:none;padding:2px 6px;border-radius:6px}
 .match #list button[aria-current] {background:#364426;color:var(--page)}
