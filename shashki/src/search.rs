@@ -21,6 +21,14 @@
 //! a win in 9 plies was still unseen after 15 plies of depth. With a network
 //! that knows how long an ending lasts it does reduce late moves: the depth is
 //! then worth more, 0.3 to 1.2 plies a game.
+//!
+//! The stronger side of an ending has two judges: the first network with the
+//! principles says where to go, that for endings whether the win is still there
+//! (`Evaluator::doubt`). The second may add a limited amount, so where even all of
+//! it would not change the decision it is not asked. That leaves one estimate in
+//! four or fewer, and a third of the price. It also looks at every answer before it
+//! trusts an estimate (`thorough`): no leaf has the other side to move. Of many
+//! leaves the search picks the one that is wrong in its favour.
 
 use crate::bitboard::MAIN_ROAD;
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
@@ -267,6 +275,9 @@ struct Searcher<'a, E> {
     /// Late moves are reduced: also for the weaker side if a network knows how
     /// long the ending lasts.
     reducing: bool,
+    /// The side to move at the root is the stronger one of an ending: a leaf with
+    /// the other side to move is searched a ply deeper.
+    thorough: bool,
 }
 
 impl<'a, E: Evaluator> Searcher<'a, E> {
@@ -287,6 +298,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             covered,
             stubborn: false,
             reducing: true,
+            thorough: false,
         }
     }
 
@@ -294,6 +306,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     fn begin<S: Side>(&mut self, root: &Board) {
         self.memory.eval.begin::<S>(root);
         self.stubborn = self.memory.eval.stubborn::<S>(root);
+        self.thorough = self.memory.eval.thorough::<S>(root);
         self.reducing = !self.stubborn || self.memory.eval.measured(root);
     }
 
@@ -442,6 +455,12 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             self.memory.pv[ply].len = 0;
         }
         if depth <= 0 {
+            // The other side is to move at odd plies.
+            if self.thorough && ply % 2 == 1 {
+                // A leaf has no key yet.
+                let key = self.key(hash::<S>(b), b, clock);
+                return self.node::<S, PV>(b, key, clock, 1, ply, alpha, beta, excluded);
+            }
             self.quiesce::<S>(b, clock, ply, alpha, beta)
         } else {
             self.node::<S, PV>(b, key, clock, depth, ply, alpha, beta, excluded)
@@ -529,6 +548,14 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let careful = self.stubborn || self.memory.eval.careful::<S>(b);
         if !careful && !capturing && !PV && (shallow || depth >= probcut_depth) {
             estimate = self.evaluate::<S>(b, ply);
+            let most = self.memory.eval.doubt(b, ply, estimate);
+            if most != 0 {
+                let (low, high) = (estimate.min(estimate + most), estimate.max(estimate + most));
+                let (enough, hopeless) = (beta + rfp_margin * depth, alpha - futility_base - futility_slope * depth);
+                if (low < enough && enough <= high) || (low <= hopeless && hopeless < high) {
+                    estimate += self.memory.eval.second::<S>(b, ply);
+                }
+            }
             if let Some(e) = found {
                 let tighter = match e.bound {
                     Bound::Exact => true,
@@ -760,7 +787,19 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         if capturing {
             self.exchange::<S>(b, ply, alpha, beta)
         } else {
-            let score = self.evaluate::<S>(b, ply);
+            let mut score = self.evaluate::<S>(b, ply);
+            let most = self.memory.eval.doubt(b, ply, score);
+            if most != 0 {
+                let (one, other) = (self.fade::<S>(b, score, clock), self.fade::<S>(b, score + most, clock));
+                let (low, high) = (one.min(other), one.max(other));
+                if low >= beta {
+                    return low;
+                }
+                if high <= alpha {
+                    return high;
+                }
+                score += self.memory.eval.second::<S>(b, ply);
+            }
             self.fade::<S>(b, score, clock)
         }
     }

@@ -69,11 +69,13 @@
 //! judges it, but it hardly knows the main road, and saw no gain in a crown. In
 //! 95% of the quiet positions the ending is won when a king of ours is on that road
 //! and we move, in 8% when theirs is and we have nothing there (tables, offline).
-//! So a guide again (`leading`):
+//! So a guide again (`escorting`):
 //!
 //! 1. hold the main road, with a king or with the man;
 //! 2. their man is harmless as long as it has three rows to go;
-//! 3. run the man to the crown, and hem the king in.
+//! 3. run the man to the crown.
+//!
+//! A second judge says whether it is still won (`Evaluator::doubt`).
 //!
 //! Three kings against a king and a man on h8 (a1 for the other side): the man
 //! shuts the main road, so its king can be driven off it. `ladder` has the
@@ -91,7 +93,7 @@
 use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
 use crate::board::{Black, Board, Side, White};
 use crate::eval::Evaluator;
-use crate::eval::ends::{END, Ends};
+use crate::eval::ends::{END, Ends, SECOND};
 use crate::movegen::{captures, has_capture, king_reach, man_quiets, quiets};
 use crate::moves::{Move, MoveList};
 use crate::score::{EVAL_LIMIT, HURRY, METHOD, per_ply};
@@ -188,11 +190,14 @@ pub struct Endgame<E> {
     for_weaker: bool,
     /// Whether this search is about the catch of a lone king.
     chase: bool,
+    /// The boards of at most so many pieces are shown to `ends` as a second
+    /// judge in this search: 0 if there is none.
+    seconded: u32,
 }
 
 impl<E> Endgame<E> {
     pub fn new(eval: E, on: bool) -> Endgame<E> {
-        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false, chase: false }
+        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false, chase: false, seconded: 0 }
     }
 
     #[cfg(feature = "visited")]
@@ -249,6 +254,9 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
         let without = self.by_triangle && triangle::<S>(root) || self.for_weaker && !weaker::<S>(root);
         self.few = if without { 0 } else { self.most };
         self.chase = self.on && (lone::<S>(root) || lone::<S::Opp>(root));
+        // The exchanges that lead to fewer pieces would gain what it adds.
+        let judged = self.on && without && root.piece_count() <= self.most && weaker::<S::Opp>(root);
+        self.seconded = if judged { self.most } else { 0 };
     }
 
     #[inline(always)]
@@ -274,6 +282,32 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
     #[inline(always)]
     fn stubborn<S: Side>(&self, root: &Board) -> bool {
         self.on && weaker::<S>(root)
+    }
+
+    #[inline(always)]
+    fn thorough<S: Side>(&self, root: &Board) -> bool {
+        self.on && root.piece_count() <= ANSWERED && weaker::<S::Opp>(root)
+    }
+
+    #[inline(always)]
+    fn doubt(&self, b: &Board, ply: usize, score: i32) -> i32 {
+        // The side at the root wants to win. It moves at even plies.
+        let own = ply % 2 == 0;
+        let kings = (b.white & b.kings != 0) & (b.black & b.kings != 0);
+        // Where the first judge sees little for it, the second is not worth its price.
+        let open = (if own { LITTLE..=METHOD } else { -METHOD..=-LITTLE }).contains(&score);
+        // A principle knows the way to the win; chances only blur its stages.
+        if b.piece_count() > self.seconded || !kings || !open || known(b) || escorted(b) {
+            return 0;
+        }
+        if own { SECOND } else { -SECOND }
+    }
+
+    #[inline(always)]
+    fn second<S: Side>(&mut self, b: &Board, ply: usize) -> i32 {
+        let own = ply % 2 == 0;
+        let more = self.ends.as_mut().map_or(0, |ends| ends.chance::<S>(b, ply, own));
+        if own { more } else { -more }
     }
 
     #[inline(always)]
@@ -308,6 +342,13 @@ pub fn triangle<S: Side>(b: &Board) -> bool {
 /// Up to so many pieces the weaker side of an ending is `stubborn`: as many as
 /// the tables of the examiner have.
 const FEW: u32 = 6;
+
+/// Up to so many pieces the stronger side of an ending is `thorough`: as many as
+/// were tried.
+const ANSWERED: u32 = 5;
+
+/// Below this score there is no `doubt`: an ending that is hardly better.
+const LITTLE: i32 = 30;
 
 /// Whether `S` is the weaker side of an ending, a king counted as three men.
 pub fn weaker<S: Side>(b: &Board) -> bool {
@@ -393,9 +434,9 @@ fn guidance<T: Side>(b: &Board, to_move: bool) -> i32 {
         !has_capture::<T>(&after)
     };
     let free = Bits(king_reach(lone.trailing_zeros(), b.occupied())).filter(|&to| safe(to)).fold(0, |m, to| m | 1u32 << to);
-    let hemmed = (MOST_ROOM - free.count_ones() as i32).max(0);
     let harmless = rows::<T::Opp>(enemy & !lone).min(HARMLESS);
     if alone {
+        let hemmed = (MOST_ROOM - free.count_ones() as i32).max(0);
         let lines = LINES.iter().filter(|&&line| line & free != 0).count() as i32;
         return GUIDE + GUIDE_FAR * harmless - GUIDE_LINE * lines + GUIDE_ROOM * hemmed;
     }
@@ -405,7 +446,7 @@ fn guidance<T: Side>(b: &Board, to_move: bool) -> i32 {
         // It is theirs too if the king can go there.
         -(((lone | if to_move { 0 } else { free }) & MAIN_ROAD != 0) as i32)
     };
-    LEAD_ROAD * road + LEAD_FAR * harmless - LEAD_ROW * rows::<T>(own & !b.kings) + LEAD_ROOM * hemmed
+    LEAD_ROAD * road + LEAD_FAR * harmless - LEAD_ROW * rows::<T>(own & !b.kings)
 }
 
 /// The rows that the first of these men of `T` has to go to the crown.
@@ -495,11 +536,10 @@ const HARMLESS: i32 = 3;
 /// For every row up to `HARMLESS` that their man has to go.
 const GUIDE_FAR: i32 = 40;
 /// The guide of `escorting` kings: the main road held, or theirs; a row that their
-/// man has to go, up to `HARMLESS`; a row that ours has to go; a square of room.
+/// man has to go, up to `HARMLESS`; a row that ours has to go.
 const LEAD_ROAD: i32 = 40;
 const LEAD_FAR: i32 = 20;
-const LEAD_ROW: i32 = 8;
-const LEAD_ROOM: i32 = 2;
+const LEAD_ROW: i32 = 16;
 
 /// The shot in a `hunted` ending, for the side to move `S`: it has one, or it
 /// has the lone king and every move of it loses at once.

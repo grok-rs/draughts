@@ -64,6 +64,27 @@ pub trait Evaluator {
         false
     }
 
+    /// Whether `S`, to move at the root, is the stronger side of an ending of few
+    /// pieces. Then no leaf counts before all answers of the other side are seen.
+    #[inline(always)]
+    fn thorough<S: Side>(&self, _root: &Board) -> bool {
+        false
+    }
+
+    /// The most that a second judge may add to `score`, that of `evaluate`: 0 if
+    /// there is none. It is slow, so the search asks it (`second`) only when that
+    /// much could change the decision.
+    #[inline(always)]
+    fn doubt(&self, _b: &Board, _ply: usize, _score: i32) -> i32 {
+        0
+    }
+
+    /// What the second judge adds.
+    #[inline(always)]
+    fn second<S: Side>(&mut self, _b: &Board, _ply: usize) -> i32 {
+        0
+    }
+
     /// The score of a quiet ending that is known to be won by `S`, to move, but
     /// takes long to show: the search then stops there, at any depth.
     #[inline(always)]
