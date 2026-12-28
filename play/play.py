@@ -89,10 +89,13 @@ class Engine:
             lines = self.until("moves:")
         return {"result": outcome, "fen": lines[-2], "moves": lines[-1].split()[1:]}
 
-    def go(self, moves, fen, ms, nodes=None):
+    def go(self, moves, fen, ms, nodes=None, depth=None):
         with self.lock:
+            if depth:
+                # What an earlier search left in the table would change the estimate: the same question has to get the same answer.
+                self.send("ucinewgame")
             self.position(moves, fen)
-            self.send(f"go nodes {nodes}" if nodes else f"go movetime {ms}")
+            self.send(f"go depth {depth} movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
@@ -324,7 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 return {"move":random.choice(book),"source":"Opening book"}
         # A short search, an estimate or the answer to a puzzle, does not wait for the thought about a move.
         engine = self.server.estimates if "nodes" in request else self.server.engine
-        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000))
+        depth = min(max(int(request["depth"]),1),60) if request.get("depth") else None
+        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),depth=depth)
 
     def puzzles(self, request):
         puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []

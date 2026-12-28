@@ -137,7 +137,8 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(answers, [None])
         self.assertLess(time.monotonic() - began, 2)
 
-    def test_only_a_move_waits_for_the_thought(self):
+    def served(self):
+        """Starts play.py and gives `ask`: the status and the answer of one question."""
         with socket.socket() as free:
             free.bind(('127.0.0.1', 0))
             port = free.getsockname()[1]
@@ -150,12 +151,17 @@ class PlayTests(unittest.TestCase):
         def ask(path, body, seconds):
             request = urllib.request.Request(f'http://127.0.0.1:{port}{path}', json.dumps(body).encode(), {'Content-Type': 'application/json'})
             try:
-                return urllib.request.urlopen(request, timeout=seconds).status
+                with urllib.request.urlopen(request, timeout=seconds) as reply:
+                    return reply.status, json.load(reply)
             except urllib.error.HTTPError as refused:
-                return refused.code
+                return refused.code, None
             except OSError:  # the server is stopped with the thought unanswered
-                return None
+                return None, None
 
+        return ask
+
+    def test_only_a_move_waits_for_the_thought(self):
+        ask = self.served()
         thought = threading.Thread(target=ask, args=('/go', {'moves': [], 'ms': 20000}, 30), daemon=True)
         thought.start()
         time.sleep(0.5)
@@ -163,8 +169,18 @@ class PlayTests(unittest.TestCase):
         for path, body, status in [('/state', {'moves': ['c3-d4']}, (200,)), ('/line', {'moves': ['c3d4', 'f6g5']}, (200,)),
                                    ('/go', {'moves': ['c3-d4'], 'ms': 150, 'nodes': 25000}, (200,)), ('/list', {}, (200,)),
                                    ('/rate', {'fen': 'no puzzle', 'stars': 3}, (400,)), ('/prove', {'moves': [], 'fen': 'W:Wa1,c1:Bh8', 'side': 'W'}, (200, 400))]:
-            self.assertIn(ask(path, body, 10), status, path)
+            self.assertIn(ask(path, body, 10)[0], status, path)
         self.assertTrue(thought.is_alive())
+
+    def test_an_estimate_has_its_depth_and_is_the_same_each_time(self):
+        ask = self.served()
+        estimate = lambda move: ask('/go', {'moves': [move], 'ms': 5000, 'depth': 8, 'nodes': 25000}, 10)[1]
+        began = time.monotonic()
+        first = estimate('c3-d4')
+        self.assertEqual(first['depth'], 8)
+        self.assertLess(time.monotonic() - began, 2)
+        estimate('e3-f4')
+        self.assertEqual(estimate('c3-d4'), first)
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""
