@@ -50,6 +50,10 @@ pub const ATTEMPTS: [Attempt; 12] = [
     attempt(20_000, 10_000, 10, false),
 ];
 
+/// How many replies of Black ahead `closing` looks, and how many boards at most.
+const NEAR: u32 = 3;
+const LOOKS: u32 = 20_000;
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Effort {
     pub nodes: u64,
@@ -69,6 +73,9 @@ pub struct Judge {
     /// Boards with Black to move on which White cannot win, and those where the proof failed within so many decisions.
     safe: HashSet<Board>,
     failed: HashMap<Board, usize>,
+    /// Boards with Black to move that can be in no proof: the tables say that White wins, or after every reply White
+    /// has a move to such a board. That depends on nothing but the tables, so it stays true in the next attempt.
+    lost: HashSet<Board>,
     /// After this moment `holds` gives up. The caps of the attempts alone allow minutes.
     pub deadline: Option<Instant>,
     /// Set from outside, it makes `holds` give up at once.
@@ -90,6 +97,7 @@ impl Judge {
             tables,
             safe: HashSet::new(),
             failed: HashMap::new(),
+            lost: HashSet::new(),
             deadline: None,
             stop: Arc::default(),
         }
@@ -169,19 +177,31 @@ impl Judge {
         if self.failed.get(b).is_some_and(|&n| n >= attempts) {
             return None;
         }
-        if self.safe.len() > 4 << 20 || self.failed.len() > 1 << 20 {
+        // Not with a deadline: the proofs before it are one with this. The caller forgets when they are done.
+        let full = self.safe.len() > 4 << 20 || self.failed.len() > 1 << 20 || self.lost.len() > 4 << 20;
+        if full && self.deadline.is_none() {
             self.forget();
         }
-        for &how in self.ways.iter().take(attempts) {
+        // With a deadline the attempts are repeated, with twice as many decisions each time, until it comes.
+        let rounds = if self.deadline.is_some() { 16 } else { 1 };
+        let ways = self.ways.iter().take(attempts);
+        for how in (0..rounds).flat_map(|n| ways.clone().map(move |how| Attempt { cap: how.cap << n, ..*how })) {
             if self.late() {
                 return None;
+            }
+            if self.lost.contains(b) {
+                break;
             }
             if how.network {
                 let Some(second) = &mut self.second else { continue };
                 std::mem::swap(&mut self.engine, second);
             }
             self.engine.new_game();
-            let proof = self.closed_set(b, how);
+            let mut choice = HashMap::new();
+            let proof = self.closed_set(b, how, &mut choice);
+            if proof.is_none() {
+                self.keep(&choice);
+            }
             if how.network
                 && let Some(second) = &mut self.second
             {
@@ -212,39 +232,48 @@ impl Judge {
     pub fn forget(&mut self) {
         self.safe.clear();
         self.failed.clear();
+        self.lost.clear();
     }
 
-    fn closed_set(&mut self, b: &Board, how: Attempt) -> Option<(HashSet<Board>, usize)> {
-        // The reply that Black plays on each board, as the board after it.
-        let mut choice: HashMap<Board, Board> = HashMap::new();
-        // Boards with Black to move on which White wins.
-        let mut lost: HashSet<Board> = HashSet::new();
+    /// `choice` gets the reply that Black plays on each board, as the board after it.
+    fn closed_set(&mut self, b: &Board, how: Attempt, choice: &mut HashMap<Board, Board>) -> Option<(HashSet<Board>, usize)> {
         let mut decisions = 0;
-        // Each time a board turns out to be lost, the set is built again with other replies.
+        if self.table_win(b, Color::Black) == Some(true) {
+            return None;
+        }
+        // Each time boards turn out to be lost, the set is built again with other replies.
         for _ in 0..500 {
             let mut inside = HashSet::from([*b]);
             let mut open = vec![*b];
-            let failed = loop {
-                let Some(at) = open.pop() else { return Some((inside, decisions)) };
-                if self.safe.contains(&at) {
+            // To build a large set costs as much as some decisions, so after a failure it goes on until that many.
+            let mut until = None;
+            while let Some(at) = open.pop() {
+                if until.is_some_and(|n| decisions >= n) {
+                    break;
+                }
+                if self.safe.contains(&at) || self.table_win(&at, Color::Black) == Some(false) {
                     continue;
                 }
-                match self.table_win(&at, Color::Black) {
-                    Some(true) => break at,
-                    Some(false) => continue,
-                    None => (),
-                }
-                let mut next = choice.get(&at).copied();
-                if next.is_none_or(|n| self.is_bad(&n, &lost)) {
+                let known = choice.get(&at).copied().filter(|next| !self.is_bad(next));
+                let found = known.or_else(|| {
+                    let mut left = LOOKS;
+                    (1..=NEAR).find_map(|depth| self.closing(&at, depth, &inside, &mut left))
+                });
+                if known.is_none() {
                     decisions += 1;
                     if decisions > how.cap || self.late() {
                         return None;
                     }
-                    next = self.reply(&at, &inside, &lost, how);
-                    let Some(next) = next else { break at };
-                    choice.insert(at, next);
                 }
-                let next = next.unwrap();
+                let Some(next) = found.or_else(|| self.reply(&at, &inside, how)) else {
+                    self.lost.insert(at);
+                    if at == *b {
+                        return None;
+                    }
+                    until.get_or_insert(decisions + inside.len() / 512);
+                    continue;
+                };
+                choice.insert(at, next);
                 if self.table_win(&next, Color::White).is_none() {
                     for &w in moves_of_white(&next).iter() {
                         let follow = next.make::<White>(w);
@@ -253,37 +282,87 @@ impl Judge {
                         }
                     }
                 }
-            };
-            if failed == *b {
-                return None;
             }
-            lost.insert(failed);
+            if until.is_none() {
+                return Some((inside, decisions));
+            }
         }
         None
     }
 
-    /// Whether White, to move, is known to win.
-    fn is_bad(&self, next: &Board, lost: &HashSet<Board>) -> bool {
-        match self.table_win(next, Color::White) {
-            Some(win) => win,
-            None => moves_of_white(next).iter().any(|&w| lost.contains(&next.make::<White>(w))),
+    /// Adds to `safe` what a failed attempt has proved all the same: the largest set of boards that its choices close.
+    fn keep(&mut self, choice: &HashMap<Board, Board>) {
+        let mut needed_by: HashMap<Board, Vec<Board>> = HashMap::new();
+        // Boards that need one without a choice, and then those that need these.
+        let mut open: Vec<Board> = Vec::new();
+        #[expect(clippy::iter_over_hash_type, reason = "the largest set is the same in any order")]
+        for (at, next) in choice {
+            if self.is_bad(next) {
+                open.push(*at);
+            } else if self.table_win(next, Color::White).is_none() {
+                for &w in moves_of_white(next).iter() {
+                    let follow = next.make::<White>(w);
+                    if self.safe.contains(&follow) || self.table_win(&follow, Color::Black).is_some() {
+                        continue;
+                    }
+                    if !choice.contains_key(&follow) {
+                        open.push(*at);
+                        break;
+                    }
+                    needed_by.entry(follow).or_default().push(*at);
+                }
+            }
         }
+        let mut out: HashSet<Board> = open.iter().copied().collect();
+        while let Some(at) = open.pop() {
+            for by in needed_by.remove(&at).into_iter().flatten() {
+                if out.insert(by) {
+                    open.push(by);
+                }
+            }
+        }
+        self.safe.extend(choice.keys().filter(|at| !out.contains(at)));
     }
 
-    /// The board after a reply by Black that is not known to lose: one that settles it at once, or the engine's.
-    fn reply(&mut self, at: &Board, inside: &HashSet<Board>, lost: &HashSet<Board>, how: Attempt) -> Option<Board> {
+    /// Whether White, to move, is known to win.
+    fn is_bad(&self, next: &Board) -> bool {
+        self.table_win(next, Color::White).unwrap_or_else(|| {
+            moves_of_white(next).iter().any(|&w| {
+                let follow = next.make::<White>(w);
+                self.lost.contains(&follow) || self.table_win(&follow, Color::Black) == Some(true)
+            })
+        })
+    }
+
+    /// The board after a reply by Black with which every line of up to `depth` replies ends on a board that is in the
+    /// set, is proved, or is no win of White in the tables. At most `left` boards are looked at.
+    fn closing(&self, at: &Board, depth: u32, inside: &HashSet<Board>, left: &mut u32) -> Option<Board> {
+        moves_of_black(at).iter().map(|&m| at.make::<Black>(m)).find(|next| {
+            if let Some(win) = self.table_win(next, Color::White) {
+                return !win;
+            }
+            moves_of_white(next).iter().map(|&w| next.make::<White>(w)).all(|follow| {
+                *left = left.saturating_sub(1);
+                if let Some(win) = self.table_win(&follow, Color::Black) {
+                    return !win;
+                }
+                inside.contains(&follow)
+                    || self.safe.contains(&follow)
+                    || depth > 1
+                        && *left > 0
+                        && !self.lost.contains(&follow)
+                        && self.closing(&follow, depth - 1, inside, left).is_some()
+            })
+        })
+    }
+
+    /// The board after the reply by Black that the engine likes, of those that are not known to lose.
+    fn reply(&mut self, at: &Board, inside: &HashSet<Board>, how: Attempt) -> Option<Board> {
         let replies = moves_of_black(at);
-        let all: Vec<Board> = replies.iter().map(|&m| at.make::<Black>(m)).collect();
-        let left: Vec<Board> = all.iter().copied().filter(|n| !self.is_bad(n, lost)).collect();
-        let settled = left.iter().find(|next| {
-            self.table_win(next, Color::White).is_some()
-                || moves_of_white(next).iter().all(|&w| {
-                    let follow = next.make::<White>(w);
-                    inside.contains(&follow) || self.safe.contains(&follow)
-                })
-        });
-        if settled.is_some() || left.len() < 2 {
-            return settled.or(left.first()).copied();
+        let all = replies.iter().map(|&m| at.make::<Black>(m));
+        let left: Vec<Board> = all.filter(|n| !self.is_bad(n)).collect();
+        if left.len() < 2 {
+            return left.first().copied();
         }
         // Good for Black, but also leaving White few moves to boards that are not in the set yet.
         let each = how.nodes / left.len() as u64 + 100;

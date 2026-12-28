@@ -88,8 +88,8 @@ fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option
     Engine::new(&search).expect("memory for the search")
 }
 
-/// The two proofs of a draw, the second only after the first: the decisions of each, and whether the two pass the
-/// check. Without both there is no claim to check.
+/// The two proofs of a draw: the decisions of each, and whether the two pass the check. Without both there is no claim
+/// to check. The first gets the time until `half`, the second what is left, and what that leaves goes to the first.
 fn neither_wins(
     judge: &mut Judge,
     tables: &Tables,
@@ -101,9 +101,11 @@ fn neither_wins(
     judge.deadline = Some(half);
     let first = white_cannot_win(judge, b, white);
     judge.deadline = Some(end);
-    let second = first.and_then(|_| white_cannot_win(judge, &b.flipped(), !white));
-    let passes =
-        second.map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
+    let second = white_cannot_win(judge, &b.flipped(), !white);
+    let first = first.or_else(|| white_cannot_win(judge, b, white));
+    let passes = first
+        .and(second)
+        .map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
     (first, second, passes)
 }
 
@@ -314,10 +316,10 @@ mod tests {
             let end = Instant::now() + Duration::from_millis(300);
             let proofs = neither_wins(&mut judge, &small, &p.board, p.side == Color::White, end, end);
             assert!(matches!(proofs, (Some(_), None, None)), "{fen}");
-            // The same from the side of the winner: no proof at all.
+            // The same from the side of the winner: only that the other side cannot win.
             let end = Instant::now() + Duration::from_millis(300);
             let proofs = neither_wins(&mut judge, &small, &p.board.flipped(), p.side != Color::White, end, end);
-            assert_eq!(proofs, (None, None, None), "{fen}");
+            assert!(matches!(proofs, (None, _, None)), "{fen}");
         }
     }
 
