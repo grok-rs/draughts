@@ -4,7 +4,7 @@
 //! uci | isready | ucinewgame | quit
 //! setoption name Champion value <nets/champion.bin>    champion 6: both networks and their settings
 //! setoption name <Hash|Threads|Tables|EvalFile|Endgame> value <v>
-//! setoption name <EndFile|EndPieces|EndBase|EndStep|EndCap|EndSure|EndTriangle|EndWeaker> value <v>
+//! setoption name <EndFile|EndPieces|EndBase|EndStep|EndCap|EndSure|EndTriangle|EndWeaker|EndStronger> value <v>
 //! position <startpos | fen <FEN>> [moves c3-d4 b6:d4 ...]
 //! go [depth n] [nodes n] [movetime ms] [wtime ms btime ms winc ms binc ms] [infinite]
 //! stop
@@ -148,6 +148,7 @@ impl Session {
                 }
                 say("option name EndTriangle type check default true");
                 say("option name EndWeaker type check default false");
+                say("option name EndStronger type check default false");
                 say(&format!("info string built with {}", shashki::BUILT_WITH));
                 say("uciok");
             }
@@ -245,6 +246,7 @@ impl Session {
             "endsure" => self.options.end_scale.sure = scale()?,
             "endgame" => self.options.endgame = check()?,
             "endweaker" => self.options.end_weaker = check()?,
+            "endstronger" => self.options.end_stronger = check()?,
             "endtriangle" => self.options.end_triangle = check()?,
             other => {
                 // Not listed by `uci`, see `shashki::params`.

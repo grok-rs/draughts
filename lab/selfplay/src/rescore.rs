@@ -25,8 +25,8 @@ usage: selfplay rescore --data FILE --out FILE [options]
   --tables DIR        endgame tables for search
   --network FILE      default the hand-written evaluation
   --option NAME=N     a number of the search, see `shashki params`; may be repeated
-Positions that the tables cover and those already scored as won or lost keep
-their scores. FILE appears when it is complete.";
+Positions of up to six pieces that the tables cover and those already scored as
+won or lost keep their scores. FILE appears when it is complete.";
 
 /// Neighbours in a file are from the same game and share a transposition
 /// table; blocks do not, so that the result is the same with any number of
@@ -108,7 +108,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     }
     let end = from.saturating_add(count).min(records.len());
     let records = records.get(from..end).ok_or("--from is behind the last record")?;
-    let covered = options.tables.as_deref().map_or(0, |t| t.max_pieces());
+    // Files are made with tables of six pieces: boards with seven have scores from a search.
+    let covered = options.tables.as_deref().map_or(0, |t| t.max_pieces().min(6));
     Engine::new(&options)?; // without memory for it, say so now
     let judge = Judge { options, nodes, covered };
 

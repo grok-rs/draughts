@@ -12,7 +12,9 @@
 //! in parallel.
 
 use super::index::{Balance, MAX_PIECES, SLOTS, kings_number, locate, men_number, rank, subsets};
-use super::{Outcome, Tables, decode, file_name, header};
+use super::map::Map;
+use super::packed::{self, Packed};
+use super::{HEADER, Outcome, Tables, decode, file_name, header, packed_name};
 use crate::bitboard::{Bits, RANK_1, RANK_8, RANK_OF};
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
 use crate::movegen::{captures, generate, king_reach, man_quiets};
@@ -26,6 +28,7 @@ use std::time::Instant;
 
 const USAGE: &str = "\
 usage: shashki tables build [--pieces N] [--threads T] [--out DIR]
+       shashki tables pack [--pieces N] [--tables DIR]
        shashki tables verify [--tables DIR] [--samples N]
        shashki tables probe <FEN> [--tables DIR]";
 
@@ -53,7 +56,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         ("build", None) if (2..=MAX_PIECES).contains(&pieces) => {
             build(&dir, pieces, threads).map_err(|e| format!("{}: {e}", dir.display()).into())
         }
-        ("build", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
+        ("pack", None) if (2..=MAX_PIECES).contains(&pieces) => {
+            pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into())
+        }
+        ("build" | "pack", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
         ("verify", None) => Ok(verify(&Tables::open(&dir)?, samples)?),
         ("probe", Some(fen)) => {
             let p: Position = fen.parse()?;
@@ -72,7 +78,7 @@ pub fn build(dir: &Path, pieces: usize, threads: usize) -> std::io::Result<()> {
     for n in 2..=pieces {
         let path = file_name(dir, n);
         let smaller = if n == 2 { None } else { Some(Tables::open(dir)?) };
-        if path.exists() {
+        if let Some(path) = [path.clone(), packed_name(dir, n)].iter().find(|p| p.exists()) {
             println!("{n} pieces: {} exists", path.display());
             continue;
         }
@@ -105,6 +111,30 @@ pub fn build(dir: &Path, pieces: usize, threads: usize) -> std::io::Result<()> {
         std::fs::rename(&unfinished, &path)?;
         println!("{n} pieces: {} positions in {:.1} s", level.bytes.len(), start.elapsed().as_secs_f64());
     }
+    Ok(())
+}
+
+/// Packs the raw file of `pieces` pieces into a file beside it, and reads
+/// every position back before that file gets its name.
+fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
+    let start = Instant::now();
+    let source = file_name(dir, pieces);
+    let raw = Map::open(&source).map_err(|e| crate::about(&source, e))?;
+    let positions: usize = Balance::all(pieces).iter().map(Balance::size).sum();
+    if raw.bytes().len() != HEADER + positions || raw.bytes()[..HEADER] != header(pieces) {
+        return Err(crate::about(&source, std::io::Error::new(std::io::ErrorKind::InvalidData, "not a valid table file")));
+    }
+    let values = &raw.bytes()[HEADER..];
+    let path = packed_name(dir, pieces);
+    let unfinished = path.with_extension("tmp");
+    packed::write(values, pieces, &unfinished)?;
+    let written = Packed::open(&unfinished, pieces, values.len())?;
+    if let Some(at) = (0..values.len()).find(|&i| written.get(i) != values[i]) {
+        return Err(std::io::Error::other(format!("position {at} reads back differently")));
+    }
+    std::fs::rename(&unfinished, &path)?;
+    let bytes = std::fs::metadata(&path)?.len();
+    println!("{pieces} pieces: {} positions in {bytes} bytes, {:.1} s", values.len(), start.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -520,6 +550,33 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
         assert!(Tables::open(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn packed_tables_answer_like_raw_ones() {
+        let dir = std::env::temp_dir().join(format!("shashki-packed-tables-{}", std::process::id()));
+        build(&dir, 4, 2).unwrap();
+        let fens = ["W:WKc1,Kg1:BKa1", "B:WKh8:Bb2", "W:Wa1:Bb2,c3:30", "B:Wc1,e3:Bd6,Kh8", "W:WKa1,Kc1:Bf6,h6"];
+        let answers = |tables: &Tables| fens.map(|fen| tables.outcome(&fen.parse().unwrap()).unwrap());
+        let raw = answers(&Tables::open(&dir).unwrap());
+        // A raw file that was cut short is not packed.
+        let whole = std::fs::read(file_name(&dir, 4)).unwrap();
+        std::fs::write(file_name(&dir, 4), &whole[..whole.len() - 1]).unwrap();
+        assert!(pack(&dir, 4).is_err());
+        std::fs::write(file_name(&dir, 4), &whole).unwrap();
+        for pieces in 2..=4 {
+            pack(&dir, pieces).unwrap();
+            std::fs::remove_file(file_name(&dir, pieces)).unwrap();
+        }
+        let tables = Tables::open(&dir).unwrap();
+        assert_eq!(tables.max_pieces(), 4);
+        assert_eq!(Tables::open_to(&dir, 3).unwrap().max_pieces(), 3);
+        assert_eq!(answers(&tables), raw);
+        verify(&tables, 200_000).unwrap();
+        // The builder goes on from packed files.
+        build(&dir, 4, 2).unwrap();
+        assert!(!file_name(&dir, 4).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

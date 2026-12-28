@@ -86,7 +86,7 @@ other games.
 | Tables for areas of 8 squares | Scan; [Rapfi](https://arxiv.org/abs/2503.13178) for Gomoku | an area explains 0.48%, 8 random squares 0.21%: something is there, but little |
 | Ready-made features (material, masks) | [+97 ± 30 Elo](https://arxiv.org/abs/2304.14918) for a large chess network | material, tempo, mobility, main diagonal, kings: 0.3 to 0.9% each |
 | Threatened captures | Stockfish 18's threat inputs | 8% of positions have one and 1.8 times the error, 14% of all error. Rather a matter for the search |
-| Wider networks fail on frequent late positions | [checkers and Oware](https://arxiv.org/abs/2412.11979) | not seen: width 512 is better by 8 to 9% from 7 pieces on, and worse only up to 6 |
+| Larger networks play worse: they learn the frequent late positions at the cost of the early ones | [checkers and Oware](https://arxiv.org/abs/2412.11979) | not seen: width 512 is better by 8 to 9% from 7 pieces on, and worse only up to 6 |
 | Every position once, not as often as it occurs | [83% against 50% of puzzles](https://arxiv.org/abs/2402.04494) (Table A2) | 34% of 26 million positions are copies, 63% of those with up to 6 pieces: `REPEATS` |
 | Cross-entropy for the value | with moves left [+33 ± 19 Elo](https://arxiv.org/abs/2304.14918); [small gains](https://arxiv.org/abs/2402.04494) over squares (Table 2) | untested: `CROSS_ENTROPY` |
 | Features that share weights | 2048: [+20% score](https://arxiv.org/abs/1604.05085) from adding small patterns to large ones; Stockfish trains so | untested: `FACTORS` |

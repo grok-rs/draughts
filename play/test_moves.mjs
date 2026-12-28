@@ -11,8 +11,8 @@ const world = runInNewContext(source("i18n.js").split("// From here on only for 
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(")
-  + "\n;({ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
-const {ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off} = world;
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -47,6 +47,21 @@ learn(position, lost); assert.equal(proofOf(move), lost); assert.equal(proofAt({
 learn(move, undefined); assert.equal(proofOf(move), lost);
 assert.equal(proofOf({...move, estimate: {kind: "win", score: 2, plies: 3}}), undefined);
 for (const other of [{...quiet, fen: "W:WKa1:BKh8:6"}, {...quiet, fen: "W:WKa1:BKh8"}, {...quiet, result: "Draw by repetition"}]) assert.equal(proofAt({state: other}), undefined);
+
+// What a move gives away: against the best, only between estimates in men, and nothing where a settled draw makes moves equal.
+const reply = (score, n) => ({estimate: {kind: "cp", score}, state: {fen: "W:WKc1:BKh8:" + n, result: "*"}});
+const gaps = (all, settled) => plain(compared(all, settled).map(m => [m.best, m.gap]));
+assert.deepEqual(gaps([reply(6, 1), reply(6, 2), reply(-6, 3), {estimate: {kind: "failed"}}]), [[true, 0], [true, 0], [false, 12], [false, null]]);
+assert.deepEqual(gaps([{estimate: {kind: "win", score: 2, plies: 3}}, reply(6, 4)]), [[true, null], [false, null]]);
+for (const proved of [0, 1]) {
+  const two = [reply(0, 20 + proved), reply(0, 30 + proved), reply(-25, 7)]; learn(two[proved], checked);
+  assert.deepEqual(gaps(two), [[true, proved === 0 ? null : 0], [true, proved === 1 ? null : 0], [false, 25]]);
+}
+assert.deepEqual(gaps([reply(80, 8), reply(45, 9), reply(0, 10), reply(-30, 11)], true), [[true, 0], [true, 0], [true, 0], [false, 30]]);
+assert.deepEqual(gaps([{...reply(80, 40), proof: checked}, reply(-30, 41)], true), [[true, null], [false, 30]]);
+assert.deepEqual(gaps([reply(30, 43), {...reply(-90, 44), proof: lost}]), [[false, null], [true, null]]);
+assert.deepEqual(gaps([{...reply(30, 45), proof: {verdict: "asking"}}, {...reply(10, 46), proof: {verdict: "unknown"}}, {...reply(5, 47), proof: {verdict: "win", source: "search"}}]), [[true, 0], [false, 20], [false, null]]);
+assert.deepEqual(gaps([{...reply(0, 48), estimate: {kind: "method", score: 2600}}, reply(6, 49)]), [[true, null], [false, null]]);
 
 // The estimates of a position: asked for once at a time, sorted with the last one, and "No answer" stays.
 const go = score => ({kind: "cp", score, pv: []}), open = {result: "*"};

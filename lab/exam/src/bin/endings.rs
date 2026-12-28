@@ -1,4 +1,4 @@
-//! Exam for endings of up to four pieces, for whole programs: each engine wins won endings and holds out in lost ones
+//! Exam for endings of up to four pieces, or five, for whole programs: each engine wins won endings and holds out in lost ones
 //! against a perfect opponent, and with two engines the second is compared with the first.
 //!
 //! ```text
@@ -7,6 +7,11 @@
 //!         [--nodes N]       positions a move (25000)
 //!         [--min-plies P]   starts at least so far from the end (15)
 //!         [--seed S] [--threads T]
+//!         [--pieces 5]      endings of up to five pieces, which take a minute to solve
+//!         [--cache FILE]    keeps what was solved, for the next run
+//!         [--material KKK-KM,...]   only these, the pieces of the engine first
+//!         [--role won|lost] only one half of the exam
+//!         [--pairs yes]     prints every start: `pair MATERIAL COST WON COST WON`, for lab/endings/judge.py
 //! ```
 //!
 //! The plies to the end of the game are computed here from the tables, which count only to the next capture or man move.
@@ -27,6 +32,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
+/// The most pieces, unless `--pieces` says otherwise.
 const MAX: u32 = 4;
 /// No length is known: a draw, or not settled yet.
 const OPEN: u8 = u8::MAX;
@@ -61,13 +67,13 @@ fn start_of(count: u32) -> usize {
     (0..count).map(|n| choose(32, n) << (2 * n)).sum()
 }
 
-/// Every board with a piece of each side.
-fn boards(mut visit: impl FnMut(Board)) {
-    fn add(b: Board, from: u32, visit: &mut impl FnMut(Board)) {
+/// Every board of at most `most` pieces with a piece of each side.
+fn boards(most: u32, mut visit: impl FnMut(Board)) {
+    fn add(b: Board, from: u32, most: u32, visit: &mut impl FnMut(Board)) {
         if b.white != 0 && b.black != 0 && b.is_valid() {
             visit(b);
         }
-        if b.piece_count() == MAX {
+        if b.piece_count() == most {
             return;
         }
         for s in from..32 {
@@ -79,20 +85,21 @@ fn boards(mut visit: impl FnMut(Board)) {
                         kings: b.kings | (kind & 1) << s,
                     },
                     s + 1,
+                    most,
                     visit,
                 );
             }
         }
     }
-    add(Board { white: 0, black: 0, kings: 0 }, 0, &mut visit);
+    add(Board { white: 0, black: 0, kings: 0 }, 0, most, &mut visit);
 }
 
 impl Ends {
-    fn solve(tables: &Tables, threads: usize) -> Ends {
-        let ends = Ends((0..start_of(MAX + 1)).map(|_| AtomicU8::new(OPEN)).collect());
+    fn solve(tables: &Tables, most: u32, threads: usize) -> Ends {
+        let ends = Ends((0..start_of(most + 1)).map(|_| AtomicU8::new(OPEN)).collect());
         // The boards that are lost and those that are won, with the plies that the tables know as the least.
         let mut open: [Vec<(Board, u8)>; 2] = Default::default();
-        boards(|b| match tables.outcome(&Position { board: b, side: Color::White, quiet_plies: 0 }) {
+        boards(most, |b| match tables.outcome(&Position { board: b, side: Color::White, quiet_plies: 0 }) {
             Some(Outcome::Loss(t)) => open[0].push((b, t as u8)),
             Some(Outcome::Win(t)) => open[1].push((b, t as u8)),
             _ => {}
@@ -108,6 +115,23 @@ impl Ends {
             }
         }
         panic!("{} boards that the tables call decided have no end", open[0].len() + open[1].len());
+    }
+
+    /// What `solve` found, from a file if there is one.
+    fn open(tables: &Tables, most: u32, cache: &str, threads: usize) -> Ends {
+        match std::fs::read(cache) {
+            Ok(bytes) if bytes.len() == start_of(most + 1) => Ends(bytes.into_iter().map(AtomicU8::new).collect()),
+            _ => {
+                let ends = Ends::solve(tables, most, threads);
+                if !cache.is_empty() {
+                    let bytes: Vec<u8> = ends.0.iter().map(|v| v.load(Relaxed)).collect();
+                    // Under another name first: a run beside this one never reads half a file.
+                    let part = format!("{cache}.{}", std::process::id());
+                    std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, cache)).expect("the cache is written");
+                }
+                ends
+            }
+        }
     }
 
     /// Whether the board ends in `d` plies: a win when one move leads to a loss a ply shorter, a loss when every move
@@ -247,14 +271,33 @@ fn material(b: &Board) -> String {
     format!("{}-{}", side(b.white), side(b.black))
 }
 
-/// The same number of starts for each material that has long endings: quiet, the engine to move, every other one as Black.
-fn starts(ends: &Ends, count: usize, least: u8, seed: u64) -> Vec<Start> {
+/// Whether an exam can start from `b`: a quiet board with White, the engine, to move, and the end at least so far away.
+fn suits(ends: &Ends, b: Board, least: u8) -> Option<bool> {
+    let p = Position { board: b, side: Color::White, quiet_plies: 0 };
+    let v = ends.plies(&p);
+    (v != OPEN && v >= least && !p.legal_moves()[0].is_capture()).then_some(v % 2 == 1)
+}
+
+/// The start from `board`, every other one as Black, unless the rules make a draw of it: some wins take too long.
+fn start(ends: &Ends, board: Board, material: &str, won: bool, as_black: bool) -> Option<Start> {
+    let position = Position { board, side: Color::White, quiet_plies: 0 };
+    let position = if as_black { Position { board: board.flipped(), side: Color::Black, ..position } } else { position };
+    let start = Start { position, material: material.to_string(), won };
+    let (plies, decided) = play(ends, &start, None);
+    if decided {
+        assert_eq!(plies, ends.plies(&position) as i64, "{position}: perfect play takes as long as it should");
+    }
+    decided.then_some(start)
+}
+
+/// The same number of starts for each material that has long endings.
+fn starts(ends: &Ends, most: u32, role: &str, count: usize, least: u8, seed: u64) -> Vec<Start> {
     let mut all: BTreeMap<(bool, String), Vec<Board>> = BTreeMap::new();
-    boards(|b| {
-        let p = Position { board: b, side: Color::White, quiet_plies: 0 };
-        let v = ends.plies(&p);
-        if v != OPEN && v >= least && !p.legal_moves()[0].is_capture() {
-            all.entry((v % 2 == 1, material(&b))).or_default().push(b);
+    boards(most, |b| {
+        if let Some(won) = suits(ends, b, least)
+            && (role.is_empty() || (role == "won") == won)
+        {
+            all.entry((won, material(&b))).or_default().push(b);
         }
     });
     let (mut rng, mut chosen) = (Rng(seed), Vec::new());
@@ -262,14 +305,45 @@ fn starts(ends: &Ends, count: usize, least: u8, seed: u64) -> Vec<Start> {
         let mut found = 0;
         while found < count && !boards.is_empty() {
             let board = boards.swap_remove(rng.below(boards.len()));
-            let position = Position { board, side: Color::White, quiet_plies: 0 };
-            let position =
-                if found % 2 == 1 { Position { board: board.flipped(), side: Color::Black, ..position } } else { position };
-            let start = Start { position, material: material.clone(), won };
-            // The rules can make a draw of a win that takes too long.
-            let (plies, decided) = play(ends, &start, None);
-            if decided {
-                assert_eq!(plies, ends.plies(&position) as i64, "{position}: perfect play takes as long as it should");
+            if let Some(start) = start(ends, board, &material, won, found % 2 == 1) {
+                chosen.push(start);
+                found += 1;
+            }
+        }
+    }
+    chosen
+}
+
+/// The same for the materials named in `only`, by lot and not from a list of all boards, which takes 20 seconds with five
+/// pieces. Every board that suits is as likely as any other. A material with hardly any gives fewer starts.
+fn drawn_starts(ends: &Ends, only: &str, won: bool, count: usize, least: u8, seed: u64) -> Vec<Start> {
+    let mut chosen = Vec::new();
+    for name in only.split(',') {
+        // Its own numbers for each material, so that the starts do not depend on what else is asked for.
+        let mut rng = Rng(name.bytes().fold(seed, |n, b| n.wrapping_mul(1_000_003) ^ b as u64));
+        let (mut found, mut used) = (0, std::collections::BTreeSet::new());
+        for _ in 0..3_000_000 {
+            if found == count {
+                break;
+            }
+            let (mut b, mut white) = (Board { white: 0, black: 0, kings: 0 }, true);
+            for kind in name.chars() {
+                if kind == '-' {
+                    white = false;
+                    continue;
+                }
+                // The next piece stands on one of the squares left.
+                let mut free = !b.occupied();
+                (0..rng.below(free.count_ones() as usize)).for_each(|_| free &= free - 1);
+                let square = free.isolate_lowest_one();
+                *(if white { &mut b.white } else { &mut b.black }) |= square;
+                b.kings |= if kind == 'K' { square } else { 0 };
+            }
+            if b.is_valid()
+                && suits(ends, b, least) == Some(won)
+                && used.insert((b.white, b.black, b.kings))
+                && let Some(start) = start(ends, b, name, won, found % 2 == 1)
+            {
                 chosen.push(start);
                 found += 1;
             }
@@ -293,6 +367,8 @@ fn mean(values: impl Iterator<Item = i64> + Clone) -> (f64, f64) {
 fn main() {
     let (mut dir, mut engines, mut options, mut positions, mut nodes, mut least, mut seed, mut threads) =
         (String::new(), Vec::new(), Vec::new(), 100usize, 25_000u64, 15u8, 1u64, 4usize);
+    let (mut most, mut cache, mut only, mut role) = (MAX, String::new(), String::new(), String::new());
+    let mut pairs = false;
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let v = args.next().unwrap_or_default();
@@ -305,15 +381,26 @@ fn main() {
             "--min-plies" => least = v.parse().unwrap(),
             "--seed" => seed = v.parse().unwrap(),
             "--threads" => threads = v.parse::<usize>().unwrap().max(1),
+            "--pieces" => most = v.parse().unwrap(),
+            "--cache" => cache = v,
+            "--material" => only = v,
+            "--role" => role = v,
+            "--pairs" => pairs = v == "yes",
             _ => panic!("unknown flag {flag}"),
         }
     }
+    assert!(["", "won", "lost"].contains(&role.as_str()), "--role won or lost");
     assert!((1..=2).contains(&engines.len()), "one engine, or two to compare");
     let clock = std::time::Instant::now();
     let tables = Arc::new(Tables::open(&dir).expect("tables"));
-    assert!(tables.max_pieces() >= MAX, "tables of {MAX} pieces are needed");
-    let ends = Ends::solve(&tables, threads);
-    let starts = starts(&ends, positions, least, seed);
+    assert!(tables.max_pieces() >= most, "tables of {most} pieces are needed");
+    let ends = Ends::open(&tables, most, &cache, threads);
+    let starts = if only.is_empty() {
+        starts(&ends, most, &role, positions, least, seed)
+    } else {
+        let roles = [true, false].into_iter().filter(|&won| role.is_empty() || (role == "won") == won);
+        roles.flat_map(|won| drawn_starts(&ends, &only, won, positions, least, seed)).collect()
+    };
     eprintln!("{} starts after {:.1} s", starts.len(), clock.elapsed().as_secs_f64());
 
     // For each start what the engines paid, and whether they won.
@@ -343,9 +430,15 @@ fn main() {
         }
     });
     let games = games.into_inner().unwrap();
+    if pairs {
+        for (start, paid) in starts.iter().zip(&games) {
+            let each: Vec<_> = paid.iter().map(|(cost, decided)| format!("{cost} {}", *decided as u8)).collect();
+            println!("pair {} {}", start.material, each.join(" "));
+        }
+    }
 
     let mut worse = false;
-    for won in [true, false] {
+    for won in [true, false].into_iter().filter(|&won| starts.iter().any(|start| start.won == won)) {
         println!(
             "\n{}",
             if won {
