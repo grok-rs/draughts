@@ -3,7 +3,7 @@
 use shashki::board::{Black, White};
 use shashki::eval::endgame::weaker;
 use shashki::params::Params;
-use shashki::{Color, Engine, Info, Limits, Move, Network, Options, Position, Scale, game, score};
+use shashki::{Engine, Info, Limits, Move, Network, Options, Position, Scale, game, score};
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
@@ -30,7 +30,7 @@ impl Net {
 }
 
 static NET: Net = Net::new(include_bytes!("../../../shashki/nets/web-champion.bin"));
-/// For the weaker side of an ending: it says how long the other needs to win.
+/// For endings that one side should win: it says how long that takes.
 static ENDINGS: Net = Net::new(include_bytes!("../../../shashki/nets/web-endings.bin"));
 /// Champions 1 to 5.
 static OLDER: [Net; 5] = [
@@ -57,7 +57,7 @@ enum Style {
     /// before it play without.
     Principles,
     /// Also what champion 6 brought: more nodes for a move that is in doubt, and
-    /// a network of its own for lost endings.
+    /// a network of its own for endings.
     Champion6,
 }
 
@@ -164,12 +164,9 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
         let choice = p.legal_moves().len() > 1;
         params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
-        // Only the weaker side asks it, so the others need not wait for it.
-        let weak = match p.side {
-            Color::White => weaker::<White>(&p.board),
-            Color::Black => weaker::<Black>(&p.board),
-        };
-        if weak {
+        // Only an ending with a weaker side asks it, so the others need not wait
+        // for it.
+        if weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
             end_network = Some(ENDINGS.get()?);
         }
     }
@@ -182,6 +179,9 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
         end_network,
         end_scale: Scale { cap: 110, ..Scale::default() },
         end_weaker: true,
+        end_stronger: true,
+        // Three kings win sooner by the network than by Petrov's triangle.
+        end_triangle: false,
         params,
         threads: 1,
         hash_kb: 4096,

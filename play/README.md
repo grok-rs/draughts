@@ -164,16 +164,17 @@ WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a position with few pieces gets
 more: 3.2 million nodes with up to five, 1.6 million with six or seven. The local proof
 checker is excluded. Late-game moves can differ from the
-table-assisted engine. Three or more kings against a lone king are played by
-principle instead (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
+table-assisted engine. With up to five pieces a second network says how long a win
+takes, for the side that wins and the one that loses. With more, three or more kings against a lone king are played by
+principle (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
 triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
 roads a3-f8 and c1-h6 in turn. Three pieces or more with men and a king run to the
 crown first, while a king of theirs keeps the main road. Such scores show as "Wins by method". The book and numbered opening library are included.
 
 `python3 play/wasm/networks.py` downloads the public networks to their places. By hand: install the network of
 [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
-[champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which the weaker
-side of an ending asks how long the other needs to win, is
+[champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which
+says how long an ending lasts, is
 [champion6-endings.bin](https://huggingface.co/dromix/shashki/blob/main/champion6-endings.bin) there; install it as
 `shashki/nets/web-endings.bin`.
 The [bots](wasm/bots.md) of the online page need champions 1 to 4 as `shashki/nets/bots/champion1.bin` to `champion4.bin`,
