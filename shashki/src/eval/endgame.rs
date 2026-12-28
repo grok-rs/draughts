@@ -5,7 +5,12 @@
 //! score that follows a staged plan, so that the search steps from one stage
 //! to the next. Only the board and the side to move are seen, never the
 //! clock or the ply: `Cached` and the transposition table keep values by
-//! board and side alone.
+//! board and side alone. A win by method is worth the more the sooner it comes
+//! (`within`).
+//!
+//! They speak where no network for endings is asked (`Who`): with more pieces than
+//! it knows, or in an engine that has none. That of champion 6 is for five pieces or
+//! fewer, and its errors are smaller than those of any rule here.
 //!
 //! Three kings against a lone king, Petrov's triangle, judged by where the lone
 //! king can go and not by where it stands:
@@ -19,9 +24,10 @@
 //! 4. it has two ways to go, then one: 4 and 10 plies. The search sees the catch
 //!    from here.
 //!
-//! The four steps say about how many plies are left (`three`). With 25,000 nodes a
-//! move that is 1.9 plies above the shortest win, and with a stage for each road
-//! that we hold it was 2.8.
+//! The four steps say about how many plies are left (`three`). In the exam of
+//! lab/endings, with 25,000 nodes a move, that wins 1.0 plies later than the
+//! shortest way. With a stage for each road that we hold it was 3.0, and the network
+//! of champion 6 needs 0.7.
 //!
 //! Three pieces or more against a lone king, with men and a king: a run to the
 //! crown until three kings stand, then Petrov's triangle. Won by method while the
@@ -37,19 +43,23 @@
 //! men have to go, give or take 4, and it hardly matters where the kings stand
 //! (shortest wins computed offline, without those of 9 plies or less). So the
 //! score is the rows, at a higher price than that, or waiting looks as good as
-//! crowning, and a little for the roads that our kings hold meanwhile.
+//! crowning, and a little for the double roads that our kings hold meanwhile.
 //!
-//! Four pieces or more against a lone king, a king among them: won at once,
-//! wherever the lone king stands, the main road too (all but 1 in 10,000 of the
-//! boards with two kings and two men to move, tables, offline). It takes about
-//! 11 plies with three kings and a man and 15 with two kings, where three pieces
-//! take 20 to 45, so nothing runs and nothing is given up for less than the
-//! catch: `four` counts what is left of it.
+//! Four pieces or more against a lone king, a king among them: won wherever the
+//! lone king stands, the main road too. Of 3.9 million quiet boards with four
+//! pieces, ours to move, 115 are not won; with three pieces and the lone king on
+//! that road, 6 of 7 are not (tables, offline). The spare piece saves time as well:
+//! with the lone king to move a win takes about 11 plies with three kings and a man
+//! and 14 with two kings and two men, and 19 to 43 with three pieces. So nothing is
+//! given up for less than the catch, and nobody waits for the main road: `four`
+//! counts the ways that the lone king has left, and the rows that the men have to go.
+//! A row costs 4 plies with a single king, and half as much with every king more.
 //!
 //! With at most two squares left to go to the lone king is nearly caught, and the
-//! search looks a ply further there (`hemmed`), as it does after a check in chess.
-//! Only a search that starts with a lone king does: before, it matters more
-//! whether such an ending is reached than how soon it is over.
+//! search looks a ply further there (`hemmed`), as it does after a check in chess,
+//! also where the network for endings is asked. Only a search that starts with a
+//! lone king does: before, it matters more whether such an ending is reached than
+//! how soon it is over.
 //!
 //! Kings against a lone man: won while the man is far from the crown. Every
 //! quiet position is won by the tables when the man has 4 rows to go against
@@ -131,9 +141,7 @@ pub const KEY: u32 = set(&[b"c5", b"d6", b"e3", b"f4"]);
 const CENTRE: u32 = set(&[b"d4", b"e5"]);
 /// Three kings or more against a lone king that they beat are worth this or more.
 pub const WON: i32 = 5000;
-/// For every square the lone king can go to without being taken at once, of
-/// at most `MOST_ROOM`.
-const ROOM: i32 = 8;
+/// The most squares that a king can go to.
 const MOST_ROOM: i32 = 13;
 /// The lone king is to move and every move of it is taken.
 const CAUGHT: i32 = 6400;
@@ -157,7 +165,7 @@ const RUN_DOWN: i32 = CAUGHT;
 /// The shot is there: three plies from such an ending, and less than having it.
 const SHOT: i32 = CAUGHT - 200;
 // Two men have at most 14 rows to go.
-const _: () = assert!(within(RUN + 14 * ROW) - ROOM * MOST_ROOM > METHOD + 60 * per_ply(WON));
+const _: () = assert!(within(RUN + 14 * ROW) > METHOD + 60 * per_ply(WON));
 const _: () = assert!(CAUGHT < EVAL_LIMIT && within(MOST) >= WON);
 
 /// An evaluator that plays some endings by method, or by a network of their own.
@@ -612,20 +620,14 @@ fn crossed(free: u32) -> i32 {
 /// Four pieces or more, a king among them, against a lone king that can go to
 /// the squares `free`: a win by method, by the half-moves to the end, about.
 fn four(kings: u32, men: u32, lone: u32, free: u32) -> i32 {
-    let held = |line: u32| (kings & line != 0 && lone & line == 0) as i32;
-    let ways = (free.count_ones() as i32).min(3);
-    let road = (lone & MAIN_ROAD != 0) as i32 - 2 * held(MAIN_ROAD);
-    let net = 4 * ways + crossed(free) + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2) - 2 * (kings & CENTRE != 0) as i32;
-    // A crown is worth more the fewer kings there are.
-    let (first, second) = leading(men);
-    let crown = match kings.count_ones() {
-        1 => 6 * first + 2,
-        2 => 2 * first,
-        3 => first - 2,
-        _ => 0,
-    };
-    // Half a half-move for each row of the second man: he comes when nothing else is better.
-    within((net + crown).max(4)) - if men.count_ones() > 1 { HURRY / 2 * second } else { 0 }
+    let road = (kings & MAIN_ROAD != 0 && lone & MAIN_ROAD == 0) as i32;
+    let net = 4 * free.count_ones().min(3) as i32 + crossed(free) - 2 * road - 2 * (kings & CENTRE != 0) as i32;
+    // The men run one after the other, and each finds a king more.
+    let mut rows = [0; 12];
+    Bits(men).zip(&mut rows).for_each(|(man, rows)| *rows = 7 - RANK_OF[man as usize] as i32);
+    rows[..men.count_ones() as usize].sort_unstable();
+    let run: i32 = (kings.count_ones()..).zip(rows).map(|(kings, rows)| rows * (4 >> (kings - 1))).sum();
+    within((net + run).max(4))
 }
 
 /// The rows that the two leading men have to go, 7 for one that is not there.
@@ -642,14 +644,8 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (kings, men) = (b.white & b.kings, b.white & !b.kings);
     let reach = king_reach(b.black.trailing_zeros(), b.occupied());
     let free = Bits(reach).filter(|&to| !has_capture::<White>(&with_king(b, to))).fold(0, |m, to| m | 1u32 << to);
-    let room = free.count_ones() as i32;
-    if if strong_to_move { shot::<White>(b) } else { room == 0 } {
+    if if strong_to_move { shot::<White>(b) } else { free == 0 } {
         return Some(CAUGHT);
-    }
-    // The one set of three men that a king cannot free from a lone king on the
-    // main road (tables, offline, all sets tried).
-    if kings.count_ones() == 1 && men == const { set(&[b"h4", b"g5", b"h6"]) } {
-        return None;
     }
     if b.white.count_ones() >= 4 {
         return Some(four(kings, men, b.black, free));
@@ -667,8 +663,8 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     let rows = if kings.count_ones() == 1 { first + second } else { first };
     // The kings do not wait for it: they take the roads.
     let held = |line: u32| (kings & line != 0 && b.black & line == 0) as i32;
-    let roads = 2 * (held(DOUBLE_A7G1) + held(DOUBLE_B8H2)) + held(TRIPLE_A3F8) + held(TRIPLE_C1H6);
-    Some(within(RUN + ROW * rows - roads) - ROOM * room.min(MOST_ROOM))
+    let roads = held(DOUBLE_A7G1) + held(DOUBLE_B8H2);
+    Some(within(RUN + ROW * rows - 2 * roads))
 }
 
 /// The board with Black's lone king on another square.
@@ -724,8 +720,7 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     let reach = king_reach(from, occ);
     // The catch comes before every other principle.
     let free = Bits(reach).filter(|&to| safe(to)).fold(0, |m, to| m | 1u32 << to);
-    let room = free.count_ones() as i32;
-    if if strong_to_move { shot::<T>(b) } else { room == 0 } {
+    if if strong_to_move { shot::<T>(b) } else { free == 0 } {
         return Some(CAUGHT);
     }
     // A lone king holds the main road against three pieces (five-move rule)
@@ -956,5 +951,113 @@ mod tests {
         for (i, men) in steps.iter().enumerate() {
             assert_eq!(step(&format!("B:W{men},h8")), Some(i as i32), "{men}");
         }
+    }
+
+    /// What the principles say for White, whoever is to move, and the same with the
+    /// colours changed.
+    fn for_white(fen: &str) -> Option<i32> {
+        let p: Position = fen.parse().unwrap();
+        let f = p.board.flipped();
+        let (own, other) = if p.side == crate::Color::White {
+            (principle::<White>(&p.board), principle::<Black>(&f))
+        } else {
+            (principle::<Black>(&p.board).map(|s| -s), principle::<White>(&f).map(|s| -s))
+        };
+        assert_eq!(own, other, "{fen}");
+        own
+    }
+
+    /// Four pieces need no main road, three do.
+    #[test]
+    fn a_spare_piece_wins_wherever_the_lone_king_stands() {
+        for (four, three) in [("W:WKc5,Kf4,Kd2,a3:BKe5", "W:WKc5,Kf4,Kd2:BKe5"), ("B:WKg1,Kc1,a3,c3:BKh8", "B:WKg1,Kc1,a3:BKh8")]
+        {
+            assert!(for_white(four).unwrap() > METHOD + 60 * per_ply(WON), "{four}");
+            assert!(for_white(three).is_none_or(|score| score <= DRAWN), "{three}");
+        }
+        // Men alone: no principle.
+        assert_eq!(for_white("W:Wa1,c1,e1,g1:BKh8"), None);
+        // With a single king the first man goes before the second, and a crown is a step too.
+        let way = [
+            "B:WKa1,g1,a3,c3:BKf8", "B:WKa1,g1,a3,b4:BKf8", "B:WKa1,g1,c3,a5:BKf8", "B:WKa1,g1,c3,a7:BKf8",
+            "B:WKa1,g1,c3,Kb8:BKd2",
+        ];
+        for (fen, next) in way.iter().zip(&way[1..]) {
+            assert!(for_white(fen) < for_white(next), "{fen} {:?}, {next} {:?}", for_white(fen), for_white(next));
+        }
+    }
+
+    /// Three kings: what the lone king can still go to counts, first the double
+    /// roads, then its last two ways out.
+    #[test]
+    fn three_kings_take_the_ways_of_the_lone_king() {
+        let kings = set(&[b"a1", b"c5", b"f4"]);
+        let lone = at(b"e1");
+        let plies = |free: &[&[u8; 2]]| three(kings, lone, set(free));
+        assert!(plies(&[b"f2", b"g3", b"h4"]) > plies(&[b"h4", b"a5", b"b4"]));
+        assert!(plies(&[b"h4", b"a5", b"b4"]) > plies(&[b"h4", b"a5"]) && plies(&[b"h4", b"a5"]) > plies(&[b"h4"]));
+        // Kings on the key squares, and none between them.
+        let stand = |kings: &[&[u8; 2]]| three(set(kings), lone, set(&[b"h4", b"a5", b"b4"]));
+        assert!(stand(&[b"a1", b"c5", b"f4"]) < stand(&[b"a1", b"c5", b"h2"]));
+        assert!(stand(&[b"a1", b"c5", b"h2"]) < stand(&[b"d4", b"c5", b"h2"]));
+        // The road is not ours, or not ours alone.
+        assert!(stand(&[b"a3", b"c5", b"f4"]) > stand(&[b"a1", b"a3", b"h2"]));
+        for lone in 0..32 {
+            for free in [0, !0, DOUBLE_A7G1, DOUBLE_B8H2, 1, 3] {
+                assert!((1..=MOST).contains(&three(kings, 1 << lone, free)));
+            }
+        }
+    }
+
+    /// While the men run the kings take roads, and that is worth less than a row.
+    #[test]
+    fn the_kings_take_roads_while_a_man_runs() {
+        let (idle, busy) = (for_white("B:WKa1,Kb2,a3:BKf8").unwrap(), for_white("B:WKa1,Kb6,a3:BKf8").unwrap());
+        assert!(idle < busy, "{idle} {busy}");
+        assert!(busy < for_white("B:WKa1,Kb2,a5:BKf8").unwrap());
+    }
+
+    /// The search looks further when a lone king has at most two ways to go, and
+    /// only if the game is about a lone king already.
+    #[test]
+    fn a_lone_king_with_two_ways_is_hemmed() {
+        let board = |fen: &str| fen.parse::<Position>().unwrap().board;
+        let hemmed = |root: &str, fen: &str| {
+            let (root, b) = (board(root), board(fen));
+            let mut e = Endgame::new(crate::eval::hce::Handcrafted, true);
+            e.begin::<White>(&root);
+            let black = e.hemmed::<Black>(&b);
+            e.begin::<Black>(&root.flipped());
+            assert_eq!(e.hemmed::<White>(&b.flipped()), black, "{fen}");
+            assert!(!e.hemmed::<White>(&b), "{fen}: not the side with the kings");
+            black
+        };
+        let (near, far) = ("B:WKa1,Kc5,Kf4:BKe1", "B:WKa1,Kb2,Kc1:BKf8");
+        assert!(hemmed(near, near));
+        assert!(!hemmed(near, far));
+        assert!(!hemmed("W:WKa1,Kc5,Kf4:BKe1,h6", near));
+        assert!(!hemmed(near, "B:WKa1,Kc5,Kf4:BKe1,h6"));
+        let mut off = Endgame::new(crate::eval::hce::Handcrafted, false);
+        off.begin::<White>(&board(near));
+        assert!(!off.hemmed::<Black>(&board(near)));
+    }
+
+    /// Who asks the network for endings of at most five pieces, in either colour.
+    #[test]
+    fn the_stronger_side_asks_the_network_with_few_pieces() {
+        let asks = |who: Who, fen: &str| {
+            let b = fen.parse::<Position>().unwrap().board;
+            let both = (who.asks::<White>(&b, 5), who.asks::<Black>(&b, 5));
+            assert_eq!((who.asks::<Black>(&b.flipped(), 5), who.asks::<White>(&b.flipped(), 5)), both, "{fen}");
+            both
+        };
+        let champion = Who { by_triangle: false, weaker: true, stronger: true };
+        assert_eq!(asks(champion, "W:WKa1,Kc1,c3:BKh8,h6"), (true, true));
+        assert_eq!(asks(champion, "W:WKa1,Kc1,Ke1:BKh8"), (true, true));
+        // Six pieces: the first network knows more. Equal sides: nobody is to win.
+        assert_eq!(asks(champion, "W:WKa1,Kc1,c3,e3:BKh8,h6"), (false, true));
+        assert_eq!(asks(champion, "W:WKa1,c3:BKh8,h6"), (false, false));
+        assert_eq!(asks(Who { stronger: false, ..champion }, "W:WKa1,Kc1,c3:BKh8,h6"), (false, true));
+        assert_eq!(asks(Who { by_triangle: true, ..champion }, "W:WKa1,Kc1,Ke1:BKh8"), (false, true));
     }
 }

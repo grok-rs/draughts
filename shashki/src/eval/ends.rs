@@ -24,13 +24,15 @@
 //! say that a win is near, not how near, and led winner and loser astray by
 //! some plies a game: a side with three kings against a king and a man let the
 //! clock run out before it took the man, as the triangle was worth less. The
-//! fading made the winner give a king to start the clock again.
+//! fading made the winner give a king to start the clock again. What a principle
+//! can still do here is to say where the search has to look further, at a lone
+//! king that is nearly caught (`endgame`, `hemmed`).
 //!
 //! One principle can stay, by the root: a side that starts a search with three
 //! kings against a lone king then plays by Petrov's triangle, without this
 //! network (`Options::end_triangle`). A network that takes one shot in ten for a
 //! longer win failed in one game of ten. That of champion 6 has not failed in
-//! 240, and needs 1.4 half-moves more than the least where the triangle needs 3.0.
+//! 480, and needs 0.7 half-moves more than the least where the triangle needs 1.0.
 //!
 //! The winner goes where the win looks nearest, and so after the largest error of
 //! the network that he can reach. At every move it was "31 to go", until the

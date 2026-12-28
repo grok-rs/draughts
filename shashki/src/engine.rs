@@ -113,14 +113,15 @@ pub struct Options {
 }
 
 impl Options {
-    /// Champion 6 as its matches were played: both networks, and the settings
-    /// that belong to them. Hash, threads and tables stay as they are.
+    /// Champion 6: both networks, and the settings that belong to them. Hash,
+    /// threads and tables stay as they are. In its matches only the weaker side of
+    /// an ending asked the second network, now the stronger one does too.
     #[must_use]
     pub fn champion6(mut self, network: Arc<Network>, endings: Arc<Network>) -> Options {
         (self.network, self.end_network) = (Some(network), Some(endings));
         (self.endgame, self.end_weaker, self.end_stronger, self.end_scale.cap) = (true, true, true, 110);
-        // Its network is good enough: three kings need 1.4 half-moves more than
-        // the least with it, 3.0 by the triangle.
+        // Its network is good enough: three kings win 0.7 half-moves later than
+        // the shortest way with it, by the triangle 1.0.
         self.end_triangle = false;
         let known = self.params.set("pace", 1) && self.params.set("soft_pieces", 24);
         debug_assert!(known);
