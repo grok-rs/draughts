@@ -16,7 +16,7 @@
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
       <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="proving"><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
+      <div id="proving"><div id="base"><label title="Every move of every position is searched this many plies deep.">Baseline depth<select id="depth"><option>12</option><option selected>14</option><option>16</option></select></label><small id="reached" title="How deep the moves of this position were searched"></small></div><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button><span id="deeper" hidden><span title="Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.">Deeper</span><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
         <div id="replies" aria-label="Possible moves" hidden><p><span></span><button id="tall"></button></p></div>
@@ -210,6 +210,7 @@ async function enter(n,id){
 // Shows a position, then plays on by itself until a player has something to decide.
 async function show(n){
   const id=++run;
+  if(deep&&n!==deep.at){deep.stop.abort();deep=null;}
   try{
     await enter(n,id);
     while(id===run&&auto&&!over()&&(computer(side())||forced(node))){
@@ -240,7 +241,11 @@ async function think(){
 // Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
-// Explore gives a position its `replies`: one {move, state, estimate, proof, line, button} for each possible move.
+// For each move of a deeper search. A search of a position that was left still runs in play.py: with four questions of 1.5 s behind it
+// the next list stays under LATE.
+const DEEP=8000;
+// Explore gives a position its `replies`: one {move, state, estimate, proof, line, button, depth, tried} for each possible move.
+// `depth` is how deep the search behind the estimate went, `tried` the depth that was asked for.
 // `estimate` is what a short search makes of the move, for the side that makes it:
 //   nothing                   no answer yet
 //   {kind:"failed"}           the connection or the engine was busy then, which says nothing about the move
@@ -295,7 +300,10 @@ function reads(e,p){
 // The estimates belong to the position and are asked for while it is explored on the board: one run at a time, whatever else the player does there meanwhile.
 // render() starts them, so that "evaluating…" is not shown without them.
 // left() forgets the run of a position that is left: a request of it may hang for all of LATE, and coming back must not wait for that.
-const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
+// With the proofs: a move that is proved to win would otherwise fall below the estimates at the next sort, while it is marked best.
+const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate,proofOf(b))-worth(a.estimate,proofOf(a)));
+// A hint with the move alone would say nothing.
+const answered=(r,a,depth)=>Object.assign(r,{line:a.pv?.length?[r.move,...a.pv].join(" "):"",estimate:searched(a),depth:a.depth,tried:depth});
 // "No answer" says that the connection or the engine was busy, and nothing about the move, so an answer may still take its place.
 const unanswered=r=>!r.estimate||r.estimate.kind==="failed";
 function evaluate(at,again){
@@ -320,12 +328,11 @@ function evaluate(at,again){
           // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
           if(r.state.result!=="*"){if(unanswered(r))r.estimate=ended(r.state);}
           else{
-            // A depth means the same on every computer, and 14 takes about as long as the 150 ms before it. The time is only a limit, for a
-            // slow computer: eight questions, four of the position just left and four of this one, each within it, stay under LATE.
-            // The website searches by nodes.
-            const a=await ask("/go",{...about,ms:1500,depth:14,nodes:25000},within(LATE));
-            // A hint with the move alone would say nothing.
-            if(unanswered(r)){r.line=a.pv?.length?[r.move,...a.pv].join(" "):"";r.estimate=searched(a);}
+            // A depth means the same on every computer, and the baseline of 14 takes about as long as the 150 ms before it. The time is only
+            // a limit, for a slow computer: eight questions, four of the position just left and four of this one, each within it, stay
+            // under LATE. The website searches by nodes.
+            const depth=+$("depth").value, a=await ask("/go",{...about,ms:1500,depth,nodes:25000},within(LATE));
+            if(unanswered(r))answered(r,a,depth);
           }
         }catch{r.estimate??={kind:"failed"};}
         // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
@@ -338,6 +345,33 @@ function evaluate(at,again){
     try{await Promise.all(Array.from({length:4},work));}finally{if(at.estimates===own)at.estimates=null;}
   })();
   return own;
+}
+// A deeper search of the moves of one position, one after another: the engine answers one question at a time anyway.
+// `deep` is nothing, or {at, depth, stop} while it runs. show() and left() stop it, and another depth takes its place.
+let deep=null;
+// Only an estimate in men is searched again, also beside "?" and while a proof is looked for.
+const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
+// The depth that was asked for counts too: a search that ended at its time limit is not repeated at every click.
+const due=(at,depth)=>(at.replies||[]).filter(r=>deepens(r)&&Math.max(r.depth||0,r.tried||0)<depth);
+const reached=at=>{const d=(at.replies||[]).filter(deepens).map(r=>r.depth||0), low=Math.min(...d), high=Math.max(...d);return !d.length?"":low===high?""+low:low+"–"+high;};
+async function deepen(at,depth){
+  if(deep?.at===at&&deep.depth===depth||!due(at,depth).length)return;
+  deep?.stop.abort();
+  const mine=deep={at,depth,stop:new AbortController()}, moves=path(at), from=root, id=run;
+  render();  // writes the status line anew: the failure of a search before may stand there
+  for(const r of due(at,depth)){
+    if(run!==id)break;  // a game is being opened
+    if(!deepens(r))continue;  // settled meanwhile
+    try{
+      // `nodes` sends the question to the engine for estimates in play.py.
+      const a=await ask("/go",{fen:from,moves:[...moves,r.move],ms:DEEP,depth,nodes:25000},mine.stop.signal);
+      if(deep!==mine)return;
+      if(deepens(r))answered(r,a,depth);
+    }catch(err){if(deep!==mine)return;say(()=>cause(err));break;}
+    replies();
+  }
+  deep=null; arrange(at);
+  if(node===at)replies();
 }
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
@@ -374,14 +408,16 @@ function render(){
 let offered=false, tall=false;
 function replies(){
   const box=$("replies"), at=node;
-  box.hidden=!exploring;
+  box.hidden=$("deeper").hidden=!exploring; $("reached").textContent="";
   // The taller list has its room only while it is shown: "Shorter" cannot be reached anywhere else.
   $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
-  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[];
+  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&reached(at);
+  if(depths)$("reached").textContent=T("here {n}",{n:depths});
+  for(const b of $("deeper").querySelectorAll("button")){b.disabled=!ready||!due(at,+b.value).length;b.classList.toggle("running",deep?.depth===+b.value);}
   Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
   box.firstChild.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));
   const shown=(ready?all:[]).map((r,i)=>{
@@ -495,6 +531,14 @@ $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
 // The height of the list of possible moves is the player's choice, not that of the position: nothing moves during play.
 $("tall").onclick=()=>{tall=!tall;replies();tree();};
+for(const b of $("deeper").querySelectorAll("button"))b.onclick=()=>deepen(node,+b.value);
+// The baseline holds for the position on the board too. Its first estimates come first: the list is sorted only when all are in.
+$("depth").onchange=async()=>{
+  const at=node;
+  if(!exploring||over())return;
+  await evaluate(at);
+  if(node===at&&exploring&&!at.estimates)deepen(at,+$("depth").value);
+};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
@@ -736,9 +780,11 @@ const told=(at,proof)=>{
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
 // The estimates of its moves are forgotten, not stopped: what is on its way is still written, and coming back asks for the rest at once.
+// A deeper search of its moves is stopped: nobody looks at it, and it holds the engine for estimates.
 function left(){
   if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}
   if(evaluated&&!(node===evaluated&&exploring)){evaluated.estimates=null;evaluated=null;}
+  if(deep&&!(node===deep.at&&exploring)){deep.stop.abort();deep=null;}
 }
 async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
