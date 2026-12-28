@@ -4,7 +4,8 @@
 //!
 //! * Captures are mandatory, so a position with captures is never evaluated:
 //!   below depth 0 all captures are searched until the position is quiet.
-//! * A single legal move costs no depth.
+//! * A single legal move costs no depth, nor does the move of a lone king with
+//!   at most two squares where it is safe.
 //! * There is no null move: zugzwang is everywhere. ProbCut replaces it, but
 //!   only from depth 8: near the leaves it costs more than it saves. Matches
 //!   with short searches alone would have thrown it out (+14 Elo without it at
@@ -564,7 +565,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             quiets::<S>(b, &mut list);
         }
         self.memory.path[GAME_TAIL + ply] = *b;
-        let new_depth = if list.len() == 1 { depth } else { depth - 1 };
+        let free = list.len() == 1 || !capturing && self.memory.eval.hemmed::<S>(b);
+        let new_depth = if free { depth } else { depth - 1 };
         let mut extension = 0;
         if depth >= self.memory.params.singular_depth
             && let Some(e) = found

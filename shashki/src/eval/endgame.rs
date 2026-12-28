@@ -45,6 +45,11 @@
 //! take 20 to 45, so nothing runs and nothing is given up for less than the
 //! catch: `four` counts what is left of it.
 //!
+//! With at most two squares left to go to the lone king is nearly caught, and the
+//! search looks a ply further there (`hemmed`), as it does after a check in chess.
+//! Only a search that starts with a lone king does: before, it matters more
+//! whether such an ending is reached than how soon it is over.
+//!
 //! Kings against a lone man: won while the man is far from the crown. Every
 //! quiet position is won by the tables when the man has 4 rows to go against
 //! one king, 3 against two and 2 against three or more, each one less if the
@@ -134,8 +139,10 @@ const CAUGHT: i32 = 6400;
 pub const DRAWN: i32 = 18;
 /// The same for two kings against one.
 const PAIR_DRAWN: i32 = 9;
-/// For every row to go until three kings stand.
-const ROW: i32 = 100;
+/// The half-moves of a run to the crown: at the end of it, and for every row to go
+/// until three kings stand.
+const RUN: i32 = 30;
+const ROW: i32 = 6;
 /// The low lines, each with what lies under it: a5-e1, e1-h4, and d2-f4.
 const LOW: [u32; 3] = [
     set(&[b"a5", b"b4", b"c3", b"d2", b"e1", b"a3", b"b2", b"c1", b"a1"]),
@@ -148,7 +155,7 @@ const RUN_DOWN: i32 = CAUGHT;
 /// The shot is there: three plies from such an ending, and less than having it.
 const SHOT: i32 = CAUGHT - 200;
 // Two men have at most 14 rows to go.
-const _: () = assert!(WON - 14 * ROW > METHOD + 60 * per_ply(WON));
+const _: () = assert!(within(RUN + 14 * ROW) - ROOM * MOST_ROOM > METHOD + 60 * per_ply(WON));
 const _: () = assert!(CAUGHT < EVAL_LIMIT && within(MOST) >= WON);
 
 /// An evaluator that plays some endings by method, or by a network of their own.
@@ -167,11 +174,13 @@ pub struct Endgame<E> {
     by_triangle: bool,
     /// Whether `ends` is only for searches of the weaker side.
     for_weaker: bool,
+    /// Whether this search is about the catch of a lone king.
+    chase: bool,
 }
 
 impl<E> Endgame<E> {
     pub fn new(eval: E, on: bool) -> Endgame<E> {
-        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false }
+        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false, chase: false }
     }
 
     #[cfg(feature = "visited")]
@@ -226,6 +235,7 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
     fn begin<S: Side>(&mut self, root: &Board) {
         let without = self.by_triangle && triangle::<S>(root) || self.for_weaker && !weaker::<S>(root);
         self.few = if without { 0 } else { self.most };
+        self.chase = self.on && (lone::<S>(root) || lone::<S::Opp>(root));
     }
 
     #[inline(always)]
@@ -241,6 +251,11 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
     #[inline(always)]
     fn careful<S: Side>(&self, b: &Board) -> bool {
         self.on && (known(b) || escorted(b))
+    }
+
+    #[inline(always)]
+    fn hemmed<S: Side>(&self, b: &Board) -> bool {
+        self.chase && !self.measured(b) && lone::<S>(b) && few_ways::<S>(b)
     }
 
     #[inline(always)]
@@ -293,6 +308,24 @@ fn escorted(b: &Board) -> bool {
     let (white, black) = (b.white.count_ones(), b.black.count_ones());
     let (many, lone) = if white == 1 { (b.black, b.white) } else { (b.white, b.black) };
     white.min(black) == 1 && white.max(black) >= 3 && lone & b.kings != 0 && many & b.kings != 0 && many & !b.kings != 0
+}
+
+/// Whether `S` has a king and nothing else, against three pieces or more with a
+/// king.
+#[inline(always)]
+fn lone<S: Side>(b: &Board) -> bool {
+    let (own, enemy) = (b.own::<S>(), b.enemy::<S>());
+    own.count_ones() == 1 && own & b.kings != 0 && enemy.count_ones() >= 3 && enemy & b.kings != 0
+}
+
+/// Whether the lone king of `S` has at most two squares to go to where it is not
+/// taken at once: the catch is near, and hangs on every move.
+#[inline(never)]
+fn few_ways<S: Side>(b: &Board) -> bool {
+    let b = if S::WHITE { b.flipped() } else { *b };
+    let mut safe =
+        Bits(king_reach(b.black.trailing_zeros(), b.occupied())).filter(|&to| !has_capture::<White>(&with_king(&b, to)));
+    safe.nth(2).is_none()
 }
 
 /// Three kings or more against a king and one or two men: not always won, as
@@ -607,8 +640,11 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (first, second) = Bits(men)
         .map(|man| 7 - RANK_OF[man as usize] as i32)
         .fold((7, 7), |(first, second), rows| if rows < first { (rows, first) } else { (first, second.min(rows)) });
-    let plan = -ROW * if kings.count_ones() == 1 { first + second } else { first };
-    Some(WON + plan + ROOM * (MOST_ROOM - room).max(0))
+    let rows = if kings.count_ones() == 1 { first + second } else { first };
+    // The kings do not wait for it: they take the roads.
+    let held = |line: u32| (kings & line != 0 && b.black & line == 0) as i32;
+    let roads = 2 * (held(DOUBLE_A7G1) + held(DOUBLE_B8H2)) + held(TRIPLE_A3F8) + held(TRIPLE_C1H6);
+    Some(within(RUN + ROW * rows - roads) - ROOM * room.min(MOST_ROOM))
 }
 
 /// The board with Black's lone king on another square.
