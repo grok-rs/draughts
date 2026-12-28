@@ -103,6 +103,8 @@ aside #stars button.on { color:var(--mark); }
 .match #base {display:flex;align-items:center;gap:8px;font-size:13px}
 .match #base label {display:flex;align-items:center;gap:6px;white-space:nowrap} .match #base select {width:auto;padding:2px 4px;font-size:13px}
 .match #reached {margin-left:auto;white-space:nowrap}
+/* In Russian the line is 21 px too long for a screen of 320 px with the word. */
+@media(max-width:340px){.match #base label span {display:none}}
 .match #deeper:not([hidden]) {display:flex;flex:none;align-items:center;gap:4px;font-size:13px}
 .match #deeper button {width:auto} .match #deeper button,.match #proving #settle {padding:2px 7px;font-size:13px}
 /* The row keeps its height while its buttons are hidden, for the same reason. */

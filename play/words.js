@@ -38,6 +38,8 @@ const WORDS = {
   "Baseline depth": ["Базова глибина", "Базовая глубина"],
   "The moves of a position are searched this many plies deep when it is first explored.": ["Ходи позиції прораховуються на стільки півходів, коли її вперше аналізують.", "Ходы позиции просчитываются на столько полуходов при первом её анализе."],
   "here {n}": ["тут {n}", "здесь {n}"],
+  // After the baseline depth, which is 14 or 16: one form of the word fits both.
+  "plies": ["півходів", "полуходов"],
   "How deep the moves of this position were searched": ["На стільки півходів прораховано ходи цієї позиції", "На столько полуходов просчитаны ходы этой позиции"],
   "Deeper": ["Глибше", "Глубже"],
   "Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.":
