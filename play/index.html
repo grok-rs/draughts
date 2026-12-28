@@ -245,7 +245,7 @@ const LATE=15000;
 // the next list stays under LATE.
 const DEEP=8000;
 // Explore gives a position its `replies`: one {move, state, estimate, proof, line, button, depth, tried} for each possible move.
-// `depth` is how deep the search behind the estimate went, `tried` the depth that was asked for.
+// `depth` is how deep the search behind the estimate went, `tried` the depth that a deeper search was asked for.
 // `estimate` is what a short search makes of the move, for the side that makes it:
 //   nothing                   no answer yet
 //   {kind:"failed"}           the connection or the engine was busy then, which says nothing about the move
@@ -303,7 +303,7 @@ function reads(e,p){
 // With the proofs: a move that is proved to win would otherwise fall below the estimates at the next sort, while it is marked best.
 const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate,proofOf(b))-worth(a.estimate,proofOf(a)));
 // A hint with the move alone would say nothing.
-const answered=(r,a,depth)=>Object.assign(r,{line:a.pv?.length?[r.move,...a.pv].join(" "):"",estimate:searched(a),depth:a.depth,tried:depth});
+const answered=(r,a,tried)=>Object.assign(r,{line:a.pv?.length?[r.move,...a.pv].join(" "):"",estimate:searched(a),depth:a.depth,tried});
 // "No answer" says that the connection or the engine was busy, and nothing about the move, so an answer may still take its place.
 const unanswered=r=>!r.estimate||r.estimate.kind==="failed";
 function evaluate(at,again){
@@ -332,7 +332,7 @@ function evaluate(at,again){
             // a limit, for a slow computer: eight questions, four of the position just left and four of this one, each within it, stay
             // under LATE. The website searches by nodes.
             const depth=+$("depth").value, a=await ask("/go",{...about,ms:1500,depth,nodes:25000},within(LATE));
-            if(unanswered(r))answered(r,a,depth);
+            if(unanswered(r))answered(r,a);
           }
         }catch{r.estimate??={kind:"failed"};}
         // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
@@ -347,26 +347,27 @@ function evaluate(at,again){
   return own;
 }
 // A deeper search of the moves of one position, one after another: the engine answers one question at a time anyway.
-// `deep` is nothing, or {at, depth, stop} while it runs. show() and left() stop it, and another depth takes its place.
+// `deep` is nothing, or {at, depth, stop} while it runs. show() of another position, left() and take() stop it.
 let deep=null;
 // Only an estimate in men is searched again, also beside "?" and while a proof is looked for.
 const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
-// The depth that was asked for counts too: a search that ended at its time limit is not repeated at every click.
+// The depth that a deeper search was asked for counts too: one that ended at its time limit is not repeated at every click.
 const due=(at,depth)=>(at.replies||[]).filter(r=>deepens(r)&&Math.max(r.depth||0,r.tried||0)<depth);
 const reached=at=>{const d=(at.replies||[]).filter(deepens).map(r=>r.depth||0), low=Math.min(...d), high=Math.max(...d);return !d.length?"":low===high?""+low:low+"–"+high;};
 async function deepen(at,depth){
-  if(deep?.at===at&&deep.depth===depth||!due(at,depth).length)return;
-  deep?.stop.abort();
-  const mine=deep={at,depth,stop:new AbortController()}, moves=path(at), from=root, id=run;
+  // Another depth for the search that runs: its question on the way is not given up, because play.py would search it to the end for nobody.
+  if(deep?.at===at){deep.depth=depth;replies();return;}
+  if(!due(at,depth).length)return;
+  const mine=deep={at,depth,stop:new AbortController()}, moves=path(at), from=root;
   render();  // writes the status line anew: the failure of a search before may stand there
-  for(const r of due(at,depth)){
-    if(run!==id)break;  // a game is being opened
-    if(!deepens(r))continue;  // settled meanwhile
+  // A move may be settled, and the depth changed, while the others are searched.
+  for(let r;r=due(at,mine.depth)[0];){
+    const asked=mine.depth;
     try{
       // `nodes` sends the question to the engine for estimates in play.py.
-      const a=await ask("/go",{fen:from,moves:[...moves,r.move],ms:DEEP,depth,nodes:25000},mine.stop.signal);
+      const a=await ask("/go",{fen:from,moves:[...moves,r.move],ms:DEEP,depth:asked,nodes:25000},mine.stop.signal);
       if(deep!==mine)return;
-      if(deepens(r))answered(r,a,depth);
+      if(deepens(r))answered(r,a,asked);
     }catch(err){if(deep!==mine)return;say(()=>cause(err));break;}
     replies();
   }
@@ -718,7 +719,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
+  if(!editing){run++;auto=false;if(deep){deep.stop.abort();deep=null;}render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
