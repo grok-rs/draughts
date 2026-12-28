@@ -167,6 +167,8 @@ const SHOT: i32 = CAUGHT - 200;
 // Two men have at most 14 rows to go.
 const _: () = assert!(within(RUN + 14 * ROW) > METHOD + 60 * per_ply(WON));
 const _: () = assert!(CAUGHT < EVAL_LIMIT && within(MOST) >= WON);
+// And `four` at most: all ways open, one king, and three men at the start.
+const _: () = assert!(within(4 * 3 + 2 + 7 * (4 + 2 + 1)) >= WON);
 
 /// An evaluator that plays some endings by method, or by a network of their own.
 #[derive(Debug)]

@@ -19,7 +19,7 @@ Champion 6 is two networks and some settings, and one option loads it all: `seto
 It takes `champion-endings.bin` from beside that file. By hand it is `EvalFile`, `EndFile`, `EndCap` 110, `EndWeaker` true,
 `EndStronger` true, `EndTriangle` false, `Endgame` true, `pace` 1 and `soft_pieces` 24. As a library: `Options::champion6`.
 A side that wins an ending of up to five pieces learns from move to move, so keep the engine for the whole game: with a new one
-for every move it let 27 of 1,040 wins go instead of 10 (25,000 nodes).
+for every move it let 29 of 1,040 wins go instead of 11, and won 2.2 half-moves later (25,000 nodes).
 
 **Built for speed?** With a network the engine needs vector instructions, and Cargo uses them only if it is told so. In this
 repository `.cargo/config.toml` does that. A program that uses the engine as a library needs the same lines in its own
