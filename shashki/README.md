@@ -19,9 +19,12 @@ rm db/7.tbl                                                           # 37 GB; u
 target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db  # "Win(1)"; without seven pieces "the tables do not cover this position"
 ```
 
-Times are from a laptop with 18 cores. Raw and packed files can stand side by side. The engine reads every size it
-finds in the directory of its option `Tables`, from 2 pieces up to the first that is missing, so a new file needs no
-other setting. `play/play.py` sets that option to `shashki/db` when the directory is there.
+Times are from a laptop with 18 cores. Raw and packed files can stand side by side. Programs built before this change
+read only the `.tbl` files: build `puzzles`, `lab/selfplay` and `lab/exam` again before you delete them, and keep them
+for matches against older engines. The engine reads every size it finds in the directory of its option `Tables`, from
+2 pieces up to the first that is missing, so a new file needs no other setting. `play/play.py` sets that option to
+`shashki/db` when the directory is there. On Windows every process reads the files into its own memory: 11 GB for seven
+packed pieces.
 
 As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
@@ -76,8 +79,8 @@ bestmove d4-c5
   while there is other work. Several threads share the table and nothing else.
 - **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one. What a network with
   more layers said is remembered, 2 MB for each thread.
-- **Endgames**: exact tables up to seven pieces. A packed file is under a third of the raw one and reads as fast; seven
-  pieces are 37 GB raw and 10 GB packed.
+- **Endgames**: exact tables up to seven pieces. A packed file is under a third of the raw one and the search is as fast with
+  it; seven pieces are 37 GB raw and 10 GB packed.
 
 That the generator lists exactly the legal moves of every position is proved in [proofs](../proofs), from the text of the
 Rust functions.

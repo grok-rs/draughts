@@ -56,8 +56,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         ("build", None) if (2..=MAX_PIECES).contains(&pieces) => {
             build(&dir, pieces, threads).map_err(|e| format!("{}: {e}", dir.display()).into())
         }
-        ("build", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
-        ("pack", None) if (2..=MAX_PIECES).contains(&pieces) => pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into()),
+        ("pack", None) if (2..=MAX_PIECES).contains(&pieces) => {
+            pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into())
+        }
+        ("build" | "pack", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
         ("verify", None) => Ok(verify(&Tables::open(&dir)?, samples)?),
         ("probe", Some(fen)) => {
             let p: Position = fen.parse()?;
@@ -116,10 +118,11 @@ pub fn build(dir: &Path, pieces: usize, threads: usize) -> std::io::Result<()> {
 /// every position back before that file gets its name.
 fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
     let start = Instant::now();
-    let raw = Map::open(&file_name(dir, pieces))?;
+    let source = file_name(dir, pieces);
+    let raw = Map::open(&source).map_err(|e| crate::about(&source, e))?;
     let positions: usize = Balance::all(pieces).iter().map(Balance::size).sum();
     if raw.bytes().len() != HEADER + positions || raw.bytes()[..HEADER] != header(pieces) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a valid table file"));
+        return Err(crate::about(&source, std::io::Error::new(std::io::ErrorKind::InvalidData, "not a valid table file")));
     }
     let values = &raw.bytes()[HEADER..];
     let path = packed_name(dir, pieces);
@@ -568,6 +571,7 @@ mod tests {
         }
         let tables = Tables::open(&dir).unwrap();
         assert_eq!(tables.max_pieces(), 4);
+        assert_eq!(Tables::open_to(&dir, 3).unwrap().max_pieces(), 3);
         assert_eq!(answers(&tables), raw);
         verify(&tables, 200_000).unwrap();
         // The builder goes on from packed files.

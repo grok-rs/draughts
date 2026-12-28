@@ -13,7 +13,8 @@
 //!
 //! A code has 0, 1, 2, 4 or 8 bits, the least that fits; the first position
 //! has the lowest bits of a byte. Numbers are little-endian. A probe is the
-//! index computation of the raw file and three loads.
+//! index computation of the raw file and five loads, four when a block has
+//! one value.
 
 use super::map::Map;
 use super::{HEADER, header};

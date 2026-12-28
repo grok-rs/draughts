@@ -18,8 +18,9 @@
 //! locks, and all processes share the pages. The module `index` numbers the
 //! positions, [`build`] makes the files.
 //!
-//! A file can also be packed, which makes it about a third of the size and
-//! reads as fast; see the module `packed`. The raw file is used if both exist.
+//! A file can also be packed, which makes it about a third of the size, and
+//! the search is as fast with it; see the module `packed`. The raw file is
+//! used if both exist.
 
 pub mod build;
 mod index;
