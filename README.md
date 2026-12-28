@@ -31,16 +31,17 @@ nobody knows yet.
 
 | Question | Short answer |
 |---|---|
-| [**Can it teach itself?**](#how-it-learns) | Yes. Six networks became champion one after the other, from 16 to 24 December 2026. The last one learned from 302 million positions, none from games of people, and takes 71 of 100 points from the hand-written rules it all began with (**+152 ± 14 Elo**) |
+| [**Can it teach itself?**](#how-it-learns) | Yes. Six networks became champion one after the other, from 16 to 24 December 2026. The last one learned from 302 million positions, none from games of people, and takes 71 of 100 points from the same engine with the hand-written evaluation it all began with (**+152 ± 14 Elo**) |
 | [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 32 bugs planted on purpose, none got through |
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
-| [**Can it play endings?**](#endings-what-it-had-to-be-taught) | Not from its own games alone: champion 5 caught a lone king with three in 8 of 500 hard starts. Today the engine wins **all of 312** hard endings if it may think, 92% of them by the shortest way. In a hurry it still lets 22 of 3,120 go |
+| [**Can it play endings?**](#endings-what-it-had-to-be-taught) | Not from its own games alone: champion 5 caught a lone king with three in 8 of 500 hard starts. Today the engine wins **all of 312** hard won endings of four and five pieces with 3.2 million positions a move, 92% of them by the shortest way. With 25,000 it still lets 22 of 3,120 go |
 | [**Is it the best?**](#against-other-engines) | Nobody knows. It beat two engines of 2007 and 2008 by about 100 Elo and has not met the strongest of today |
-| [**What comes next?**](#still-playing) | Champion 7. The engine plays itself around the clock, and the goal is 10 billion positions |
+| [**What comes next?**](#what-comes-next-more-positions-then-champion-7) | Champion 7. The engine plays itself around the clock, and the goal is 10 billion positions |
 
 **Elo** turns points into a distance: 0 is an even match, +8 is 51 points of 100, +152 is 71. **±** is a 95% margin, here and everywhere
-on this page. A **half-move** is a move of one side.
+on this page. A **half-move** is a move of one side. **Positions a move** says how long the engine may think: on a laptop the
+website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 500,000.
 
 <details>
 <summary><b>New to Russian draughts? The rules in six lines</b></summary>
@@ -52,6 +53,7 @@ on this page. A **half-move** is a move of one side.
 - A man that reaches the last row becomes a king. If it gets there while taking, it goes on taking as a king.
 - A king flies: along a diagonal as far as it likes. That makes endings long, and one king surprisingly hard to catch.
 - It is a draw when a position comes for the third time, or when both sides make 15 moves with kings and nothing is taken.
+  Some endings have limits of their own.
 
 </details>
 
@@ -81,7 +83,7 @@ python3 play/play.py
 - **In your own program:** the engine is a Rust library and also speaks a protocol like UCI. One option, `Champion`, loads both networks
   with their settings. [shashki](shashki#protocol) has the commands and an example.
 - **Endgame tables** are optional: the exact result of every position with up to six pieces, 2.7 GB, or 0.75 GB packed. In `shashki`:
-  `target/release/shashki tables build --pieces 6 --out db`. The website plays without them.
+  `target/release/shashki tables build --pieces 6 --out db`.
 
 ## The engine in numbers
 
@@ -92,7 +94,7 @@ Champion 6 with both networks, on one thread of a laptop (Intel Core Ultra 7 155
 | **Looks ahead**, from the start of a game | 10 half-moves in 0.01 s, 15 in 0.1 s, 20 in 0.9 s |
 | **Is ready** to answer | 9 ms after it is started |
 | **Needs** | 54 MB of memory, 16 MB of it for the hash table |
-| **Weighs** | 1.2 MB for the program and 4.8 MB for each of its two networks |
+| **Weighs** | 1.2 MB for the program, after `strip`, and 4.8 MB for each of its two networks |
 | **Is written in** | about 7,000 lines of Rust, without tests and comments |
 | **Knows the moves** | counts all 110,917,189 ways to play the first 11 half-moves in 0.5 s, with the generator that is proved |
 | **Solves puzzles** | finds the first move of 52 of [our 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
@@ -218,11 +220,47 @@ time ("512 wide" means 512 sums for each side):
 | Champion 5, with 4 small layers | 2.3 million | 7.3 million | +153 |
 | Champion 6, 512 wide with 4 small layers | 1.7 million | 5.0 million | +152 |
 
-Champion 6 looks at a quarter to a third of the positions that the hand-written rules get through, and is far stronger. Its double width brought
-nothing against champion 5 at this pace. The speeds are from `shashki bench`, which searches a set of positions; from the start of a game,
+Champion 6 looks at a quarter to a third of the positions that the hand-written rules get through, and is far stronger.  The speeds are from `shashki bench`, which searches a set of positions; from the start of a game,
 with the settings of the website, it is about 3 million a second on the laptop.
 
 </details>
+
+## Can we trust it?
+
+A move generator can be wrong in ways that no test meets: a king that takes a piece twice, a long series of captures listed
+two times. So its Rust text is not only tested. [Verus](proofs) proves for *every* position that it gives exactly the legal moves, and
+[Lean 4](proofs) proves that what Verus was told are the rules of the game:
+
+```mermaid
+flowchart LR
+    W["Rules in words<br>(Russian Wikipedia)"] -- "written down<br>sentence by sentence" --> L["Rules in Lean"]
+    L <-- "proved to be<br>the same" --> V["Rules in Verus"]
+    V -- "proved for<br>every position" --> R["Rust text of<br>the engine"]
+    L -. "2,000,000 positions<br>compared" .-> R
+```
+
+Only the first arrow is a person's word, and the tools themselves are [taken on trust](proofs/README.md#what-is-taken-on-trust).
+A proof that accepts everything would be worthless, so `check.py --bugs` plants 32 bugs, one at a time. Verus rejects them all.
+
+<details>
+<summary><b>Eight of the 32 bugs</b></summary>
+<br>
+
+| In | What was broken | What it would do |
+|---|---|---|
+| `movegen.rs` | `& !captured` left out | a man takes a piece twice |
+| `movegen.rs` | `& !FILE_H` left out | quiet moves wrap around the board, see figure 1 |
+| `movegen.rs` | `>= 4` made `>= 5` | a capture of four pieces is listed twice |
+| `movegen.rs` | the capturing piece left on the board | it blocks its own way |
+| `tables.rs` | one digit of a multiplier | a wrong look-up of a king's moves |
+| `moves.rs` | a shift by 36 for one by 37 | two squares share a bit in a packed move |
+| `board.rs` | `& keep` left out | a captured king leaves its mark |
+| `game.rs` | `>= 3` made `>= 2` | a position seen twice is a draw |
+
+</details>
+
+Search, evaluation and endgame tables are tested, not proved, and no proof can say how strong a program is.
+[What is not proved](proofs/README.md#what-is-not-proved).
 
 ## How it learns
 
@@ -240,7 +278,7 @@ A new network must beat the champion over the board, in pairs of games from the 
 sessions work at once, and any of them can be killed at any moment: they share one storage repository where files are written once, and every
 session works out from their names what to do next.
 
-| Champion | Network | Learned from | What was new |
+| No. | Network | Learned from | What was new |
 |---|---|---:|---|
 | 1 | 128 wide | 14 million positions | a network instead of hand-written rules |
 | 2 | 256 wide | 46 million | wider, trained on a GPU, best of eight |
@@ -261,7 +299,7 @@ truth but is one throw of the dice, and the score $s$ of a search is steady but 
 
 $$y = 0.4\thinspace r + 0.6\thinspace\frac{1}{1 + e^{-s/u}}$$
 
-The unit $u$ is fitted to the games of each generation. A position from inside a search belongs to no game, so its score is all there is.
+The unit $u$ is fitted anew to the games of each round of self-play. A position from inside a search belongs to no game, so its score is all there is.
 
 **The match.** A fixed number of games wastes many of them. The lab uses Wald's [sequential test](lab/stats.py): again and
 again it asks whether "8 Elo better" or "no better" explains the games so far, and it stops when one of them is clearly ahead. After $n$ pairs,
@@ -282,14 +320,16 @@ stays. Details: [lab](lab).
   <img src="assets/ladder-light.svg" alt="Elo over the hand-written evaluation: champion 1 +117, champion 2 +128, champion 3 +119, champion 4 +132, champion 5 +153, champion 6 +152" width="820">
 </picture>
 
-**Figure 4.** Both sides think 20 ms a move and use the same endgame tables. The first network brought most of it. The margins of 1,000 games
+**Figure 4.** Both sides think 20 ms a move and use the same endgame tables, here and in the re-matches below, so these numbers say
+little about endings. The first network brought most of it. The margins of 1,000 games
 overlap from each champion to the next, so it takes longer matches to tell them apart. You can play this ladder again in the
 [quickstart notebook](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart).
 
 The next clear step was the deeper network of champion 5: **+21.4 ± 2.8** in 6,000 games against champion 4. Champion 6 is no stronger
 in such fast games, **−1.0 ± 2.5** against champion 5 in 3,000. It is the one champion that did not win its title in this kind of match. It was chosen
 for its [endings](#a-lost-ending-is-not-over), and for games as the website plays them, without tables and with 500,000 positions a move.
-There it beat the website of 22 December by **+5.2 ± 1.3** in 6,000 games, for 14% more time.
+There it beat the engine that the website had on 22 December, champion 5 with some training on endings, by **+5.2 ± 1.3** in 6,000 games, for 14% more time.
+That counts everything new, both networks and some changes of the search.
 
 <details>
 <summary><b>Re-matches: longer, and nobody is picked by them</b></summary>
@@ -314,20 +354,21 @@ luck explains, and we do not know the reason. A margin covers luck and nothing e
 ### Against other engines
 
 All of the above is Elo between versions of one program. The first matches against others were
-[played by mglaezer](https://github.com/grok-rs/draughts/issues/23), 200 games each, without endgame tables:
+[played by mglaezer](https://github.com/grok-rs/draughts/issues/23), 200 games each, without
+endgame tables, with champion 6 as it was before the work on won endings:
 
 | Champion 6 against | Of | Elo |
 |---|---|---:|
 | Kallisto 4 | 2008 | **+94 ± 20** |
 | KestoG 1.4 | 2007 | **+111 ± 23** |
 
-It used less time than they did. But both are old, and the engines said to be the strongest of today, such as Edeon or Tornado, are sold or cannot be driven by
-another program.
+It used less time than they did. But both are old. Strong engines of today, such as Edeon or Tornado, are out of reach for now: they are sold, or we know no way
+to drive them from another program. A next opponent could be Skifi 0.39, first in the championship of 2019.
 
 ## What failed
 
-Most things did. The [research log](https://www.kaggle.com/code/dromix/russian-draughts-self-play-research-log) has every experiment of the
-training, and three lessons cost a lot of machine time.
+Most things did. The [research log](https://www.kaggle.com/code/dromix/russian-draughts-self-play-research-log) has the experiments of the
+training up to 20 December and the main results since. Three lessons cost a lot of machine time.
 
 **A lower loss is not a stronger network.** The loss is the error of the predictions, measured on positions held back from training. An
 automatic tuner found eight settings that cut it by 5 to 7%. In games they lost 15.4 ± 2.1 Elo together:
@@ -370,14 +411,14 @@ batches, by 15 to 19 Elo in 6,000 games each.
 ## Endings: what it had to be taught
 
 In self-play the tables play the endings, so the network never had to find out how they go. But whoever plays on the website, or
-without 2.7 GB of tables, needs an engine that knows them itself. What plays there today:
+without the tables, needs an engine that knows them itself. What plays there today:
 
 - **With five pieces or fewer** a second network, which has learned from 73.9 million solved boards how long an ending lasts. It says a length and
   not a chance, and both sides ask it.
 - **With six pieces** the side that is winning goes by a few [principles](#a-won-ending-is-not-over-either) and the first network. The other
   side asks the second one what comes after a capture.
 
-The exact tables are teacher and examiner and never play. The exam is a game against a perfect opponent, and its measure is the
+On the website the exact tables never play. They were the teacher, and they are the examiner. The exam is a game against a perfect opponent, and its measure is the
 number of half-moves above the shortest win, or below the longest defence. A win given away counts as 60.
 
 ### An ending solved backwards
@@ -404,8 +445,8 @@ then is a draw:
 
 **Figure 6.** With White to move the lone king is lost on every square, sooner or later. The columns count all positions with
 White to move, so every number is odd. There are two kinds of win: 66% take 7 half-moves or less, mostly a single one, and 29%
-take 15 or more. In 10,704 of the 11,600 positions that are never won the lone king stands on the main road from a1 to h8. The longest win takes
-26 half-moves, and [Lean](proofs) proves that too.
+take 15 or more, at most 25. In 10,704 of the 11,600 positions that are never won the lone king stands on the main road from a1 to h8. With Black to move the longest win
+takes one half-move more, 26, and [Lean](proofs) proves that none takes longer.
 
 <details>
 <summary><b>Why the picture is its own mirror image</b></summary>
@@ -447,7 +488,8 @@ board:
 | 6 | 2,426,085,676 |
 | 7 | 34,243,113,624 |
 
-The tables up to six pieces take a byte for each board, 2.7 GB with some gaps. Black to move needs none of its own, as it is the
+The tables up to six pieces take a byte for each board, 2.7 GB with some gaps. They count to the next capture or move of a
+man, as the draw rule does, and not to the end. Black to move needs none of its own, as it is the
 same board turned round. All boards with up to 12 pieces a side, one side alone included, are 500,995,484,682,338,672,639.
 English draughts has the same board and men, and [Schaeffer et al.](https://doi.org/10.1126/science.1144079) give exactly this
 number for it. A table of them all would fill 500 million disks of a terabyte. The network has 4.8 MB.
@@ -456,8 +498,8 @@ number for it. A table of them all would fill 500 million disks of a terabyte. T
 
 ### Three kings against one
 
-The most famous of these endings is won, but not easily: the lone king flies, and 15 moves without a catch are a draw. Players have known the
-way for generations. It is named after Alexander Petrov, whose [book of 1827](https://ludii.games/details.php?keyword=Shashki) was the first in
+The most famous of these endings is won, but not easily: 15 moves without a catch are a draw. Players have known the
+way for generations. It is called Petrov's triangle, after Alexander Petrov, whose [book of 1827](https://ludii.games/details.php?keyword=Shashki) was the first in
 Russian on this game. Written into the engine, it was all the search needed:
 
 <picture>
@@ -468,15 +510,17 @@ Russian on this game. Written into the engine, it was all the search needed:
 **Figure 7.** Champion 6 on 27 December, still by Petrov's steps: a catch in 21 half-moves against a lone king that knows the exact tables. The two kings given
 at the end are the search's own idea.
 
-| Three kings against one, 22 December, 25,000 positions a move | Won |
+| Starts that need five moves or more, 25,000 positions a move, 22 December | Won |
 |---|---:|
 | Champion 5 alone | 8 of 500 |
 | With Petrov's steps | 788 of 800 |
 | And a small bonus for kings on c5, d6, e3 and f4 | **798 of 800** |
 
 It pays in whole games as well. Champion 5 with such principles, and with a score that fades as the draw comes nearer, beat itself without them by
-10.9 ± 2.4 Elo in 4,000 games without tables. Today the second
-network plays this ending. It needs no steps, and it is quicker.
+10.9 ± 2.4 Elo in 4,000 games without tables, at 25,000 positions a move.
+
+Today the second network plays this ending without the steps. It won all of 800 new starts, on average 0.6 half-moves later than the
+shortest way. The engine before it won 796 of them, 3.1 later.
 
 <details>
 <summary><b>What a principle is, as a theorem</b></summary>
@@ -519,9 +563,7 @@ website had it.
 
 ### A won ending is not over either
 
-Champion 6 won most endings, but too late, and now and then not at all. So on 28 December a loop like
-[karpathy/autoresearch](https://github.com/karpathy/autoresearch) went to work on them: AI agents change the engine, a perfect
-opponent [examines every change](lab/endings/program.md), and one number decides what stays.
+Champion 6 won most endings, but too late, and now and then not at all. So on 28 December AI agents went to work on them in a loop: they change the engine, a perfect opponent [examines every change](lab/endings/program.md), and one number decides what stays.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/race-dark.svg">
@@ -535,7 +577,7 @@ opponent [examines every change](lab/endings/program.md), and one number decides
   <img src="assets/wins-light.svg" alt="Half-moves above the shortest win, before and after: 7.4 and 2.5 with 25,000 positions a move, 3.7 and 0.9 with 100,000, 2.5 and 0.2 with 3.2 million" width="820">
 </picture>
 
-**Figure 10.** Hard endings of four and five pieces with a king, none of them used to choose anything. They are harder than those of figure 8.
+**Figure 10.** Hard endings of four and five pieces with a king, at least 15 half-moves from the end. None of them was used to choose anything.
 
 | Positions a move | Endings | Wins given away | Won by the shortest way |
 |---:|---:|---:|---:|
@@ -553,11 +595,12 @@ code it won all of 143, 135 by the shortest way. It starts afresh for every move
 <summary><b>The principles in words, for players</b></summary>
 <br>
 
-They speak from six pieces on, and in an engine without the second network. There, against a lone king, they cut the waste from 6.2 to 2.4 half-moves.
+They speak from six pieces on, and in an engine without the second network. Without that network a win
+against a lone king comes 2.4 half-moves later than the shortest one, and 6.2 before. With six pieces, beside the network, they are worth about 0.3.
 
 1. **With four pieces, catch at once.** Do not wait for the main road. Where nothing hangs and it is your move, all but 115 of 3.9
    million such positions are won. With three pieces and the lone king on that road, 6 of 7 are not.
-2. **With three kings, count where the lone king can still go**, not which roads you hold. Shut the two double roads to it, put kings on
+2. **With three kings, count where the lone king can still go**, not which roads you hold. Shut the two double roads to it, a7 to g1 and b8 to h2, put kings on
    c5, d6, e3 and f4, then take its last two ways out.
 3. **The leading man runs first**, and while he runs the kings take the double roads.
 4. **The exception:** a single king with men on h4, g5 and h6 mostly cannot win while the lone king holds the main road.
@@ -569,53 +612,17 @@ They speak from six pieces on, and in an engine without the second network. Ther
 - **Six pieces.** Of 368 hard won endings 169 are not won at 25,000 positions a move, about as many as before. [Lessons with six
   pieces](https://github.com/grok-rs/draughts/issues/46) are planned.
 - **In a hurry**, a king and two men against a king and a man: most of the 22 wins given away are this ending.
-- **Nobody knows whether it wins more whole games.** The tests of the pull request played 1,784, level at −0.8 ± 3.5 Elo, but without the main
-  change switched on. And none of 312 is not never: up to 1 in 100 would fit that as well.
-
-## Can we trust it?
-
-A move generator can be wrong in ways that no test meets: a king that takes a piece twice, a long series of captures listed
-two times. So its Rust text is not only tested. [Verus](proofs) proves for *every* position that it gives exactly the legal moves, and
-[Lean 4](proofs) proves that what Verus was told are the rules of the game:
-
-```mermaid
-flowchart LR
-    W["Rules in words<br>(Russian Wikipedia)"] -- "written down<br>sentence by sentence" --> L["Rules in Lean"]
-    L <-- "proved to be<br>the same" --> V["Rules in Verus"]
-    V -- "proved for<br>every position" --> R["Rust text of<br>the engine"]
-    L -. "2,000,000 positions<br>compared" .-> R
-```
-
-Only the first arrow is a person's word, and the tools themselves are [taken on trust](proofs/README.md#what-is-taken-on-trust).
-A proof that accepts everything would be worthless, so `check.py --bugs` plants 32 bugs, one at a time. Verus rejects them all.
-
-<details>
-<summary><b>Eight of the 32 bugs</b></summary>
-<br>
-
-| In | What was broken | What it would do |
-|---|---|---|
-| `movegen.rs` | `& !captured` left out | a man takes a piece twice |
-| `movegen.rs` | `& !FILE_H` left out | quiet moves wrap around the board, see figure 1 |
-| `movegen.rs` | `>= 4` made `>= 5` | a capture of four pieces is listed twice |
-| `movegen.rs` | the capturing piece left on the board | it blocks its own way |
-| `tables.rs` | one digit of a multiplier | a wrong look-up of a king's moves |
-| `moves.rs` | a shift by 36 for one by 37 | two squares share a bit in a packed move |
-| `board.rs` | `& keep` left out | a captured king leaves its mark |
-| `game.rs` | `>= 3` made `>= 2` | a position seen twice is a draw |
-
-</details>
-
-Search, evaluation and endgame tables are tested, not proved, and no proof can say how strong a program is.
-[What is not proved](proofs/README.md#what-is-not-proved).
+- **Nobody knows whether it wins more whole games.** The automatic tests played 1,784, level at −0.8 ± 3.5 Elo, but in them
+  the second network did not yet guide the winning side. And none of 312 is not never: up to 1 in 100 would fit that as well.
 
 ## It composes, too
 
-The combination at the top was found by [puzzles](puzzles), which starts from a beautiful end and plays backwards. Each of the
-[53 puzzles](https://shashki-champion-4.vercel.app/puzzles) has one solution, and for every other white move the program proves that Black can
-hold for ever.
+The combination at the top was found by [puzzles](puzzles), which starts from a beautiful end and plays backwards. For every other white
+move it proves that Black can hold for ever, here and in all of the [puzzles to solve](https://shashki-champion-4.vercel.app/puzzles).
 
-## Still playing
+<a id="still-playing"></a>
+
+## What comes next: more positions, then champion 7
 
 <a href="https://github.com/grok-rs/draughts/tree/stats"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-dark.svg">
@@ -626,21 +633,21 @@ hold for ever.
 [champion 7](https://github.com/grok-rs/draughts/milestones). The count includes 1.18 billion positions from the days of champions 1 to 6. The chart renews
 itself after every finished job.
 
-More than 3 billion of these positions, with the score of the search and the result of the game, are
-[there to download](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions).
+More than 3 billion of these positions are [there to download](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions).
+Each has the score of a search. Those from games also have the result of the game, those from inside a search have none.
 
 Will they make a stronger network? Eight networks were trained to see. With 1.75 billion positions instead of 300 million the loss fell by 7.2%, if the
-training was long enough. None of them has played a game yet, and a lower loss [proves nothing](#what-failed). So
+training was long enough. None of them has played a game yet, and [only games decide](#what-failed). So
 [matches come first](https://github.com/grok-rs/draughts/issues/42), and the [rules for champion 7](https://github.com/grok-rs/draughts/issues/48)
 are written down before it is trained.
 
 ## Open questions
 
-- **How strong is it really?** It has met [two old engines](#against-other-engines), and at unequal time.
+- **How strong is it really?** Only matches against [newer engines](#against-other-engines) can tell.
 - **How often does it lose?** Elo hides that: a win makes up for a loss. It should be counted [from openings that are really
   level](https://github.com/grok-rs/draughts/issues/44).
 - **Pattern tables with a second layer**, as in [Rapfi](https://arxiv.org/abs/2503.13178) for Gomoku. In training they cut
-  the loss by 15%, which proves nothing. The engine cannot play them yet. `patches+16` in [designs.py](lab/designs.py).
+  the loss by 15%. The engine cannot play them yet, so no game has tested them. `patches+16` in [designs.py](lab/designs.py).
 - **Games that start where the search was wrong.** [Tsai et al., 2026](https://arxiv.org/abs/2602.20809) report 77
   Elo over AlphaZero on average, in Go, Othello and Hex. [Self-play](lab/selfplay) can start from given positions, but nothing picks them by that yet.
 - **Is a game with a man less always lost?** Champion 4 lost 2,399 of 2,400 such games against itself, at 20 ms a move and with tables, but for
@@ -652,7 +659,8 @@ are written down before it is trained.
 
 - **Pick something from the [roadmap](https://github.com/grok-rs/draughts/issues?q=is%3Aissue%20state%3Aopen%20label%3Aroadmap).** How fast is the engine [on ARM
   and on a phone](https://github.com/grok-rs/draughts/issues/49)? That needs neither a GPU nor knowledge of the game.
-- **Send a change.** Every pull request plays the old engine against the new one, and 1,600 endings against a perfect opponent, by itself.
+- **Send a change.** A change of the engine is tested by itself in 1,600 endings against a perfect opponent, and a change of the search also in games of the
+  old engine against the new one.
   [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 - **Found something, or have a stronger network?** Open an issue.
 
@@ -671,9 +679,9 @@ are written down before it is trained.
 | [collect](collect) | Keeps the machines playing for the next champion, and counts the positions |
 | [play](play) | The board in the browser, on your own computer or as a website |
 
-The [changelog](CHANGELOG.md) says what is new. [notes.md](lab/notes.md) is the diary of the lab, with the numbers behind this page.
-[counts.py](lab/counts.py) counts the board, the positions and figure 6 again, from the rules and without the engine. The figures are drawn
-by [charts.py](lab/charts.py) and [films.py](lab/films.py), which say where their numbers come from.
+The [changelog](CHANGELOG.md) says what is new. [notes.md](lab/notes.md) is the diary of the lab, with most of the numbers behind this page.
+[counts.py](lab/counts.py) counts the board, the positions and figure 6 again, from the rules and without the engine. Figures 1 to 10 are drawn
+by [charts.py](lab/charts.py) and [films.py](lab/films.py), which say where their numbers come from, and figure 11 by [growth.py](collect/growth.py).
 
 ## Papers
 

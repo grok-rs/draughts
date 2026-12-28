@@ -31,7 +31,7 @@ UNDER = {1: "14 M positions", 2: "46 M", 3: "150 M", 4: "152 M", 5: "302 M, deep
 
 # Endings of three to five pieces against a perfect opponent, 100,000 nodes a move, 120 games each, 23 December 2026: half-moves
 # lost against perfect play, a win given away counting as 60, with the 95% margin. The website's engine of 22 December, champion 6.
-ENDINGS = {"Before": (6.22, 1.38), "Champion 6": (1.08, 0.47)}
+ENDINGS = {"Lost endings: given up too early": ((6.22, 1.38), (1.08, 0.47)), "Won endings: won too late": ((7.38, 2.69), (5.25, 1.60))}
 
 # Won endings with kings, four and five pieces, at least 15 half-moves from the end (17 for the last), against a perfect opponent, 28
 # December 2026: positions a move, endings, half-moves above the shortest win with the 95% margin, a win given away counting as 60,
@@ -101,7 +101,8 @@ def endings(theme):
     c = Chart(theme, "Lost endings: how much earlier than the longest defence", "Half-moves on average, against a perfect opponent, with 95% margins. Lower is better, 0 is perfect",
               "Half-moves given away in lost endings: 6.2 before, 1.1 with champion 6")
     c.scale(276, 84, range(0, 9, 2))
-    for side, color, (name, (value, margin)) in zip((-70, 70), ("old", "bar"), ENDINGS.items()):
+    lost = ENDINGS["Lost endings: given up too early"]  # the won ones are of 24 December, see WINS for later
+    for side, color, name, (value, margin) in zip((-70, 70), ("old", "bar"), ("Before", "Champion 6"), lost):
         c.bar(428 + side, value, margin, f"{value:.1f}", color)
         c.text(428 + side, 298, name, size=13, anchor="middle")
     c.text(428, 318, "100,000 positions a move, 120 endings", "soft", 12, "middle")
