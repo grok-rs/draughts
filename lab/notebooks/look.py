@@ -171,7 +171,7 @@ def say(text, name=None, update=False):
 
 def finding(text, but=""):
     """What a result says, in one sentence with number and margin, and what speaks against it. For words that the run decides."""
-    put(f'<div class="lk-say"><b>Finding:</b> {text}{f"<span class=lk-but><b>But:</b> {but}</span>" if but else ""}</div>', f"Finding: {text} But: {but}")
+    put(f'<div class="lk-say"><b>Finding:</b> {text}{f"<span class=lk-but><b>But:</b> {but}</span>" if but else ""}</div>', f"Finding: {text}" + (f" But: {but}" if but else ""))
 
 
 def glance(rows):

@@ -29,7 +29,7 @@ nobody knows yet.
 
 | Question | Short answer |
 |---|---|
-| [**Can it teach itself?**](#how-it-learns) | Yes. The lab played over 900 million positions against itself, and six champions came out of it. The last one learned from 302 million of them, none by people, and takes 71 of 100 points from the hand-written rules it all began with (**+152 ± 15 Elo**) |
+| [**Can it teach itself?**](#how-it-learns) | Yes. The lab played over 900 million positions against itself, and six champions came out of it. The last one learned from 302 million of them, none by people, and takes 71 of 100 points from the hand-written rules it all began with (**+152 ± 14 Elo**) |
 | [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 32 bugs planted on purpose, none got through |
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
@@ -56,7 +56,7 @@ nobody knows yet.
 | [**Play champion 6**](https://shashki-champion-4.vercel.app) | A board in the browser, with openings, handicaps and a position editor | nothing |
 | [**Play online**](https://shashki-champion-4.vercel.app/online) | Games with a friend or a stranger, watching, and nine bots | nothing, not even an account |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve a puzzle, replay the climb below | a Kaggle account to run it |
-| [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about half an hour without a GPU | a Kaggle account to run it |
+| [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about 35 minutes without a GPU | a Kaggle account to run it |
 | [**Research log on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-self-play-research-log) | What worked, what did not, and how we know | nothing |
 
 On your own computer, with Rust 1.100 and Python 3.10 or newer:
@@ -330,8 +330,9 @@ is asked about what the search finds behind them, mostly after bad moves: in 48%
 few, so games still decide.
 
 **More of the same games did not help.** Champion 3 stayed champion while 543 million more positions were played. 46 networks, trained on
-the newest 150 million of them, all failed to beat it. What did it was another kind of position: learning from those inside the search was
-the one change of the recipe that won, and it made champion 4.
+the newest 150 million positions, as many as champion 3 had learned from, all failed to beat it. Whether a larger amount helps was not
+tested. What did it was another kind of position: learning from those inside the search was the one change of the recipe that won, and it
+made champion 4.
 
 **A quick test can throw out the best idea.** The design of champion 5 was first tried like any other experiment, with five minutes of
 training. It lost 18.8 ± 5.8 Elo. Given 300 million positions and 110,000 steps, all four seeds beat plain twins trained on the same

@@ -1,11 +1,12 @@
 # Changelog
 
 What players, and people who use the engine, the networks or the positions, notice. Newest first. There are no version numbers:
-the engine is known by its champion and by the commit. "Waiting" is on `main`, but not on the
-[website](https://shashki-champion-4.vercel.app) yet.
+the engine is known by its champion and by the commit. What concerns the engine is on the [website](https://shashki-champion-4.vercel.app).
 
-## Waiting for the website
+## 28 December 2026
 
+- **Kaggle:** the three public notebooks are written anew, with boards that move, charts to point at, and one structure: the answer
+  first, then data, method, results and limits.
 - **Website:** champion 6 wins won endings of up to five pieces sooner. At 100,000 positions and more it takes the shortest way in
   135 of 143 hard ones, before in 112. A move in such an ending takes about a fifth longer than before, 0.6 seconds on average.
 - **Engine:** won endings of up to five pieces are won sooner: with 100,000 positions a move 0.9 half-moves later than the shortest

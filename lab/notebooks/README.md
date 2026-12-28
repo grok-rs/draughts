@@ -2,8 +2,8 @@
 
 | Notebook | Kind | Question it answers | Time on Kaggle |
 |---|---|---|---|
-| [quickstart.ipynb](quickstart.ipynb) | tutorial and benchmark | What can the engine do, and how strong is each champion? | about 40 minutes |
-| [train.ipynb](train.ipynb) | a machine learning project from start to end | Can a network learn the game from nothing, and beat its teacher? | about 40 minutes |
+| [quickstart.ipynb](quickstart.ipynb) | tutorial and benchmark | What can the engine do, and how strong is each champion? | about 30 minutes, estimated |
+| [train.ipynb](train.ipynb) | a machine learning project from start to end | Can a network learn the game from nothing, and beat its teacher? | about 35 minutes, estimated |
 | [research.ipynb](research.ipynb) | research report | What made the network stronger, what did not, and how do we know? | under a minute |
 
 They are published on [Kaggle](https://www.kaggle.com/dromix) and stand here without their output. `kaggle.ipynb` and `colab.ipynb` are
