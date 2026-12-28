@@ -68,8 +68,9 @@ curl -L --create-dirs -o shashki/nets/champion.bin $hub/champion6.bin -o shashki
 python3 play/play.py
 ```
 
-Optional: endgame tables, the exact result of every position with up to six pieces, worked out backwards from the end (2.7 GB, takes
-minutes). The matches of the lab use them, the website does not. In `shashki`: `target/release/shashki tables build --pieces 6 --out db`
+Optional: endgame tables, the exact result of every position with up to six pieces, [worked out backwards from the
+end](#an-ending-solved-backwards) (2.7 GB, takes minutes). The matches of the lab use them, the website does not. In `shashki`:
+`target/release/shashki tables build --pieces 6 --out db`
 
 ## The engine in numbers
 
@@ -99,9 +100,42 @@ moves all of them at once and looks at who is still there:
   <img src="assets/bits-light.svg" alt="A white position of nine men. All of them step up and to the left at once while the bits of the word turn by seven places. Four that would land on another piece disappear, then one that left the board. Four quiet moves remain" width="820">
 </picture>
 
-**Figure 1.** A line of [movegen.rs](shashki/src/movegen.rs) at work: `men.rotate_left(7) & empty & !FILE_H`. A rotation by 1 is the
-step to the right, and turning the other way round goes down. Jumps are the same trick twice: an enemy next to you, and nothing
-behind it. That this holds on all 32 squares is [proved](proofs), like the rest of the move generator.
+**Figure 1.** A line of [movegen.rs](shashki/src/movegen.rs) at work: `men.rotate_left(7) & empty & !FILE_H`. A rotation by 1 is
+the step to the right, and turning the other way round goes down. `FILE_H` is a word with the bits of the four squares on the
+h-file, and `& !FILE_H` keeps only the men who do not stand there. A step to the left never ends on the h-file, the right edge
+of the board. So a man found there has stepped off on the left, and the rotation has brought him in again on the right. Jumps
+are the same trick twice: an enemy next to you, and nothing behind it. That this holds on all 32 squares is [proved](proofs),
+like the rest of the move generator.
+
+<details>
+<summary><b>Why one rotation fits every square, and why the mask has to stay</b></summary>
+<br>
+
+Let a square be $u$ steps up to the right and $v$ steps up to the left from a1, with $v$ below zero for steps down to the right.
+Its bit is
+
+```math
+b(u, v) = (28 + u + 7v) \bmod 32
+```
+
+A step up to the right adds 1 to that number and a step up to the left adds 7, wherever the man stands. To add the same to the
+number of every bit, modulo 32, is to rotate the word.
+
+**No two squares share a bit.** They would if $u + 7v$ differed by a multiple of 32. That happens 8 rows straight up, 8 files to
+the right and 2 rows down, and at sums and differences of these two, and all of them are off the board. It is as if the same
+board stood again behind each edge, on the left and right 2 rows higher or lower. So a man who leaves a3 to the left comes in on
+h2.
+
+**While a step is a rotation of 32 bits, the mask has to stay.** A rotation only shuffles the bits, and each of them is a
+square. Who steps off the board has to land on one, whatever the numbering. Only 64 of the 1,024 pairs of steps $(a, b)$ give
+each square a bit of its own, $(1, 7)$ among them.
+
+**A wider word can do without.** Give the steps the numbers $a$ and $b$ again, but shift the word instead of turning it, so that
+who steps off can fall into a bit that is no square. Of all layouts of this kind the smallest where that never fails has 35
+bits, 3 of them unused, and steps of 4 and 5. Arthur Samuel's program had it [in 1959](https://doi.org/10.1147/rd.33.0210), on a
+machine with words of 36 bits. [counts.py](lab/counts.py) tries them all.
+
+</details>
 
 ## How it looks ahead
 
@@ -344,6 +378,116 @@ has one more stage, the roads from a3 to f8 and from c1 to h6. The two kings giv
 It then takes 10.9 moves on average, where a perfect player needs 9.6. The same ending is also solved in [Lean](proofs): White forces the end
 within 26 half-moves, or the lone king is safe for ever.
 
+### An ending solved backwards
+
+How does one know what a perfect player needs? Not by searching ahead, but from the end. Let $d(p)$ be the number of half-moves
+that position $p$ still lasts when both sides play their best, and let $p \to q$ be a move:
+
+```math
+d(p) = \begin{cases}
+0 & \text{without a move} \\[4pt]
+1 + \min\limits_{p \to q} d(q) & \text{over the winning moves} \\[4pt]
+1 + \max\limits_{p \to q} d(q) & \text{if all moves lose}
+\end{cases}
+```
+
+Who has no move has lost. Who has a move that wins takes the quickest, and who has only moves that lose takes the longest way.
+First come all positions with $d = 0$, from them those with $d = 1$, and so on, until a step finds nothing new. What is left
+then is a draw:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/wave-dark.svg">
+  <img src="assets/wave-light.svg" alt="Three white kings stand on b2, d4 and f6. The other squares fill with the half-moves a lone king there can hold out: 1 where it is taken at once, 21 on most of the road from b8 to h2, 23 on a3 and c1. Beside it the number of solved positions of three kings against one grows from 56,848 to 132,240 of 143,840" width="820">
+</picture>
+
+**Figure 8.** With White to move the lone king is lost on every square, sooner or later. The columns count all positions with
+White to move, so every number is odd. There are two kinds of win: 66% take 7 half-moves or less, mostly a single one, and 29%
+take 15 or more. Only 5% are in between. In 10,704 of the 11,600 positions that are never won the lone king stands on the main
+road, which is why the first step in figure 7 is to take it.
+
+<details>
+<summary><b>What a principle is, as a theorem</b></summary>
+<br>
+
+The numbers $d$ fill a table, and nobody carries a table in his head. A principle is a smaller thing: a whole number
+$V(p) \ge 0$ that can be read off the board and says how much is still to do.
+
+**Theorem.** Give each position of some set such a number, 0 only where the game is won. If from each with $V(p) > 0$ the winner
+can force, within $k$ half-moves and whatever the other side does, one with a smaller $V$, then he wins, and
+
+```math
+d(p) \le k \cdot V(p)
+```
+
+*Proof*, by induction on $V(p)$. For 0 the game is won. Otherwise he forces a position $q$ with $V(q) \le V(p) - 1$ within $k$
+half-moves, and from there needs at most $k \cdot (V(p) - 1)$ more. ∎
+
+He never has to look further ahead than $k$. The length $d$ itself is such a $V$, with $k = 1$. The art is to find one that fits
+into a sentence. In other fields such a $V$ is called a ranking function or a Lyapunov function.
+
+**Petrov's steps are such a principle.** Let $V$ be the number of steps in figure 7 that are still to do, from 4 to 1, where 1
+also stands for a king already given. In all 194,792 won positions of up to three kings against one, the next step or a later
+one can be forced: the first within 5 half-moves, then within 15, 11 and 10. Together that is a win within 41, where the best
+play needs 26 at most. But 30 half-moves of kings without a capture are a draw. So the steps alone do not promise a win in time,
+and the search has to find a short way through them. The [research on endings](lab/endings/program.md) looks for more principles
+of this kind.
+
+</details>
+
+<details>
+<summary><b>Why the picture is its own mirror image</b></summary>
+<br>
+
+A king does not know up from down. So a position of kings may be mirrored in the main road, turned round, or both, and lasts as
+long as before. The three kings of figure 8 all stand on the main road. The mirror leaves them where they are, and the numbers
+on its two sides have to agree.
+
+How many positions of three kings against one are really different, then? By Burnside's lemma as many as the four symmetries,
+the one that does nothing included, leave unchanged on average:
+
+```math
+\frac{143{,}840 + 952 + 0 + 0}{4} = 36{,}198
+```
+
+Only the mirror in the main road leaves any unchanged. The lone king then stands on one of the 8 squares of the road, and the
+others are three more on it, or one and a pair of mirror images: $8 \cdot (35 + 7 \cdot 12) = 952$.
+
+</details>
+
+<details>
+<summary><b>How many positions there are</b></summary>
+<br>
+
+Give each square a factor with a term for everything that can stand there: 1 for nothing, $x$ for a white piece, $y$ for a black
+one. Most squares can hold a man or a king of either side, which makes $1 + 2x + 2y$. But a white man never stands on the last
+row, where he is a king, nor a black one on the first. The product of all 32 is
+
+```math
+(1 + 2x + y)^4 \, (1 + 2x + 2y)^{24} \, (1 + x + 2y)^4
+```
+
+Multiplied out, the number before $x^w y^b$ is that of all boards with $w$ white and $b$ black pieces. With both sides on the
+board:
+
+| Pieces | Boards |
+|---:|---:|
+| 2 | 3,488 |
+| 3 | 196,032 |
+| 4 | 6,209,316 |
+| 5 | 139,450,808 |
+| 6 | 2,426,085,676 |
+| 7 | 34,243,113,624 |
+
+The tables up to six pieces take a byte for each board, 2.7 GB with some gaps. They count to the next capture or move of a man
+and not to the end, as the draw rule does. Black to move needs none of its own, as it is the same board turned round. Seven
+pieces would take 34 GB more. All boards with up to 12 pieces a side, one side alone included, are 500,995,484,682,338,672,639.
+English draughts has the same board and men, and [Schaeffer et al.](https://doi.org/10.1126/science.1144079) give exactly this
+number for it. A table of them all would fill 500 million disks of a terabyte. The network has 4.8 MB.
+
+</details>
+
+[counts.py](lab/counts.py) counts all this again, from the rules and without the engine, in about a minute.
+
 ## Can we trust it?
 
 A move generator can be wrong in ways that no test meets: a king that takes a piece twice, a long series of captures listed
@@ -414,8 +558,9 @@ rules and publishes its failures, a star helps others to find it.**
   <img src="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-light.svg" alt="How the number of positions collected from self-play grows" width="820">
 </picture></a>
 
-**Figure 8.** The engine plays itself around the clock on free Kaggle machines, and for a smaller part on Google Colab, for the next
-champion. Whether billions of positions help a larger network is not known yet. The chart renews itself after every finished job.
+**Figure 9.** The engine plays itself around the clock on free Kaggle machines, and for a smaller part on Google Colab, for the
+next champion. Whether billions of positions help a larger network is not known yet. The chart renews itself after every
+finished job.
 
 ## What is where
 
@@ -449,7 +594,8 @@ More in [program.md](lab/program.md) and [notes.md](lab/notes.md). The method of
 [karpathy/autoresearch](https://github.com/karpathy/autoresearch), the design of champion 5 is close to
 [DarkHorse](https://github.com/CheckersGuy/DarkHorse) for English draughts.
 
-The figures are drawn by [charts.py](lab/charts.py) and [films.py](lab/films.py), which hold their numbers and where they come from.
+The figures are drawn by [charts.py](lab/charts.py) and [films.py](lab/films.py), which hold their numbers and where they come
+from. [counts.py](lab/counts.py) counts what is said about the board and the number of positions.
 
 ## Licence
 
