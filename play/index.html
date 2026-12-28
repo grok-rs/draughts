@@ -408,7 +408,7 @@ function render(){
 let offered=false, tall=false;
 function replies(){
   const box=$("replies"), at=node;
-  box.hidden=$("deeper").hidden=!exploring; $("reached").textContent="";
+  box.hidden=$("deeper").hidden=$("settle").hidden=!exploring; $("reached").textContent="";
   // The taller list has its room only while it is shown: "Shorter" cannot be reached anywhere else.
   $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.

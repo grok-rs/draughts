@@ -105,6 +105,8 @@ aside #stars button.on { color:var(--mark); }
 .match #reached {margin-left:auto;white-space:nowrap}
 .match #deeper:not([hidden]) {display:flex;flex:none;align-items:center;gap:4px;font-size:13px}
 .match #deeper button {width:auto} .match #deeper button,.match #proving #settle {padding:2px 7px;font-size:13px}
+/* The row keeps its height while its buttons are hidden, for the same reason. */
+.match #proving .row {min-height:25px}
 .match #deeper .running {outline:2px solid #364426;outline-offset:1px}
 .match #replies p {display:flex;justify-content:space-between;align-items:baseline;gap:6px}
 .match #replies p span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

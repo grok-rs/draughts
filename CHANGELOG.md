@@ -24,6 +24,7 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
 - **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
   22 beside "Prove" search the moves of the position on the board deeper. A proved win keeps its place when the list is sorted.
+  "Prove" is shown only while exploring.
 
 ## 27 December 2026
 
