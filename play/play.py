@@ -273,13 +273,13 @@ class Handler(BaseHTTPRequestHandler):
             if fen is not None and not FEN.fullmatch(fen):
                 raise ValueError("not a position")
             if self.path == "/line":
-                return self.answer(200, "application/json", json.dumps(replay(self.server.engine, fen, moves)).encode())
+                return self.answer(200, "application/json", json.dumps(replay(self.server.rules, fen, moves)).encode())
             if not all(isinstance(m, str) and MOVE.fullmatch(m) for m in moves):
                 raise ValueError("not a list of moves")
             if self.path == "/prove":
                 if moves or not fen or request["side"] not in ("W","B"):
                     raise ValueError("Check the initial position before playing")
-                canonical = self.server.engine.state([],fen)["fen"]
+                canonical = self.server.rules.state([],fen)["fen"]
                 verdict, nodes = survival.solve(canonical,request["side"])
                 if nodes is not None:
                     self.server.proofs[canonical,request["side"]] = verdict,nodes
@@ -290,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 if result is None:
                     return
             elif self.path == "/state":
-                result = self.server.engine.state(moves, fen)
+                result = self.server.rules.state(moves, fen)
             elif self.path == "/go":
                 result = self.choose(moves,fen,request)
             else:
@@ -300,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
             self.answer(400, "application/json", json.dumps({"error": str(error)}).encode())
 
     def choose(self, moves, fen, request):
-        engine = self.server.engine
+        engine = self.server.rules
         state = engine.state(moves,fen)
         if state["result"] != "*":
             raise ValueError("Game already finished")
@@ -322,11 +322,13 @@ class Handler(BaseHTTPRequestHandler):
             book = [m for m in self.server.book.get(state["fen"],[]) if m in state["moves"]]
             if book:
                 return {"move":random.choice(book),"source":"Opening book"}
+        # A short search, an estimate or the answer to a puzzle, does not wait for the thought about a move.
+        engine = self.server.estimates if "nodes" in request else self.server.engine
         return engine.go(moves,fen,min(max(int(request["ms"]),10),60000))
 
     def puzzles(self, request):
         puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []
-        with self.server.engine.lock:
+        with self.server.ratings:
             ratings = json.loads(RATINGS.read_text()) if RATINGS.exists() else {}
             if self.path == "/list":
                 return {"puzzles": puzzles, "ratings": ratings}
@@ -373,7 +375,9 @@ def main():
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
-    server.rules = Engine({})
+    server.rules = Engine({"Hash": 1})
+    server.estimates = Engine(options | {"Threads": 1, "Hash": 32})
+    server.ratings = threading.Lock()
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

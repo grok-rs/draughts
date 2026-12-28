@@ -7,6 +7,7 @@ the engine is known by its champion and by the commit. "Waiting" is on `main`, b
 ## Waiting for the website
 
 - **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
+- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
 
 ## 27 December 2026
 

@@ -60,7 +60,7 @@ def build(stand_ins=False):
         [{k: p[k] for k in ('id','fen','moves','ideas','length','locked')} for p in puzzles], separators=(',',':')))
     page = (PLAY/'puzzles.html').read_text()
     for a, b in [('ask("/list", {})', 'fetch("/puzzles.json").then(r => r.json()).then(puzzles => ({puzzles, ratings: null}))'),
-                 ('ms: 400', 'nodes: 25000')]:
+                 ('ms: 400, nodes: 25000', 'nodes: 25000')]:
         assert page.count(a) == 1
         page = page.replace(a, b)
     (OUT/'public/puzzles.html').write_text(linked(page))

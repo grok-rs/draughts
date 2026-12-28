@@ -100,7 +100,7 @@ async function play(text) {
     if (mine !== run) return;
     if (text !== line[k]) {
       say(() => T("Looking for Black's answer…"));
-      const a = await ask("/go", {fen: puzzle().fen, moves, ms: 400});
+      const a = await ask("/go", {fen: puzzle().fen, moves, ms: 400, nodes: 25000});
       if (mine !== run) return;
       await Promise.all([wait(500), board.still]);
       moves.push(a.move); await show(false, mine);
