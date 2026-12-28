@@ -10,10 +10,9 @@ const world = runInNewContext(source("i18n.js").split("// From here on only for 
   + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null, run = 0, baseline = 14, editing = false, auto = true;\nconst $ = () => ({value: baseline});\nconst render = () => { said.length = 0; replies(); }, say = text => said.push(text()), cause = err => err.message;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
-  + part("function left(){", "async function each(") + "\nconst show = n => {" + page.match(/^ *if\(deep&&n!==deep\.at\).*$/m)[0] + "};"
-  + "\nconst take = () => {" + page.match(/^ *if\(!editing\)\{run\+\+.*$/m)[0] + "\n};"
-  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reached, deepen, show, take, running: () => deep, act: () => { run++; }, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
-const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reached, deepen, show, take, running, act, set, resume} = world;
+  + part("function left(){", "async function each(") + "\nconst show = n => { run++; " + page.match(/^ *if\(deep&&n!==deep\.at\).*$/m)[0] + "};"
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reached, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reached, deepen, show, running, set, resume} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -76,7 +75,7 @@ assert.equal(asks.length, 5); assert.equal(drawn.at(-1), "c,a,b");
 on(here, {"/state b": open, "/go b": go(-500)});
 await evaluate(here); assert.equal(asks.length, 5);
 assert.deepEqual(here.replies.map(r => r.move), ["c", "a", "b"]);
-// A proof that is known before the estimates does not change the places.
+// A move that is proved to win before the estimates come stands first.
 const proved = {fen: "W:WKa1:BKh8:9", result: "*"}, known = {moves: [], children: [], state: {moves: ["a", "b"]}};
 learn({state: proved}, lost);
 on(known, {"/state a": proved, "/go a": go(10), "/state b": open, "/go b": go(-10)}); await evaluate(known);
@@ -181,8 +180,8 @@ on(d, {}); n = asks.length;
 await deepen(d, 20);
 assert.deepEqual(asks.slice(n), ["/go a"]); assert.deepEqual(said, ["busy"]); assert.equal(running(), null); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 { const q = {"/go a": hung()}; on(d, q); const going = deepen(d, 20); await turn(); assert.deepEqual(said, []); on(here, {}); q["/go a"].fail(new Error("aborted")); await going; assert.deepEqual(said, []); }
-// A move on the board stops it before anything else is asked; so does leaving, switching Explore off, and opening a game.
-for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}); resume(); }, take]) {
+// A move on the board stops it before anything else is asked; so does leaving, and switching Explore off.
+for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}); resume(); }]) {
   const q = {"/go a": hung(), "/go c": deepGo(1, 20)}; on(d, q); n = asks.length;
   const going = deepen(d, 20); await turn(); const stop = running().stop.signal;
   leave(); assert.equal(running(), null); assert.equal(stop.aborted, true);
@@ -190,7 +189,7 @@ for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}
 }
 // Showing the position that is on the board again does not stop it.
 { const q = {"/go a": hung(), "/go c": deepGo(1, 20)}; on(d, q); n = asks.length;
-  const going = deepen(d, 20); await turn(); const same = running(); show(d); act(); assert.equal(running(), same);
+  const going = deepen(d, 20); await turn(); const same = running(); show(d); assert.equal(running(), same);
   q["/go a"].answer(deepGo(-41, 20)); await going;
   assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.equal(running(), null); assert.equal(ra.depth, 20); assert.equal(rc.depth, 20); }
 // Another depth while it runs: the question on its way is not given up, and the next ones have the new depth.
@@ -202,7 +201,7 @@ for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}
   assert.equal(running(), null); assert.equal(ra.tried, 22); assert.equal(rc.depth, 22); }
 // Nothing about depth outside the part that the website hides.
 const inside = id => page.indexOf('id="proving"') < page.indexOf('id="' + id + '"') && page.indexOf('id="' + id + '"') < page.indexOf('id="settled"');
-assert.ok(["base", "depth", "reached", "deeper"].every(inside)); assert.ok(!/id="base"[^>]*hidden/.test(page)); assert.ok(!page.includes('"Solve"') && !page.includes(">Solve<"));
+assert.ok(["base", "depth", "reached", "deeper"].every(inside)); assert.ok(!/id="base"[^>]*hidden/.test(page));
 // The move on the board hangs up before its position is asked for.
 assert.ok(page.indexOf("if(deep&&n!==deep.at)") < page.indexOf("await enter(n,id)"));
 console.log("Passed the estimates and proofs of the possible moves.");

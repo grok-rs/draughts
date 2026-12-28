@@ -16,7 +16,7 @@
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
       <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="proving"><div id="base"><label title="Every move of every position is searched this many plies deep.">Baseline depth<select id="depth"><option>12</option><option selected>14</option><option>16</option></select></label><small id="reached" title="How deep the moves of this position were searched"></small></div><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button><span id="deeper" hidden><span title="Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.">Deeper</span><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span></div>
+      <div id="proving"><div id="base"><label title="The moves of a position are searched this many plies deep when it is first explored.">Baseline depth<select id="depth"><option selected>14</option><option>16</option></select></label><small id="reached" title="How deep the moves of this position were searched"></small></div><div class="row"><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds. While exploring also for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button><span id="deeper" hidden><span title="Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.">Deeper</span><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span></div>
       <p id="settled" aria-live="polite"></p></div>
       <div id="moves">
         <div id="replies" aria-label="Possible moves" hidden><p><span></span><button id="tall"></button></p></div>
@@ -241,8 +241,8 @@ async function think(){
 // Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
-// For each move of a deeper search. A search of a position that was left still runs in play.py: with four questions of 1.5 s behind it
-// the next list stays under LATE.
+// For each move of a deeper search. A search of a position that was left still runs in play.py: with the four questions of 1.5 s of the
+// next position behind it, that list stays under LATE. Not when a position between them was only passed.
 const DEEP=8000;
 // Explore gives a position its `replies`: one {move, state, estimate, proof, line, button, depth, tried} for each possible move.
 // `depth` is how deep the search behind the estimate went, `tried` the depth that a deeper search was asked for.
@@ -331,7 +331,7 @@ function evaluate(at,again){
             // A depth means the same on every computer, and the baseline of 14 takes about as long as the 150 ms before it. The time is only
             // a limit, for a slow computer: eight questions, four of the position just left and four of this one, each within it, stay
             // under LATE. The website searches by nodes.
-            const depth=+$("depth").value, a=await ask("/go",{...about,ms:1500,depth,nodes:25000},within(LATE));
+            const a=await ask("/go",{...about,ms:1500,depth:+$("depth").value,nodes:25000},within(LATE));
             if(unanswered(r))answered(r,a);
           }
         }catch{r.estimate??={kind:"failed"};}
@@ -347,7 +347,7 @@ function evaluate(at,again){
   return own;
 }
 // A deeper search of the moves of one position, one after another: the engine answers one question at a time anyway.
-// `deep` is nothing, or {at, depth, stop} while it runs. show() of another position, left() and take() stop it.
+// `deep` is nothing, or {at, depth, stop} while it runs. show() of another position and left() stop it.
 let deep=null;
 // Only an estimate in men is searched again, also beside "?" and while a proof is looked for.
 const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
@@ -371,8 +371,7 @@ async function deepen(at,depth){
     }catch(err){if(deep!==mine)return;say(()=>cause(err));break;}
     replies();
   }
-  deep=null; arrange(at);
-  if(node===at)replies();
+  deep=null; arrange(at); replies();
 }
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
@@ -533,13 +532,8 @@ $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.d
 // The height of the list of possible moves is the player's choice, not that of the position: nothing moves during play.
 $("tall").onclick=()=>{tall=!tall;replies();tree();};
 for(const b of $("deeper").querySelectorAll("button"))b.onclick=()=>deepen(node,+b.value);
-// The baseline holds for the position on the board too. Its first estimates come first: the list is sorted only when all are in.
-$("depth").onchange=async()=>{
-  const at=node;
-  if(!exploring||over())return;
-  await evaluate(at);
-  if(node===at&&exploring&&!at.estimates)deepen(at,+$("depth").value);
-};
+// The baseline holds for the position on the board too, once its list is shown. A deeper search that runs there is already beyond it.
+$("depth").onchange=()=>{if(exploring&&!over()&&!deep&&node.replies?.every(r=>r.estimate))deepen(node,+$("depth").value);};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");
@@ -719,7 +713,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  if(!editing){run++;auto=false;if(deep){deep.stop.abort();deep=null;}render();}  // the game waits meanwhile
+  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
