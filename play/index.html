@@ -16,8 +16,8 @@
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
       <div class="row"><button id="pause">Pause</button><button id="explore" aria-pressed="false">Explore moves</button></div>
-      <div id="proving"><div id="base"><label title="The moves of a position are searched this many plies deep when it is first explored.">Baseline depth<select id="depth"><option selected>14</option><option>16</option></select><span>plies</span></label><small id="reached" title="How deep the moves of this position were searched"></small></div><div class="row"><span id="deeper" hidden><span title="Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.">Deeper</span><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds, and for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
-      <p id="settled" aria-live="polite"></p></div>
+      <div id="proving"><div id="base"><label title="The moves of a position are searched this many plies deep when it is first explored.">Baseline depth<select id="depth"><option selected>14</option><option>16</option></select><span>plies</span></label></div><div class="row"><span id="deeper" hidden><span title="Searches the moves of this position again, to the depth on the button. Only this position, and up to 8 seconds for each move.">Deeper</span><button value="16">16</button><button value="18">18</button><button value="20">20</button><button value="22">22</button></span><button id="settle" title="Looks for a proof that the position is won, drawn or lost, for up to 10 seconds, and for each move, for up to 3 seconds. Of the game before, only the plies without a capture or a man's move are counted, and no other drawing rule.">Prove</button></div>
+      <small id="reached" title="How deep the moves of this position were searched" hidden></small><p id="settled" aria-live="polite"></p></div>
       <div id="moves">
         <div id="replies" aria-label="Possible moves" hidden><p><span></span><button id="tall"></button></p></div>
         <div id="list" aria-label="Moves and variations"></div>
@@ -353,7 +353,13 @@ let deep=null;
 const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
 // The depth that a deeper search was asked for counts too: one that ended at its time limit is not repeated at every click.
 const due=(at,depth)=>(at.replies||[]).filter(r=>deepens(r)&&Math.max(r.depth||0,r.tried||0)<depth);
-const reached=at=>{const d=(at.replies||[]).filter(deepens).map(r=>r.depth||0), low=Math.min(...d), high=Math.max(...d);return !d.length?"":low===high?""+low:low+"–"+high;};
+// Nothing while every move has the depth that was asked of it: by a deeper search, or else by the baseline as it is set now.
+const reached=at=>{
+  const moves=(at.replies||[]).filter(deepens), asked=r=>Math.max(r.tried||0,+$("depth").value), d=moves.map(r=>r.depth||0), low=Math.min(...d), high=Math.max(...d);
+  if(!moves.some(r=>(r.depth||0)<asked(r)))return "";
+  const of={n:low===high?""+low:low+"–"+high,m:Math.max(...moves.map(asked))};
+  return moves.some(r=>r.tried>(r.depth||0))?T("Time ran out: depth {n} of {m}",of):T("Depth {n} of {m}",of);
+};
 async function deepen(at,depth){
   // Another depth for the search that runs: its question on the way is not given up, because play.py would search it to the end for nobody.
   if(deep?.at===at){deep.depth=depth;replies();return;}
@@ -408,15 +414,15 @@ function render(){
 let offered=false, tall=false;
 function replies(){
   const box=$("replies"), at=node;
-  box.hidden=$("deeper").hidden=$("settle").hidden=!exploring; $("reached").textContent="";
+  box.hidden=$("deeper").hidden=$("settle").hidden=!exploring; $("reached").hidden=true;
   // The taller list has its room only while it is shown: "Shorter" cannot be reached anywhere else.
   $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
-  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&reached(at);
-  if(depths)$("reached").textContent=T("here {n}",{n:depths});
+  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&!deep&&reached(at);
+  if(depths){$("reached").textContent=depths;$("reached").hidden=false;}
   for(const b of $("deeper").querySelectorAll("button")){b.disabled=!ready||!due(at,+b.value).length;b.classList.toggle("running",deep?.depth===+b.value);}
   Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
   box.firstChild.firstChild.textContent=over()?T("The game is over."):(side()==="W"?T("Moves for White, in men"):T("Moves for Black, in men"))+(ready&&all.length?T(", best marked"):" · "+T("evaluating…"));

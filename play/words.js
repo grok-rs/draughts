@@ -37,7 +37,8 @@ const WORDS = {
   "Prove": ["Довести", "Доказать"],
   "Baseline depth": ["Базова глибина", "Базовая глубина"],
   "The moves of a position are searched this many plies deep when it is first explored.": ["Ходи позиції прораховуються на стільки півходів, коли її вперше аналізують.", "Ходы позиции просчитываются на столько полуходов при первом её анализе."],
-  "here {n}": ["тут {n}", "здесь {n}"],
+  "Time ran out: depth {n} of {m}": ["Час вийшов: глибина {n} з {m}", "Время вышло: глубина {n} из {m}"],
+  "Depth {n} of {m}": ["Глибина {n} з {m}", "Глубина {n} из {m}"],
   // After the baseline depth, which is 14 or 16: one form of the word fits both.
   "plies": ["півходів", "полуходов"],
   "How deep the moves of this position were searched": ["На стільки півходів прораховано ходи цієї позиції", "На столько полуходов просчитаны ходы этой позиции"],

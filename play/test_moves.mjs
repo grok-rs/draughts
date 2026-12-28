@@ -157,7 +157,8 @@ assert.ok(sent.filter(q => q.depth).slice(-4).every(q => q.depth === 16 && q.ms 
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["a", 16, undefined], ["b", 15, undefined], ["c", 16, undefined]]);
 // Only an estimate in men is searched deeper: not the end of the game, not a forced win, not a settled move. "?" and "…" from Prove settle nothing.
 const [, , ra, rb, rc] = d.replies;
-assert.equal(reached(d), "15–16"); assert.equal(reached({replies: [ra, rc]}), "16"); assert.equal(reached({replies: [d.replies[0], d.replies[1]]}), ""); assert.equal(reached({}), "");
+// The depth is said only where a move has less than was asked: here b, once the baseline is 16 again.
+assert.equal(reached(d), ""); set(16); assert.equal(reached(d), "Depth 15–16 of 16"); assert.equal(reached({replies: [ra, rc]}), ""); set(14); assert.equal(reached({}), "");
 ra.proof = {verdict: "unknown"}; rb.proof = {verdict: "asking"};
 assert.deepEqual(d.replies.map(deepens), [false, false, true, true, true]);
 // The baseline had 1.5 s for each move and a deeper search has more: b, cut short at 15, can still be searched to 16.
@@ -172,7 +173,7 @@ learn(rb, lost); q18["/go a"].answer(deepGo(-40, 18)); await run18;
 assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.equal(running(), null);
 // Sorted with the proofs when it ends: b is proved to win and stands above the estimates, whatever its own estimate.
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["b", 15, undefined], ["a", 18, 18], ["c", 17, 18]]);
-assert.equal(reached(d), "17–18");
+assert.equal(reached(d), "Time ran out: depth 17–18 of 18");
 // c ended at its limit below 18: the same click asks nothing again.
 n = asks.length; await deepen(d, 18); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 // A failure stops the search, says its cause, and leaves the button to try again; the next search writes the status anew.
