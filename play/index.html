@@ -277,10 +277,10 @@ const proofOf=r=>provable(r)?proofAt(r):undefined;
 const worth=({kind,score,plies},p)=>settles(p)?{loss:9e4,draw:0,win:-9e4}[p.verdict]:
   kind==="failed"?-1e6:kind==="won"?1e5:kind==="drawn"?0:kind==="win"?Math.sign(score)*((plies?1e5:95e3)-Math.abs(score)):score;
 // No move wins a position that is settled as a draw, so an estimate above 0 is neither marked above the draws there nor said to give anything away.
-// Only an estimate in men can be compared, and only if a best move has one too: otherwise `gap` is null. Equal best moves answer alike, whichever of them is proved.
+// Only an estimate in men can be compared, and only if a best move has one too or is a draw, which is worth 0: otherwise `gap` is null. Equal best moves answer alike, whichever of them is proved.
 function compared(all,drawn){
   const cap=drawn?0:Infinity, value=r=>Math.min(worth(r.estimate,proofOf(r)),cap), best=Math.max(...all.map(value));
-  const plain=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r)), any=all.some(r=>value(r)===best&&plain(r));
+  const plain=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r)), any=best===0||all.some(r=>value(r)===best&&plain(r));
   return all.map(r=>({best:value(r)===best,gap:any&&plain(r)?best-value(r):null}));
 }
 // Only a draw from the proof keeps the estimate and gets the mark: it alone is checked a second time.
@@ -491,7 +491,7 @@ $("pause").onclick=()=>{auto=!auto;show(node);};
 $("explore").onclick=()=>{exploring=!exploring;auto=false;show(node);};
 $("rotate").onclick=()=>{below=below==="W"?"B":"W";board.now.below=below;board.draw();};
 // The height of the list of possible moves is the player's choice, not that of the position: nothing moves during play.
-$("tall").onclick=()=>{tall=!tall;replies();};
+$("tall").onclick=()=>{tall=!tall;replies();tree();};
 // Pointing at a possible move shows it on the board. Not for a finger: there the tap that points is the tap that plays.
 $("replies").onpointerover=$("replies").onpointerleave=e=>
   board.point(e.type==="pointerover"&&e.pointerType==="mouse"&&e.target.closest("button")?.value||"");

@@ -58,6 +58,10 @@ for (const proved of [0, 1]) {
   assert.deepEqual(gaps(two), [[true, proved === 0 ? null : 0], [true, proved === 1 ? null : 0], [false, 25]]);
 }
 assert.deepEqual(gaps([reply(80, 8), reply(45, 9), reply(0, 10), reply(-30, 11)], true), [[true, 0], [true, 0], [true, 0], [false, 30]]);
+assert.deepEqual(gaps([{...reply(80, 40), proof: checked}, reply(-30, 41)], true), [[true, null], [false, 30]]);
+assert.deepEqual(gaps([reply(30, 43), {...reply(-90, 44), proof: lost}]), [[false, null], [true, null]]);
+assert.deepEqual(gaps([{...reply(30, 45), proof: {verdict: "asking"}}, {...reply(10, 46), proof: {verdict: "unknown"}}, {...reply(5, 47), proof: {verdict: "win", source: "search"}}]), [[true, 0], [false, 20], [false, null]]);
+assert.deepEqual(gaps([{...reply(0, 48), estimate: {kind: "method", score: 2600}}, reply(6, 49)]), [[true, null], [false, null]]);
 
 // The estimates of a position: asked for once at a time, sorted with the last one, and "No answer" stays.
 const go = score => ({kind: "cp", score, pv: []}), open = {result: "*"};
