@@ -39,8 +39,11 @@ def build(stand_ins=False):
     for asset, digest in files:
         if hashlib.sha256(asset.read_bytes()).hexdigest() != digest:
             raise ValueError(f'Unexpected {asset.name} for {release["name"]}')
+    # Flags from outside would take the place of those in .cargo/config.toml. Without vector instructions the answers are the
+    # same and take ten times as long: on 28 December 2026 that timed out on the server, and no check had seen it.
+    own = {k: v for k, v in os.environ.items() if k not in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS')}
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
-                    '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True)
+                    '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True, env=own)
     # The composer of puzzles goes to the browser, so its messages must not name folders of this machine, wherever this one is.
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown'],
                    cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=. --remap-path-prefix={PLAY.parent}=.'))
