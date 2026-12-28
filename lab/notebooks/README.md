@@ -7,8 +7,8 @@
 | [research.ipynb](research.ipynb) | research report | What made the network stronger, what did not, and how do we know? | under a minute |
 
 They are published on [Kaggle](https://www.kaggle.com/dromix) and stand here without their output. `kaggle.ipynb` and `colab.ipynb` are
-no reading matter: they start a worker of the lab. [look.py](look.py) has the look they share, [pictures.py](pictures.py) the drawings
-that are too long for a page.
+no reading matter: they start a worker of the lab. [look.py](look.py) has the look they share, [pictures/](pictures) the drawings of
+each notebook that are too long for a page.
 
 ## How a notebook is built
 
@@ -38,7 +38,7 @@ A reader decides in one screen whether to go on. So the answer comes first, then
 ## Rules for the code
 
 - Reading from top to bottom is running from top to bottom. *Restart and run all* works, with the same numbers where a seed can give that.
-- A cell does one thing and has at most about 25 lines. What is longer goes to `look.py` or `pictures.py`, with a docstring.
+- A cell does one thing and has at most about 25 lines. What is longer goes to `pictures/`, with a docstring.
 - Cells that only draw are folded on Kaggle. Cells that teach stay open and are written to be read.
 - Numbers in the text come from the run, or name their source and date. Words that depend on a result are made from it.
 - Slow steps say how long they take, show progress, and check what they made with an `assert`.

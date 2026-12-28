@@ -5,6 +5,10 @@
     look.hero("Title", "What it is about", [("+152", "Elo over the rules", "± 15")])
     look.show(fig, [(ax, x, y, "what the pointer reads there")])
     look.film(look.game(fen, moves, "Title", "What to look at", scores=[...]))
+    look.glance([("Question", "..."), ("Answer", "...")])           the table at the top
+    look.finding("Champion 6 wins 71 of 100 points, +152 ± 14 Elo", but="Both sides had endgame tables.")
+
+The charts of matches are here too: `chart` (finding as the title), `dots`, `key`, `even`, `forest`.
 
 Everything is one piece of HTML without scripts and without files from elsewhere, so it looks the same on Kaggle, in Jupyter and
 in a saved page. Pictures that move are SVG with CSS, as in films.py, and stand still for readers who ask for less motion.
@@ -51,20 +55,29 @@ CSS = f"""<style>
 .lk-dot.l span{{left:-4px;transform:none}}
 .lk-dot.t span{{bottom:auto;top:24px}}
 .lk-dot:hover span,.lk-dot:focus span{{display:block}}
-.lk table{{border-collapse:collapse;font-size:13.5px;width:100%;margin:0}}
+.lk .lk-card table{{border-collapse:collapse;table-layout:auto;font-size:13.5px;width:100%;margin:0}}
+.lk .lk-card tr :is(th,td){{text-align:left;vertical-align:top;white-space:normal}}
+.lk .lk-card tr :is(th,td).n{{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}}
+.lk .lk-glance tr td:first-child{{width:118px;color:{SOFT};font-weight:600}}
+.lk .lk-glance tr:last-child td{{border-bottom:0}}
+.lk-say b:first-child{{font-weight:650}}
+.lk-but{{display:block;margin-top:5px;font-size:13.5px;color:{SOFT}}}
 .lk th{{text-align:left;color:{SOFT};font-weight:600;border-bottom:1px solid {AXIS};padding:6px 10px}}
 .lk td{{text-align:left;border-bottom:1px solid {GRID};padding:6px 10px;color:{INK};background:#fff}}
-.lk td.n,.lk th.n{{text-align:right;font-variant-numeric:tabular-nums}}
 .lk-hint{{font-size:12.5px;color:{SOFT};margin:6px 2px 0}}
-@media(max-width:560px){{.lk-hero{{padding:20px}}.lk-hero h1{{font-size:24px}}}}
+@media(max-width:560px){{.lk-hero{{padding:20px}}.lk-hero h1{{font-size:24px}}
+.lk-card{{overflow-x:auto}}.lk-card.wide table{{min-width:600px}}
+.lk-plot,.lk-card>img{{width:720px;max-width:none}}
+.lk-card:has(>.lk-plot,>img)::after{{content:"Move the picture sideways to see all of it.";position:sticky;left:0;display:block;font-size:12.5px;color:{SOFT};margin-top:6px}}}}
 </style>"""
 
 
-def put(inside, plain=""):
-    """Shows a piece of HTML. `plain` is for places that show no HTML."""
+def put(inside, plain="", name=None, update=False):
+    """Shows a piece of HTML. `plain` is for places that show no HTML. What has a `name` can be shown again in its place with `update`."""
     from IPython.display import display
 
-    display({"text/html": f'{CSS}<div class="lk">{inside}</div>', "text/plain": plain or "(a picture)"}, raw=True)
+    more = {"display_id": name, "update": update} if name else {}
+    display({"text/html": f'{CSS}<div class="lk">{inside}</div>', "text/plain": plain or "(a picture)"}, raw=True, **more)
 
 
 def data(content, kind="svg+xml"):
@@ -84,10 +97,12 @@ def use():
     from matplotlib import font_manager
 
     here = {f.name for f in font_manager.fontManager.ttflist}
+    fonts = [f for f in ("Noto Sans", "Open Sans", "Roboto", "DejaVu Sans") if f in here]
     plt.rcParams.update({
-        "figure.dpi": 110, "savefig.dpi": 200, "figure.facecolor": "white", "font.size": 10.5, "font.family": "sans-serif",
-        "font.sans-serif": [f for f in ("Noto Sans", "Open Sans", "Roboto", "DejaVu Sans") if f in here],
-        "axes.unicode_minus": False,
+        "figure.dpi": 110, "savefig.dpi": 200, "figure.facecolor": "white", "font.size": 10.5,
+        "font.sans-serif": fonts or ["DejaVu Sans"],
+        "font.family": fonts or ["sans-serif"],  # all of them by name: a sign that the first one lacks comes from the next
+        "axes.unicode_minus": True, "ytick.alignment": "center",
         "text.color": INK, "axes.labelcolor": SOFT, "xtick.color": SOFT, "ytick.color": SOFT, "axes.edgecolor": AXIS,
         "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False, "axes.grid": True,
         "grid.color": GRID, "grid.linewidth": 0.8, "axes.axisbelow": True, "xtick.major.size": 0, "ytick.major.size": 0,
@@ -96,17 +111,29 @@ def use():
     })  # fmt: skip
 
 
+def fit(fig):
+    """Makes words smaller that would end outside the picture or in the next chart: how wide they are depends on the fonts of the machine."""
+    fig.canvas.draw()
+    pen = fig.canvas.get_renderer()
+    for ax in [None, *fig.axes]:
+        end = fig.bbox.x1 if ax is None else min([a.bbox.x0 for a in fig.axes if a.bbox.x0 > ax.bbox.x1] + [fig.bbox.x1])
+        for text in fig.texts if ax is None else (ax.title, ax._left_title, ax._right_title):
+            while text.get_text() and text.get_window_extent(pen).x1 > end - 8 and text.get_fontsize() > 7:
+                text.set_fontsize(text.get_fontsize() - 0.25)
+
+
 def show(fig, tips=(), alt="", hint=""):
     """Shows a chart on a card. `tips` are places in it, (axes, x, y, text), that say more when the pointer is on them."""
     import matplotlib.pyplot as plt
 
+    fit(fig)
     fig.canvas.draw()
     wide, high = fig.canvas.get_width_height()
     dots = []
     for ax, x, y, text in tips:
         px, py = ax.transData.transform((x, y)) if not hasattr(x, "year") else ax.transData.transform((ax.convert_xunits(x), y))
         left, top = px / wide, 1 - py / high
-        if 0 <= left <= 1 and 0 <= top <= 1:
+        if ax.bbox.expanded(1.01, 1.02).contains(px, py):
             side = (" l" if left < 0.18 else " r" if left > 0.82 else "") + (" t" if top < 0.25 else "")
             dots.append(f'<a class="lk-dot{side}" tabindex="0" style="left:{100 * left:.2f}%;top:{100 * top:.2f}%"><span>{html.escape(text)}</span></a>')
     file = io.BytesIO()
@@ -137,16 +164,105 @@ def numbers(facts):
     put(tiles(facts), "\n".join(f"{f[1]}: {f[0]}" for f in facts))
 
 
-def say(text):
+def say(text, name=None, update=False):
     """One sentence that should not be missed."""
-    put(f'<div class="lk-say">{text}</div>', text)
+    put(f'<div class="lk-say">{text}</div>', text, name, update)
+
+
+def finding(text, but=""):
+    """What a result says, in one sentence with number and margin, and what speaks against it. For words that the run decides."""
+    put(f'<div class="lk-say"><b>Finding:</b> {text}{f"<span class=lk-but><b>But:</b> {but}</span>" if but else ""}</div>', f"Finding: {text} But: {but}")
+
+
+def glance(rows):
+    """The table at the top of a notebook: (what, answer)."""
+    put(f'<div class="lk-card lk-glance"><table>{"".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows)}</table></div>', "\n".join(f"{a}: {b}" for a, b in rows))
 
 
 def table(heads, rows, right=()):
     """A small table. `right` are the columns of numbers."""
     of = lambda tag, i, v: f'<{tag}{" class=n" if i in right else ""}>{v}</{tag}>'
     line = lambda tag, row: "<tr>" + "".join(of(tag, i, v) for i, v in enumerate(row)) + "</tr>"
-    put(f'<div class="lk-card"><table>{line("th", heads)}{"".join(line("td", r) for r in rows)}</table></div>', "\n".join(" | ".join(map(str, r)) for r in rows))
+    put(f'<div class="lk-card{" wide" if len(heads) > 4 else ""}"><table>{line("th", heads)}{"".join(line("td", r) for r in rows)}</table></div>', "\n".join(" | ".join(map(str, r)) for r in rows))
+
+
+def signed(value, digits=1):
+    """+3.0 or −3.0, with a real minus."""
+    return f"{value:+.{digits}f}".replace("-", "\N{MINUS SIGN}") if round(value, digits) else f"{0:.{digits}f}"
+
+
+def span(value, margin, digits=1):
+    return f"{signed(value, digits)} ± {margin:.{digits}f}"
+
+
+def between(part, *colours):
+    """A colour on the way through `colours`, for a part from 0 to 1."""
+    part = min(max(part, 0), 1) * (len(colours) - 1)
+    i = min(int(part), len(colours) - 2)
+    a, b = ([int(c[k : k + 2], 16) for k in (1, 3, 5)] for c in colours[i : i + 2])
+    return "#" + "".join(f"{round(x + (y - x) * (part - i)):02x}" for x, y in zip(a, b))
+
+
+def tint(colour, share):
+    """A colour mixed with white. Unlike a transparent one it hides the lines of the grid."""
+    return between(share, "#ffffff", colour)
+
+
+def chart(fig, finding, says, tips=(), top=0.95, low=0.6, left=0.09, right=0.98, wspace=0.2):
+    """A chart with its finding as the title and, below it, what is drawn. `top` and `low` are the room above and below, in inches."""
+    high = fig.get_figheight()
+    fig.text(0.029, 1 - 0.3 / high, finding, size=14, weight="bold", va="center")
+    fig.text(0.029, 1 - 0.57 / high, says, size=10.5, color=SOFT, va="center")
+    fig.subplots_adjust(left=left, right=right, top=1 - top / high, bottom=low / high, wspace=wspace)
+    show(fig, tips, alt=finding)
+
+
+def dots(ax, x, y, margin, color, size=9, across=True, **more):
+    """Estimates with their 95% margins, along x or, with `across` False, along y."""
+    ax.errorbar(x, y, **{"xerr" if across else "yerr": margin}, fmt="o", color=color, ms=size, elinewidth=2, **{"mec": "white", "mew": 1.4, "zorder": 3, **more})
+
+
+def key(ax, marks, x=0.0, **more):
+    """A legend in one row above the chart: colour and name."""
+    marks = [ax.plot([], [], "o", color=c, ms=8, mec="white", label=name)[0] for c, name in marks]
+    ax.legend(handles=marks, loc="lower left", bbox_to_anchor=(x, 1.0), ncols=len(marks), borderaxespad=0.2, handletextpad=0.2, columnspacing=1.4, **more)
+
+
+def even(ax, across=True, says="", end=1):
+    """The dashed line of an even match, with its name at the `end` of a horizontal one."""
+    (ax.axvline if across else ax.axhline)(0, color=SOFT, lw=1.4, ls=(0, (4, 2.7)), zorder=1)
+    if says:
+        ax.annotate(says, (end, 0), (0, 4), xycoords=("axes fraction", "data"), textcoords="offset points", ha="right" if end else "left", color=SOFT, size=9.5)
+
+
+def forest(rows, finding, says, xlabel, limits, high, left=0.36, marks=(), step=None, digits=1, tail=0.13):
+    """Rows of (name, estimate, margin, colour, tip): one line each, the number in words at the right. None leaves a gap."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(9, high))
+    lines, y = [], 0
+    for row in rows:
+        if row is None:
+            y += 0.5
+        else:
+            lines.append((y, *row))
+            y += 1
+    for place, _, value, margin, color, _ in lines:
+        dots(ax, [value], [place], [margin], color)
+        ax.annotate(span(value, margin, digits), (1, place), (6, 0), xycoords=("axes fraction", "data"), textcoords="offset points", va="center", size=10.5)
+    even(ax)
+    ax.set_yticks([r[0] for r in lines], [r[1] for r in lines], color=INK)
+    ax.set_ylim(y - 0.5, -0.6)
+    ax.set_xlim(*limits)
+    if step:
+        first = -int(-limits[0] // step)
+        ax.set_xticks([step * k for k in range(first, int(limits[1] // step) + 1)])
+    ax.xaxis.set_major_formatter(lambda v, _: signed(v, 0 if float(v).is_integer() else 1))
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel(xlabel)
+    if marks:
+        key(ax, marks, x=-0.01)
+    chart(fig, finding, says, [(ax, r[2], r[0], r[5]) for r in lines if r[5]], top=1.15 if marks else 0.85, left=left, right=1 - tail)
 
 
 def pieces(fen):
