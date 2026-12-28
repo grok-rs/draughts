@@ -53,11 +53,6 @@ const GOAL: i32 = 2500;
 /// win an ending of a known length: it keeps what it learned about a position.
 /// Later a win from the table may come after the draw.
 const LATE: u32 = 20;
-/// So much more, in 1024ths of a ply, the late moves of the winner are reduced
-/// while it is `learning`, and so much less the replies. A try that is missed
-/// costs a chance, but a reply that is missed makes a win look near that is not:
-/// the other way round wins took 0.4 plies longer.
-const ONE_SIDED: i32 = 500;
 /// The plies that a win from a `goal` may take: 14, and one to spare.
 const GOAL_PLIES: u32 = 15;
 
@@ -694,9 +689,6 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
                 if reducing {
                     let params = &self.memory.params;
                     reduction = self.memory.reductions[depth.min(63) as usize][searched.min(63)] as i32;
-                    if self.learning {
-                        reduction += if S::WHITE == self.white { ONE_SIDED } else { -ONE_SIDED };
-                    }
                     if PV {
                         reduction -= params.lmr_pv;
                     }
@@ -1592,5 +1584,75 @@ mod tests {
             longest = longest.max(plies);
         }
         assert!(count > 1000 && longest > 8, "{count} endings, at most {longest} plies");
+    }
+
+    /// Says that every ending is won in so many plies by the side with more kings.
+    struct Same(i32);
+
+    impl Evaluator for Same {
+        fn evaluate<S: Side>(&mut self, b: &Board, _ply: usize) -> i32 {
+            let scale = crate::eval::ends::Scale::default();
+            let won = scale.read(scale.base + scale.step * (scale.cap - self.0));
+            if (b.own::<S>() & b.kings).count_ones() > 1 { won } else { -won }
+        }
+        fn measured(&self, _b: &Board) -> bool {
+            true
+        }
+        fn stubborn<S: Side>(&self, root: &Board) -> bool {
+            (root.own::<S>() & root.kings).count_ones() < 2
+        }
+    }
+
+    /// A win that lasts longer than the network said is a lesson for all boards
+    /// with the hunted king and the men on the same squares, and for no other. It
+    /// is the winner's alone, and is forgotten with the game.
+    #[test]
+    fn a_lesson_is_about_the_hunted_king_and_the_men() {
+        fn check<S: Side>() {
+            let board = |fen: &str| {
+                let b = fen.parse::<Position>().unwrap().board;
+                if S::WHITE { b } else { b.flipped() }
+            };
+            let table = Table::new(1).unwrap();
+            let shared = Shared {
+                table: &table,
+                tables: None,
+                cancel: None,
+                stop: AtomicBool::new(false),
+                nodes: OwnLine(AtomicU64::new(0)),
+            };
+            let budget = Budget { depth: 1, nodes: u64::MAX, soft: None, hard: None };
+            let mut memory = Memory::new(Same(10), Params::default());
+            let (root, same) = (board("W:WKa1,Kc1,c3:BKh8,h6"), board("W:WKe1,Kd8,c3:BKh8,h6"));
+            let others = [board("W:WKa1,Kc1,c3:BKf8,h6"), board("W:WKa1,Kc1,e3:BKh8,h6"), board("W:WKa1,Kc1,c3:BKh8,h4")];
+            {
+                let mut searcher = Searcher::new(&shared, &mut memory, budget, true);
+                searcher.begin::<S>(&root);
+                assert!(searcher.learning);
+                let said = searcher.evaluate::<S>(&root, 0);
+                // A draw is no lesson about lengths, and a bound that agrees is none.
+                searcher.learn::<S>(&root, 0, 16, DRAW, Bound::Exact);
+                searcher.learn::<S>(&root, 0, 16, said - HURRY, Bound::Lower);
+                assert_eq!(searcher.mend::<S>(&root, said), said);
+                for _ in 0..99 {
+                    searcher.learn::<S>(&root, 0, 16, said - 8 * HURRY, Bound::Exact);
+                }
+                let mended = searcher.mend::<S>(&root, said);
+                assert!((said - 8 * HURRY..said - 7 * HURRY).contains(&mended), "{said} {mended}");
+                assert_eq!(searcher.mend::<S>(&same, said), mended);
+                assert!(others.iter().all(|b| searcher.mend::<S>(b, said) == said));
+                // What is no length stays as it is.
+                assert_eq!(searcher.mend::<S>(&root, 100), 100);
+            }
+            memory.forget();
+            let mut searcher = Searcher::new(&shared, &mut memory, budget, true);
+            searcher.begin::<S>(&root);
+            let said = searcher.evaluate::<S>(&root, 0);
+            assert_eq!(searcher.mend::<S>(&root, said), said);
+            searcher.begin::<S::Opp>(&root);
+            assert!(!searcher.learning && searcher.stubborn);
+        }
+        check::<White>();
+        check::<Black>();
     }
 }
