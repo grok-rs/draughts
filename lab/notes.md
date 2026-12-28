@@ -481,5 +481,8 @@ Lost endings, half-moves given up, below 0 is better: -0.17 ± 0.14 (1,440), +0.
 - Six pieces: no gain. Of 368 hard won ones 164 were not won before and 169 now.
 - A new engine for every move with the settings of `play/wasm` (no `EndStronger`): 9.24 -> 6.29 and 32 -> 29 given away; with those of
   `Champion` 4.06 and 19. The website has that to gain.
-- No whole games were played.
+- No whole games were played here. The tests of the pull request then played 1,784 at 20 ms a move without tables: -0.8 ± 3.5, but with
+  `EndStronger` not set, so without the main change.
+- Checked again later that day, 25,000 nodes, by the exact tables: 800 starts of three kings against one, all won, 0.64 ± 0.07 half-moves above
+  the shortest (before 796 and 3.09 ± 0.35). Principles alone, no second network, 480 starts against a lone king: 6.20 ± 0.65 before, 2.41 ± 0.29 now.
 - The third middlegame position of `judge.py` was illegal until now, so the middlegame work of the log rests on two.

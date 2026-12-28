@@ -81,7 +81,7 @@ no positions from searches. It is replaced when there are 20 million positions i
 other work tunes the numbers that the recipe lists in `TUNE`, proposes the best as experiments and adopts winners, all by
 itself. It trains groups of 8 networks, the recipe in use and 7 variations, and judges them by games alone: each variation
 plays `trial_pairs` against the recipe in use. (Until 17 December 2026 it went by the loss. The settings it chose cut the
-loss by 5 to 7% and lost 5 to 30 Elo, all seven of them.) The games take turns with self-play, also in CPU sessions, and
+loss by 5 to 7% and lost 5 to 30 Elo, all eight of them.) The games take turns with self-play, also in CPU sessions, and
 a GPU trains no further groups while `trials_waiting` wait for theirs. It stops when sessions with a GPU have lasted
 `research_hours` in seven days, or after `screens` groups in a row without a success.
 

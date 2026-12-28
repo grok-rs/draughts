@@ -167,11 +167,9 @@ It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a positi
 more: 3.2 million nodes with up to five, 1.6 million with six or seven. The local proof
 checker is excluded. Late-game moves can differ from the
 table-assisted engine. With up to five pieces a second network says how long a win
-takes, for the side that wins and the one that loses. With more, three or more kings against a lone king are played by
-principle (`shashki/src/eval/endgame.rs`, the `Endgame` option): Petrov's
-triangle, taking the main road, the double roads a7-g1 and b8-h2 and the triple
-roads a3-f8 and c1-h6 in turn. Three pieces or more with men and a king run to the
-crown first, while a king of theirs keeps the main road. Such scores show as "Wins by method". The book and numbered opening library are included.
+takes, for the side that wins and the one that loses. With more, the side that is winning goes by
+principles (`shashki/src/eval/endgame.rs`, the `Endgame` option): three or more kings
+against a lone king count where it can still go, and with men the leading one runs to the crown first. Such scores show as "Wins by method". The book and numbered opening library are included.
 
 `python3 play/wasm/networks.py` downloads the public networks to their places. By hand: install the network of
 [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
