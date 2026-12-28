@@ -881,7 +881,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     #[inline(always)]
     fn key(&self, hash: u64, b: &Board, clock: Clock) -> u64 {
         let end_clock = self.memory.params.end_clock;
-        node_key(hash, clock, end_clock == 2 || end_clock != 0 && self.memory.eval.measured(b))
+        node_key(hash, clock, end_clock == 2 || end_clock != 0 && self.stubborn && self.memory.eval.measured(b))
     }
 
     /// The position after the move with this key of `Order`. `inner` says that it

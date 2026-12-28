@@ -183,11 +183,8 @@ pub struct Endgame<E> {
     most: u32,
     /// The same in this search: 0 if it is one by Petrov's triangle.
     few: u32,
-    /// Whether a side with three kings against a lone king plays by the
-    /// triangle and not by `ends`.
-    by_triangle: bool,
-    /// Whether `ends` is only for searches of the weaker side.
-    for_weaker: bool,
+    /// Which searches ask `ends`.
+    who: Who,
     /// Whether this search is about the catch of a lone king.
     chase: bool,
     /// The boards of at most so many pieces are shown to `ends` as a second
@@ -195,9 +192,31 @@ pub struct Endgame<E> {
     seconded: u32,
 }
 
+/// Which searches ask the network for endings.
+#[derive(Clone, Copy, Debug)]
+pub struct Who {
+    /// Not that of a side with three kings against a lone king: it plays by the
+    /// triangle.
+    pub by_triangle: bool,
+    /// Only those of the weaker side of an ending,
+    pub weaker: bool,
+    /// and those of the stronger side, once the root has few enough pieces.
+    pub stronger: bool,
+}
+
+impl Who {
+    /// Whether a search of `S` from `root` asks a network for boards of at most
+    /// `most` pieces.
+    pub fn asks<S: Side>(self, root: &Board, most: u32) -> bool {
+        let stronger = || self.stronger && root.piece_count() <= most && weaker::<S::Opp>(root);
+        !(self.by_triangle && triangle::<S>(root)) && (!self.weaker || weaker::<S>(root) || stronger())
+    }
+}
+
 impl<E> Endgame<E> {
     pub fn new(eval: E, on: bool) -> Endgame<E> {
-        Endgame { eval, on, ends: None, most: 0, few: 0, by_triangle: false, for_weaker: false, chase: false, seconded: 0 }
+        let who = Who { by_triangle: false, weaker: false, stronger: false };
+        Endgame { eval, on, ends: None, most: 0, few: 0, who, chase: false, seconded: 0 }
     }
 
     #[cfg(feature = "visited")]
@@ -206,17 +225,10 @@ impl<E> Endgame<E> {
     }
 
     /// With a network for the endings of at most `most` pieces, which then need
-    /// no principle. By request the side that starts a search with three kings
-    /// against a lone king still plays by Petrov's triangle.
-    pub fn with_ends(self, ends: Ends, most: u32, by_triangle: bool) -> Endgame<E> {
-        Endgame { ends: Some(Box::new(ends)), most, few: most, by_triangle: by_triangle && self.on, ..self }
-    }
-
-    /// The network for endings is only asked in searches of the weaker side, if
-    /// `yes`. One with errors resists longer, but takes some draws for wins and
-    /// lets wins go.
-    pub fn for_weaker(self, yes: bool) -> Endgame<E> {
-        Endgame { for_weaker: yes, ..self }
+    /// no principle, in the searches that `who` says.
+    pub fn with_ends(self, ends: Ends, most: u32, who: Who) -> Endgame<E> {
+        let who = Who { by_triangle: who.by_triangle && self.on, ..who };
+        Endgame { ends: Some(Box::new(ends)), most, few: most, who, ..self }
     }
 }
 
@@ -251,11 +263,11 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
     }
 
     fn begin<S: Side>(&mut self, root: &Board) {
-        let without = self.by_triangle && triangle::<S>(root) || self.for_weaker && !weaker::<S>(root);
-        self.few = if without { 0 } else { self.most };
+        let asked = self.who.asks::<S>(root, self.most);
+        self.few = if asked { self.most } else { 0 };
         self.chase = self.on && (lone::<S>(root) || lone::<S::Opp>(root));
         // The exchanges that lead to fewer pieces would gain what it adds.
-        let judged = self.on && without && root.piece_count() <= self.most && weaker::<S::Opp>(root);
+        let judged = self.on && !asked && root.piece_count() <= self.most && weaker::<S::Opp>(root);
         self.seconded = if judged { self.most } else { 0 };
     }
 
@@ -842,7 +854,11 @@ mod tests {
         let file = crate::eval::nnue::tests::random_file(&mut 1, 128);
         let network = crate::eval::nnue::Network::from_bytes(&file).unwrap();
         let ends = Ends::new(std::sync::Arc::new(network), crate::Scale::default());
-        let mut e = Endgame::new(crate::eval::hce::Handcrafted, true).with_ends(ends, 5, true).for_weaker(true);
+        let mut e = Endgame::new(crate::eval::hce::Handcrafted, true).with_ends(
+            ends,
+            5,
+            Who { by_triangle: true, weaker: true, stronger: false },
+        );
         let board = |fen: &str| fen.parse::<Position>().unwrap().board;
         let kings = board("W:WKa1,Kc1,c3:BKh8,h6");
         e.begin::<White>(&kings);
