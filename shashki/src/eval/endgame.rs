@@ -65,6 +65,16 @@
 //! 2. the shot: give a king so that they must take, and take the king or the
 //!    men so that what is left is won by a principle above.
 //!
+//! Two kings and a man, or more, against a king and one or two men: the network
+//! judges it, but it hardly knows the main road, and saw no gain in a crown. In
+//! 95% of the quiet positions the ending is won when a king of ours is on that road
+//! and we move, in 8% when theirs is and we have nothing there (tables, offline).
+//! So a guide again (`leading`):
+//!
+//! 1. hold the main road, with a king or with the man;
+//! 2. their man is harmless as long as it has three rows to go;
+//! 3. run the man to the crown, and hem the king in.
+//!
 //! Three kings against a king and a man on h8 (a1 for the other side): the man
 //! shuts the main road, so its king can be driven off it. `ladder` has the
 //! steps, `locked` the point of them: from f4, h4 and e7 a king is given on f6,
@@ -218,7 +228,8 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
         }
         // In here, so that `Cached` keeps what the principles say: they try many
         // moves, and were an eighth of the time in endings.
-        self.eval.judged::<S>(b, ply, || principle::<S>(b), |score| if hunted(b) { score + guide::<S>(b) } else { score })
+        let guided = |score| if hunted(b) || escorting(b) { score + guide::<S>(b) } else { score };
+        self.eval.judged::<S>(b, ply, || principle::<S>(b), guided)
     }
 
     #[inline(always)]
@@ -340,33 +351,67 @@ fn hunted(b: &Board) -> bool {
     (kings(b.white) && king_and_men(b.black)) || (kings(b.black) && king_and_men(b.white))
 }
 
-/// The guide for the side to move `S` in a `hunted` ending.
+/// Two kings or more and a man or more against a king and one or two men, and
+/// more pieces than they have: the network judges it, with a guide.
+#[inline(always)]
+fn escorting(b: &Board) -> bool {
+    let leads = |many: u32, few: u32| {
+        (many & b.kings).count_ones() >= 2
+            && many & !b.kings != 0
+            && (few & b.kings).count_ones() == 1
+            && (2..=3).contains(&few.count_ones())
+            && many.count_ones() >= few.count_ones()
+    };
+    b.piece_count() <= FEW && (leads(b.white, b.black) || leads(b.black, b.white))
+}
+
+/// The guide for the side to move `S` in a `hunted` ending or one with `escorting`
+/// kings. The other side has a single king in both.
 #[inline(never)]
 fn guide<S: Side>(b: &Board) -> i32 {
-    if b.own::<S>() & !b.kings == 0 { guidance::<S>(b) } else { -guidance::<S::Opp>(b) }
+    if (b.enemy::<S>() & b.kings).count_ones() == 1 && (b.own::<S>() & b.kings).count_ones() >= 2 {
+        guidance::<S>(b, true)
+    } else {
+        -guidance::<S::Opp>(b, false)
+    }
 }
 
 /// For the side `T` with the kings: how far the enemy king is pushed off its
-/// lines, the men left where they stand.
-fn guidance<T: Side>(b: &Board) -> i32 {
-    if let Some(step) = ladder::<T>(b) {
+/// lines, the men left where they stand, or how far our man has come.
+fn guidance<T: Side>(b: &Board, to_move: bool) -> i32 {
+    let (own, enemy) = (b.own::<T>(), b.enemy::<T>());
+    let alone = own & !b.kings == 0;
+    if alone && let Some(step) = ladder::<T>(b) {
         return RUNG * step;
     }
-    let (kings, enemy) = (b.own::<T>(), b.enemy::<T>());
     let lone = enemy & b.kings;
     let safe = |to: u32| {
         let here = 1 << to;
-        let after = if T::WHITE {
-            Board { white: kings, black: here | (enemy & !lone), kings: kings | here }
-        } else {
-            Board { white: here | (enemy & !lone), black: kings, kings: kings | here }
-        };
+        let (theirs, kings) = (here | (enemy & !lone), b.kings ^ lone | here);
+        let after =
+            if T::WHITE { Board { white: own, black: theirs, kings } } else { Board { white: theirs, black: own, kings } };
         !has_capture::<T>(&after)
     };
     let free = Bits(king_reach(lone.trailing_zeros(), b.occupied())).filter(|&to| safe(to)).fold(0, |m, to| m | 1u32 << to);
-    let lines = LINES.iter().filter(|&&line| line & free != 0).count() as i32;
-    let room = free.count_ones() as i32;
-    GUIDE - GUIDE_LINE * lines + GUIDE_ROOM * (MOST_ROOM - room).max(0)
+    let hemmed = (MOST_ROOM - free.count_ones() as i32).max(0);
+    let harmless = rows::<T::Opp>(enemy & !lone).min(HARMLESS);
+    if alone {
+        let lines = LINES.iter().filter(|&&line| line & free != 0).count() as i32;
+        return GUIDE + GUIDE_FAR * harmless - GUIDE_LINE * lines + GUIDE_ROOM * hemmed;
+    }
+    let road = if own & MAIN_ROAD != 0 {
+        (lone & MAIN_ROAD == 0) as i32
+    } else {
+        // It is theirs too if the king can go there.
+        -(((lone | if to_move { 0 } else { free }) & MAIN_ROAD != 0) as i32)
+    };
+    LEAD_ROAD * road + LEAD_FAR * harmless - LEAD_ROW * rows::<T>(own & !b.kings) + LEAD_ROOM * hemmed
+}
+
+/// The rows that the first of these men of `T` has to go to the crown.
+fn rows<T: Side>(men: u32) -> i32 {
+    let to_go = |man: u32| if T::WHITE { 7 - RANK_OF[man as usize] as i32 } else { RANK_OF[man as usize] as i32 };
+    Bits(men).map(to_go).min().unwrap_or(0)
 }
 
 /// The key set-up of `T` with two kings and a man on c3 against a king and a
@@ -441,8 +486,20 @@ fn locked<S: Side>(b: &Board) -> bool {
 /// shot 87%; roads on top of that did worse.
 const GUIDE_LINE: i32 = 32;
 const GUIDE_ROOM: i32 = 4;
-/// Keeps a won ending above a drawn one however many lines are left.
-const GUIDE: i32 = 120;
+/// Keeps a won ending above a drawn one however many lines are left, and a crown
+/// above the ending with the man: with 120 for all this a safe crown looked worse than
+/// another waiting move in two positions of three.
+const GUIDE: i32 = 180;
+/// A man with so many rows to go or more cannot save the game by itself.
+const HARMLESS: i32 = 3;
+/// For every row up to `HARMLESS` that their man has to go.
+const GUIDE_FAR: i32 = 40;
+/// The guide of `escorting` kings: the main road held, or theirs; a row that their
+/// man has to go, up to `HARMLESS`; a row that ours has to go; a square of room.
+const LEAD_ROAD: i32 = 40;
+const LEAD_FAR: i32 = 20;
+const LEAD_ROW: i32 = 8;
+const LEAD_ROOM: i32 = 2;
 
 /// The shot in a `hunted` ending, for the side to move `S`: it has one, or it
 /// has the lone king and every move of it loses at once.
