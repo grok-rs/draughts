@@ -120,6 +120,9 @@ impl Options {
     pub fn champion6(mut self, network: Arc<Network>, endings: Arc<Network>) -> Options {
         (self.network, self.end_network) = (Some(network), Some(endings));
         (self.endgame, self.end_weaker, self.end_stronger, self.end_scale.cap) = (true, true, true, 110);
+        // Its network is good enough: three kings need 1.4 half-moves more than
+        // the least with it, 3.0 by the triangle.
+        self.end_triangle = false;
         let known = self.params.set("pace", 1) && self.params.set("soft_pieces", 24);
         debug_assert!(known);
         self
@@ -793,7 +796,7 @@ mod tests {
             end_network: Some(endings.clone()),
             ..Default::default()
         };
-        let mut by_hand = Options { endgame: true, end_weaker: true, end_stronger: true, ..plain() };
+        let mut by_hand = Options { endgame: true, end_weaker: true, end_stronger: true, end_triangle: false, ..plain() };
         by_hand.end_scale.cap = 110;
         assert!(by_hand.params.set("pace", 1) && by_hand.params.set("soft_pieces", 24));
         let champion = Options { hash_kb: 4 << 10, ..Default::default() }.champion6(network.clone(), endings.clone());
