@@ -6,25 +6,31 @@ An engine for Russian draughts, written for speed. No dependencies; needs Rust 1
 cargo build --release
 target/release/shashki                                   # play, with commands like those of UCI
 target/release/shashki tables build --pieces 6 --out db  # exact endgames; 2.7 GB, takes minutes
-target/release/shashki tables pack --pieces 6 --tables db # the same in 0.75 GB; db/6.tbl can go then
+target/release/shashki tables pack --pieces 6 --tables db  # the same in 0.75 GB; db/6.tbl can go then
 target/release/shashki help
 ```
 
 Tables of seven pieces, in the same directory:
 
 ```
-target/release/shashki tables build --pieces 7 --threads 16 --out db  # the smaller ones too, if missing; 38 GB of memory, 4 minutes
-target/release/shashki tables pack --pieces 7 --tables db             # this size only: db/7.pak, 10 GB; 4 minutes
-rm db/7.tbl                                                           # 37 GB; until here 50 GB of disk are in use
-target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db  # "Win(1)"; without seven pieces "the tables do not cover this position"
+target/release/shashki tables build --pieces 7 --threads 16 --out db
+target/release/shashki tables pack --pieces 7 --tables db && rm db/7.tbl
+target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db
 ```
+
+The first line builds the smaller sizes too, if they are missing. It needs 38 GB of memory and 4 minutes. The second packs
+this size only, in 5 minutes, and deletes the raw file of 37 GB only if that worked; until then 50 GB of disk are in use, and
+`db/7.pak` has 10 GB. If packing fails, `db/7.tmp` stays and can be deleted. The last line answers "Win(1)"; without seven
+pieces it says "the tables do not cover this position".
+
+Tables are a tool for tests and training. A released engine does not need them: its network plays the endings.
 
 Times are from a laptop with 18 cores. Raw and packed files can stand side by side. Programs built before this change
 read only the `.tbl` files: build `puzzles`, `lab/selfplay` and `lab/exam` again before you delete them, and keep them
 for matches against older engines. The engine reads every size it finds in the directory of its option `Tables`, from
 2 pieces up to the first that is missing, so a new file needs no other setting. `play/play.py` sets that option to
 `shashki/db` when the directory is there. On Windows every process reads the files into its own memory: 11 GB for seven
-packed pieces.
+packed pieces, and 47 GB while seven are packed.
 
 As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
@@ -81,8 +87,8 @@ bestmove d4-c5
   while there is other work. Several threads share the table and nothing else.
 - **Evaluation**: a small network updated from the nearest earlier position, or the hand-written one. What a network with
   more layers said is remembered, 2 MB for each thread.
-- **Endgames**: exact tables up to seven pieces. A packed file is under a third of the raw one and the search is as fast with
-  it; seven pieces are 37 GB raw and 10 GB packed.
+- **Endgames**: exact tables up to seven pieces. A packed file is under a third of the raw one and the search is 1 to 2% slower
+  with it; seven pieces are 37 GB raw and 10 GB packed.
 
 That the generator lists exactly the legal moves of every position is proved in [proofs](../proofs), from the text of the
 Rust functions.

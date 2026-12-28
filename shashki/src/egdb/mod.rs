@@ -19,7 +19,7 @@
 //! positions, [`build`] makes the files.
 //!
 //! A file can also be packed, which makes it about a third of the size, and
-//! the search is as fast with it; see the module `packed`. The raw file is
+//! the search 1 to 2% slower; see the module `packed`. The raw file is
 //! used if both exist.
 
 pub mod build;

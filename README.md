@@ -70,8 +70,9 @@ python3 play/play.py
 ```
 
 Optional: endgame tables, the exact result of every position with up to six pieces, [worked out backwards from the
-end](#an-ending-solved-backwards) (2.7 GB, takes minutes). The matches of the lab use them, the website does not. In `shashki`:
-`target/release/shashki tables build --pieces 6 --out db`. For seven pieces see [shashki](shashki).
+end](#an-ending-solved-backwards) (2.7 GB, takes minutes). The lab uses them for tests and for training; the website has none,
+there the network plays the endings itself. In `shashki`: `target/release/shashki tables build --pieces 6 --out db`.
+For seven pieces see [shashki](shashki).
 
 ## The engine in numbers
 
@@ -480,7 +481,7 @@ board:
 
 The tables up to six pieces take a byte for each board, 2.7 GB with some gaps. They count to the next capture or move of a man
 and not to the end, as the draw rule does. Black to move needs none of its own, as it is the same board turned round. Seven
-pieces would take 34 GB more. All boards with up to 12 pieces a side, one side alone included, are 500,995,484,682,338,672,639.
+pieces take 37 GB more, or 10 GB [packed](shashki). All boards with up to 12 pieces a side, one side alone included, are 500,995,484,682,338,672,639.
 English draughts has the same board and men, and [Schaeffer et al.](https://doi.org/10.1126/science.1144079) give exactly this
 number for it. A table of them all would fill 500 million disks of a terabyte. The network has 4.8 MB.
 
@@ -626,7 +627,7 @@ What changed lately is in the [changelog](CHANGELOG.md).
 
 | Folder | |
 |---|---|
-| [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, neural network or hand-written evaluation, exact endgame tables up to seven pieces |
+| [shashki](shashki) | The engine, in Rust without dependencies: bitboards, parallel search, neural network or hand-written evaluation, optional exact endgame tables up to seven pieces |
 | [lab](lab) | Self-improvement: self-play, training, matches that decide which network is champion, automatic experiments |
 | [proofs](proofs) | The rules, and proofs in Lean 4 and Verus that the move generator follows them. [What is not proved](proofs/README.md#what-is-not-proved) |
 | [puzzles](puzzles) | Composes combinations with one proved solution |
