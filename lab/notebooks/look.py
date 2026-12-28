@@ -36,8 +36,8 @@ CSS = f"""<style>
 .lk *{{box-sizing:border-box}}
 .lk-hero{{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;background:{NIGHT};color:#f8f4e8;border-radius:14px;padding:26px 30px}}
 .lk-hero>div{{flex:1 1 380px}}
-.lk-hero h1{{font-size:30px;line-height:1.2;margin:0 0 10px;color:#fff;font-weight:700}}
-.lk-hero p{{font-size:15.5px;margin:0;color:#e6dfcb}}
+.lk-hero .lk-head{{font-size:30px;line-height:1.2;margin:0 0 10px;color:#fff!important;font-weight:700}}
+.lk-hero .lk-under{{font-size:15.5px;margin:0;color:#e6dfcb!important}}
 .lk-hero img{{flex:0 0 232px;width:232px}}
 .lk-tiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}}
 .lk-tile{{background:#fff;border:1px solid {GRID};border-top:3px solid {GREEN};border-radius:8px;padding:12px 14px 11px}}
@@ -58,18 +58,26 @@ CSS = f"""<style>
 .lk .lk-card table{{border-collapse:collapse;table-layout:auto;font-size:13.5px;width:100%;margin:0}}
 .lk .lk-card tr :is(th,td){{text-align:left;vertical-align:top;white-space:normal}}
 .lk .lk-card tr :is(th,td).n{{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}}
+.lk .lk-card table,.lk .lk-card tr,.lk .lk-card tr :is(th,td){{border-width:0!important;background:#fff!important}}
+.lk .lk-card tr td{{border-bottom:1px solid {GRID}!important}}
+.lk .lk-card tr th{{border-bottom:1px solid {AXIS}!important}}
+.lk .lk-card table b{{font-weight:700!important}}
 .lk .lk-glance tr td:first-child{{width:118px;color:{SOFT};font-weight:600}}
-.lk .lk-glance tr:last-child td{{border-bottom:0}}
+.lk .lk-glance tr:last-child td{{border-bottom:0!important}}
 .lk-say b:first-child{{font-weight:650}}
 .lk-but{{display:block;margin-top:5px;font-size:13.5px;color:{SOFT}}}
 .lk th{{text-align:left;color:{SOFT};font-weight:600;border-bottom:1px solid {AXIS};padding:6px 10px}}
 .lk td{{text-align:left;border-bottom:1px solid {GRID};padding:6px 10px;color:{INK};background:#fff}}
 .lk-hint{{font-size:12.5px;color:{SOFT};margin:6px 2px 0}}
-@media(max-width:560px){{.lk-hero{{padding:20px}}.lk-hero h1{{font-size:24px}}
+@media(max-width:560px){{.lk-hero{{padding:20px}}.lk-hero .lk-head{{font-size:24px}}
 .lk-card{{overflow-x:auto}}.lk-card.wide table{{min-width:600px}}
-.lk-plot,.lk-card>img{{width:720px;max-width:none}}
+.lk-plot,.lk-card>img{{width:720px!important;max-width:none!important}}
 .lk-card:has(>.lk-plot,>img)::after{{content:"Move the picture sideways to see all of it.";position:sticky;left:0;display:block;font-size:12.5px;color:{SOFT};margin-top:6px}}}}
 </style>"""
+
+
+# Kaggle shows a notebook in a theme of its own, which colours headings and paragraphs, draws a grid in tables and makes b in them thin.
+# So the headline has no h1 and no p (an h1 would also stand in the table of contents), and tables say what they want with weight.
 
 
 def put(inside, plain="", name=None, update=False):
@@ -157,7 +165,7 @@ def tiles(facts):
 
 
 def hero(title, says, facts=(), svg=None):
-    put(f'<div class="lk-hero"><div><h1>{title}</h1><p>{says}</p></div>{picture(svg or emblem())}</div>{tiles(facts) if facts else ""}', title)
+    put(f'<div class="lk-hero"><div><div class="lk-head">{title}</div><div class="lk-under">{says}</div></div>{picture(svg or emblem())}</div>{tiles(facts) if facts else ""}', title)
 
 
 def numbers(facts):
