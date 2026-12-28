@@ -38,6 +38,7 @@ use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
 use crate::egdb::{Outcome, Tables, decode};
 use crate::eval::Evaluator;
 use crate::hash::hash;
+use crate::mirror;
 use crate::movegen::{captures, generate, has_capture, has_quiet, quiets};
 use crate::moves::{MAX_MOVES, Move, MoveList};
 use crate::params::Params;
@@ -75,6 +76,11 @@ const GOAL: i32 = 2500;
 /// win an ending of a known length: it keeps what it learned about a position.
 /// Later a win from the table may come after the draw.
 const LATE: u32 = 20;
+/// So much more, in 1024ths of a ply, the late moves of the winner are reduced
+/// while it is `learning`, and so much less the replies. A try that is missed
+/// costs a chance, but a reply that is missed makes a win look near that is not:
+/// the other way round wins took 0.4 plies longer.
+const ONE_SIDED: i32 = 500;
 /// The plies that a win from a `goal` may take: 14, and one to spare.
 const GOAL_PLIES: u32 = 15;
 
@@ -462,7 +468,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             let m = list[i].mv;
             let child = root.board.make::<S>(m);
             let clock = clock.after(m);
-            let key = self.key(hash::<S::Opp>(&child), &child, clock);
+            let key = self.key::<S::Opp>(hash::<S::Opp>(&child), &child, clock);
             let mut score = -INFINITE;
             if i > 0 {
                 score = -self.search::<S::Opp, false>(&child, key, clock, new_depth, 1, -alpha - 1, -alpha, NO_MOVE);
@@ -520,7 +526,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             // The other side is to move at odd plies.
             if self.thorough && ply % 2 == 1 {
                 // A leaf has no key yet.
-                let key = self.key(hash::<S>(b), b, clock);
+                let key = self.key::<S>(hash::<S>(b), b, clock);
                 return self.node::<S, PV>(b, key, clock, 1, ply, alpha, beta, excluded);
             }
             self.quiesce::<S>(b, clock, ply, alpha, beta)
@@ -580,7 +586,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
         let mut list = MoveList::new();
         let capturing = captures::<S>(b, &mut list);
-        let table_move = found.map_or(NO_MOVE, |e| e.best);
+        let mut table_move = found.map_or(NO_MOVE, |e| e.best);
         if !capturing && !has_quiet::<S>(b) {
             return ply as i32 - WIN;
         }
@@ -655,6 +661,10 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         // Only now, because most nodes have ended above.
         if !capturing {
             quiets::<S>(b, &mut list);
+        }
+        let mirrored = self.mirrored(b);
+        if mirrored && table_move != NO_MOVE {
+            table_move = mirror::index(b, &list, table_move);
         }
         self.memory.path[GAME_TAIL + ply] = *b;
         let free = list.len() == 1 || !capturing && self.memory.eval.hemmed::<S>(b);
@@ -741,6 +751,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
                 if reducing {
                     let params = &self.memory.params;
                     reduction = self.memory.reductions[depth.min(63) as usize][searched.min(63)] as i32;
+                    if self.learning {
+                        reduction += if S::WHITE == self.white { ONE_SIDED } else { -ONE_SIDED };
+                    }
                     if PV {
                         reduction -= params.lmr_pv;
                     }
@@ -841,6 +854,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         } else {
             Bound::Upper
         };
+        if mirrored && best_index != NO_MOVE {
+            best_index = mirror::number(b, &list, best_index);
+        }
         self.table.store(key, ply, Entry { score: best, depth, bound, best: best_index });
         if self.learning && !capturing {
             self.learn::<S>(b, ply, depth, best, bound);
@@ -889,11 +905,17 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
     }
 
+    /// Whether the table has one entry for this board and its mirrors.
+    #[inline(always)]
+    fn mirrored(&self, b: &Board) -> bool {
+        self.learning && b.occupied() == b.kings
+    }
+
     /// The estimate for `learning`: what the table knows from a deeper search, of
     /// this move or an earlier one, or else the network with its `Lessons`.
     #[inline(never)]
     fn recall<S: Side>(&mut self, b: &Board, clock: Clock, ply: usize, alpha: i32, beta: i32) -> i32 {
-        let found = self.table.probe(self.key(hash::<S>(b), b, clock), ply);
+        let found = self.table.probe(self.key::<S>(hash::<S>(b), b, clock), ply);
         if let Some(e) = found
             && match e.bound {
                 Bound::Exact => true,
@@ -988,14 +1010,15 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
     }
 
-    /// The `node_key` of a position with this hash.
+    /// The `node_key` of a position with this hash, `S` to move.
     #[inline(always)]
-    fn key(&self, hash: u64, b: &Board, clock: Clock) -> u64 {
+    fn key<S: Side>(&self, own: u64, b: &Board, clock: Clock) -> u64 {
         let end_clock = self.memory.params.end_clock;
+        let own = if self.mirrored(b) { hash::<S>(&mirror::first_image(b)) } else { own };
         if self.learning && end_clock != 2 && clock.quiet() < LATE {
-            return hash;
+            return own;
         }
-        node_key(hash, clock, end_clock == 2 || end_clock != 0 && self.stubborn && self.memory.eval.measured(b))
+        node_key(own, clock, end_clock == 2 || end_clock != 0 && self.stubborn && self.memory.eval.measured(b))
     }
 
     /// The position after the move with this key of `Order`. `inner` says that it
@@ -1013,7 +1036,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         // compiler does not see through the branches between them.
         let hash = hash::<S::Opp>(&board);
         self.memory.eval.prepare::<S::Opp>(&board);
-        let key = self.key(hash, &board, clock);
+        let key = self.key::<S::Opp>(hash, &board, clock);
         self.table.prefetch(key);
         Child { order, board, clock, key }
     }
