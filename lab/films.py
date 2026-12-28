@@ -187,7 +187,7 @@ class Film:
             self.add(self.moves([(t, place(s)) for t, s in path], place(p["still"]), inside))
         return times, t
 
-    def save(self, name):
+    def svg(self):
         style = (
             f".m{{animation:{self.seconds:.2f}s ease-in-out infinite}}{''.join(self.css)}"
             "@media(prefers-reduced-motion:reduce){.m{animation:none!important}}"
@@ -197,7 +197,10 @@ class Film:
             f'<svg xmlns="http://www.w3.org/2000/svg" width="820" height="{self.height}" viewBox="0 0 820 {self.height}" role="img" '
             f'aria-label="{self.label}" font-family="{FONT}"><title>{self.label}</title><style>{style}</style>'
         )
-        (ASSETS / name).write_text(head + "".join(self.parts) + "</svg>\n")
+        return head + "".join(self.parts) + "</svg>\n"
+
+    def save(self, name):
+        (ASSETS / name).write_text(self.svg())
 
 
 def points(score):
