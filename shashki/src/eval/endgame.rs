@@ -269,7 +269,7 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
 
     #[inline(always)]
     fn hemmed<S: Side>(&self, b: &Board) -> bool {
-        self.chase && !self.measured(b) && lone::<S>(b) && few_ways::<S>(b)
+        self.chase && lone::<S>(b) && few_ways::<S>(b)
     }
 
     #[inline(always)]
