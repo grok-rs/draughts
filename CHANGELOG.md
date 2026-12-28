@@ -6,7 +6,15 @@ the engine is known by its champion and by the commit. "Waiting" is on `main`, b
 
 ## Waiting for the website
 
+- **Website:** champion 6 wins won endings of up to five pieces sooner. At 100,000 positions and more it takes the shortest way in
+  135 of 143 hard ones, before in 112. A move in such an ending takes about a fifth longer than before, 0.6 seconds on average.
+- **Engine:** won endings of up to five pieces are won sooner: with 100,000 positions a move 0.9 half-moves later than the shortest
+  way instead of 3.7, against a perfect opponent. For that the engine has to be kept for the whole game, and by hand it needs
+  `EndStronger` true and `EndTriangle` false; `Champion` sets both.
+- **README:** how a won ending is won faster, an ending solved backwards, and the mathematics of the board, with three new pictures.
 - **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
+- **Explore:** a small number beside each estimate says what the move gives away against the best one. Each move has a row of
+  its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
 
 ## 28 December 2026
 

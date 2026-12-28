@@ -33,6 +33,12 @@ UNDER = {1: "14 M positions", 2: "46 M", 3: "150 M", 4: "152 M", 5: "302 M, deep
 # lost against perfect play, a win given away counting as 60, with the 95% margin. The website's engine of 22 December, champion 6.
 ENDINGS = {"Lost endings: given up too early": ((6.22, 1.38), (1.08, 0.47)), "Won endings: won too late": ((7.38, 2.69), (5.25, 1.60))}
 
+# Won endings with kings, four and five pieces, at least 15 half-moves from the end (17 for the last), against a perfect opponent, 28
+# December 2026: positions a move, endings, half-moves above the shortest win with the 95% margin, a win given away counting as 60,
+# champion 6 before the research on endings and after it. `lab/endings/judge.py`: dev seed 9000 with 240 starts, check seed 3000,
+# deep seeds 3 to 6. None of these starts was used to choose anything.
+WINS = {"25,000": (3120, (7.40, 0.37), (2.46, 0.21)), "100,000": (780, (3.669, 0.426), (0.851, 0.122)), "3.2 million": (312, (2.47, 0.61), (0.19, 0.08))}
+
 # Ways to play the first half-moves, `shashki perft 13`.
 WAYS = [7, 49, 302, 1469, 7482, 37986, 190146, 929899, 4570586, 22444032, 110917189, 544770444, 2673979569]
 # Positions champion 6 looks at from the start until a search of 1, 2, ... half-moves is done: the options of the website,
@@ -104,6 +110,19 @@ def endings(theme):
     c.save(ASSETS / f"endings-{theme}.svg")
 
 
+def wins(theme):
+    c = Chart(theme, "Won endings: how much later than the shortest win", "Half-moves on average, against a perfect opponent, with 95% margins. Lower is better, 0 is perfect",
+              "Half-moves above the shortest win, before and after the research on endings: 7.4 and 2.5 with 25,000 positions a move, 3.7 and 0.9 with 100,000, 2.5 and 0.2 with 3.2 million")
+    c.scale(276, 84, range(0, 9, 2))
+    for i, (nodes, (count, *results)) in enumerate(WINS.items()):
+        middle = 60 + 736 * (i + 0.5) / 3
+        for side, color, (value, margin), says in ((-46, "old", results[0], "Before"), (46, "bar", results[1], "Now")):
+            c.bar(middle + side, value, margin, f"{value:.1f}", color)
+            c.text(middle + side, 298, says, size=13, anchor="middle")
+        c.text(middle, 318, f"{nodes} positions a move, {count:,} endings", "soft", 12, "middle")
+    c.save(ASSETS / f"wins-{theme}.svg")
+
+
 def tree(theme):
     c = Chart(theme, "What the engine does not look at", "From the start of a game, by half-moves ahead. Each line of the grid is a hundred times the one below",
               "Ways to play 13 half-moves: 2.7 billion. Positions champion 6 looks at for the same depth: 159 thousand", 440)  # fmt: skip
@@ -168,5 +187,6 @@ if __name__ == "__main__":
         tree(theme)
         experiments(theme)
         endings(theme)
+        wins(theme)
         if LADDER:
             ladder(theme)

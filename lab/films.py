@@ -37,6 +37,27 @@ PETROV = (
     "d6-e5 f8-a3 d8-g5 a3-f8 a7-e3 f8-b4 g5-f4 b4-a5 e5-b2 a5-b4 b2-f6 b4-a5 e3-c5 a5-d8 f6-h4 d8-a5 f4-c7 a5:d8 c5-e7 d8:f6 h4:e7"
 ).split()
 
+# Two kings and two men against a lone king moved by the exact tables, W:WKc1,Kd2,g3,f4:BKa3, 100,000 positions a move, 28 December
+# 2026: champion 6 before the research on endings and after it. The shortest win takes 15. Picked out of 360 as an example of what
+# went wrong; on average the difference is much smaller (`lab/endings`).
+RACE = [
+    (
+        "f4-g5 a3-d6 g5-f6 d6:h2 f6-g7 h2-b8 d2-e3 b8-a7 e3-g1 a7-b8 c1-e3 b8-e5 g7-h8 e5-h2 h8-b2 h2-c7 g1-h2 c7-d8 h2-f4 d8-a5 f4-d6 "
+        "a5-d8 b2-c3 d8-a5 d6-b4 a5-c7 e3-b6 c7:a5 c3-e1 a5:c3 e1:b4"
+    ).split(),
+    "d2-c3 a3-c5 f4-g5 c5-b6 c3-f6 b6-c7 c1-f4 c7-d8 g3-h4 d8-a5 f4-c7 a5:d8 g5-h6 d8:g5 h4:f6".split(),
+]
+
+# Three white kings on b2, d4 and f6, White to move: the squares where a lone king has lost after so many half-moves, both
+# sides at their best. And of all 143,840 positions of three kings against one with White to move, how many end after so many;
+# the other 11,600 never do. Counted from the rules by `python3 lab/counts.py`, 28 December 2026, and the same in the tables.
+WAVE = {
+    1: "a1 b6 c5 e3 e7 f2 g5 g7", 3: "h8", 5: "a7 c3 e5 g1", 7: "f8 h6", 11: "a5 e1", 17: "b4 d2 d8 h4",
+    21: "b8 c7 d6 f4 g3 h2", 23: "a3 c1",
+}  # fmt: skip
+ENDS = {1: 56848, 3: 17402, 5: 6602, 7: 6000, 9: 2092, 11: 2528, 13: 2012, 15: 4720, 17: 7272, 19: 8164, 21: 10468, 23: 7264, 25: 868}
+EVERY = 143840
+
 # Squares by the number of their bit, as in shashki/src/bitboard.rs.
 BITS = {
     21: "b8", 15: "d8", 9: "f8", 3: "h8", 20: "a7", 14: "c7", 8: "e7", 2: "g7", 13: "b6", 7: "d6", 1: "f6", 27: "h6",
@@ -344,8 +365,93 @@ def triangle(theme):
     f.save(f"triangle-{theme}.svg")
 
 
+def wave(theme):
+    f = Film(theme, 500, "Three white kings stand still. Square by square the board fills with the half-moves a lone king there can hold out, from 1 to 23, while beside it the count of all solved positions of three kings against one grows to 132,240 of 143,840")  # fmt: skip
+    f.text(24, 34, "How long can a lone king hold out?", size=18, weight=600)
+    f.text(24, 56, "Three white kings stand still, White to move. The number on a square: half-moves to the end for a black king there.", "soft")
+    f.board(40, 80, 46)
+    side, begin, slot, f.seconds = f.side, 1.0, 0.9, 17.0
+    when = {n: begin + slot * i for i, n in enumerate(ENDS)}
+    end = f.seconds - 0.8
+
+    def blue(n):
+        """From light for a quick end to dark for a long one."""
+        ramp, part = ((219, 234, 253), (40, 120, 216), (10, 48, 105)), 2 * (n - 1) / 22
+        low, high = ramp[int(part) : int(part) + 2] if part < 2 else ramp[1:]
+        part -= min(int(part), 1)
+        return "#" + "".join(f"{round(a + (b - a) * part):02x}" for a, b in zip(low, high))
+
+    def cells(squares, n, fill, ink):
+        return "".join(
+            f'<rect x="{x - side / 2 + 1:g}" y="{y - side / 2 + 1:g}" width="{side - 2}" height="{side - 2}" rx="3" fill="{fill}"/>'
+            f'<text x="{x:g}" y="{y + 6.5:g}" fill="{ink}" font-size="18" text-anchor="middle" font-weight="600">{n}</text>'
+            for x, y in map(f.centre, map(at, squares.split()))
+        )
+
+    for n, squares in WAVE.items():
+        f.shows([(when[n], end)], cells(squares, n, blue(n), "#12294a" if n < 9 else "#ffffff"), still=True)
+        f.shows([(when[n], when[n] + 0.7)], cells(squares, n, f.c["gold"], "#191919"))
+    for s in ("b2", "d4", "f6"):
+        x, y = f.centre(at(s))
+        f.add(f'<g transform="translate({x:g} {y:g})"><use href="#W"/><use href="#k"/></g>')
+
+    left, right, top, base = 452, 796, 192, 410
+    y = lambda v: base - (base - top) * v / EVERY
+    pitch, wide = (right - left) / len(ENDS), 21
+    f.text(left, 94, "All positions of three kings against one", "soft", 14)
+    known = 0
+    f.add(f'<path d="M{left} {y(EVERY):g}H{right}" stroke="{f.c["soft"]}" stroke-dasharray="6 4"/>')
+    f.text(right, y(EVERY) - 8, f"all {EVERY:,}", "soft", 13, "end")
+    f.text(left, y(EVERY) + 20, f"{EVERY - sum(ENDS.values()):,} are never won, most of", "soft")
+    f.text(left, y(EVERY) + 37, "them with the lone king on a1–h8", "soft")
+    for i, (n, new) in enumerate(ENDS.items()):
+        x = left + pitch * (i + 0.5) - wide / 2
+        low, high = y(known), y(known + new)
+        column = f'<path d="M{x:.1f} {base}V{low:.1f}h{wide}V{base}z" fill="{f.c["bar"]}"/>' if known else ""
+        r = min(3, low - high)
+        column += f'<path d="M{x:.1f} {low - 1:.1f}V{high + r:.1f}q0 -{r:g} {r:g} -{r:g}h{wide - 2 * r:g}q{r:g} 0 {r:g} {r:g}V{low - 1:.1f}z" fill="{f.c["gold"]}"/>'
+        f.add(f'<g opacity=".16">{column}</g>')
+        f.shows([(when[n], end)], column, still=True, fade=0.35)
+        f.text(x + wide / 2, base + 18, n, "soft", 13, "middle")
+        known += new
+        says = f'<text x="{left}" y="125" fill="{f.c["ink"]}" font-size="26" font-weight="600">{known:,} solved</text><text x="{left}" y="147" fill="{f.c["soft"]}" font-size="14">{f"won within {n} half-moves" if n > 1 else "won at once"}</text>'
+        f.shows([(when[n], when[n] + slot if n < 25 else end)], says, still=n == 25, fade=0.01)
+    f.add(f'<path d="M{left} {base}H{right}" stroke="{f.c["axis"]}"/>')
+    f.text(right, base + 37, "half-moves to the end", "soft", 13, "end")
+    for x, color, says in ((left, "gold", "new in this step"), (left + 148, "bar", "known before")):
+        f.add(f'<rect x="{x}" y="{base + 52}" width="12" height="12" rx="2" fill="{f.c[color]}"/>')
+        f.text(x + 18, base + 63, says, "soft", 13)
+    f.save(f"wave-{theme}.svg")
+
+
+def race(theme):
+    f = Film(theme, 486, "The same ending twice, two kings and two men against a lone king that defends perfectly. On the left the engine as it was wins after 31 half-moves. On the right the engine as it is now wins after 15, the shortest way there is")  # fmt: skip
+    f.text(24, 34, "The same ending, before and after", size=18, weight=600)
+    f.text(24, 56, "White: two kings and two men. Black: a lone king that has the exact tables and holds out as long as it can.", "soft")
+    begin, slot, glide, whole = 1.2, 0.72, 0.4, 27.0
+    best = len(RACE[1])
+    for x, moves, name in zip((52, 480), RACE, ("Before", "Now")):
+        f.text(x, 90, name, size=15, weight=600)
+        f.board(x, 102, 36)
+        pieces = {at("c1"): "Wk", at("d2"): "Wk", at("g3"): "Wm", at("f4"): "Wm", at("a3"): "Bk"}
+        took = begin + slot * len(moves)
+        times, last = f.play(pieces, moves, begin, slot, still=0, glide=glide, hop=0, end=whole - took)
+        # A tick for each half-move, those beyond the shortest win in orange.
+        pitch = 288 / len(RACE[0])
+        for i, t in enumerate(times):
+            tick = f'<rect x="{x + pitch * i + 1:.1f}" y="420" width="{pitch - 2:.1f}" height="14" rx="2" fill="{f.c["bar" if i < best else "bad"]}"/>'
+            f.shows([(t, whole - 0.5)], tick, still=True, fade=0.1)
+            if i + 1 < len(moves):
+                f.shows([(t, times[i + 1])], f'<text x="{x}" y="460" fill="{f.c["ink"]}" font-size="15" font-weight="600">Half-move {i + 1}</text>', fade=0.01)
+        says = f"Won after {len(moves)}" + (", the shortest way" if len(moves) == best else f", {len(moves) - best} more than needed")
+        f.shows([(times[-1], whole - 0.5)], f'<text x="{x}" y="460" fill="{f.c["ink"]}" font-size="15" font-weight="600">{says}</text>', still=True, fade=0.01)
+    f.save(f"race-{theme}.svg")
+
+
 if __name__ == "__main__":
     for theme in THEMES:
         two_opinions(theme)
         all_at_once(theme)
         triangle(theme)
+        wave(theme)
+        race(theme)

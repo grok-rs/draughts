@@ -406,3 +406,80 @@ nothing and make every difference look smaller. `--opening-edge NETWORK,0,40` pi
 
 At 20 ms a move with tables of six pieces on both sides, 3,000 games each: champion 6 against champion 4 +9.7 ± 2.9, against champion 5 -1.0 ± 2.5.
 The ladder of the README, 1,000 games each against the hand-written evaluation: +116.8 ± 12.6, +127.8 ± 13.4, +119.1 ± 12.9, +131.7 ± 13.4, +153.4 ± 14.4, +152.2 ± 14.5.
+
+## Principles for endings with kings, a research loop (28 December 2026)
+
+The method of karpathy/autoresearch (`lab/endings/program.md`): one exam, one number, keep or discard. Three agents worked alone (a:
+principles, b: the search of the winner, c: the network for endings), then their finds were put together. Nothing was trained and no whole
+games were played. `cost` is the half-moves above the shortest win against a perfect opponent, 60 for a win given away; 25,000 nodes a move,
+up to five pieces, starts of 15 plies or more. All experiments are in `lab/endings/results.tsv`; ± is two standard errors.
+
+| won endings | champion 6 | now | wins given away |
+|---|---|---|---|
+| `dev`, 1,040 | 7.86 | 2.54 (-5.33 ± 0.61) | 30 -> 11 |
+| fresh starts, 6,240 | 7.84 | 2.72 (-5.12 ± 0.27) | 161 -> 78 |
+| 400,000 nodes, 156 | 2.69 ± 0.67 | 0.40 ± 0.16 | 0 -> 0 |
+| `dev`, a new engine for every move | 9.24 ± 0.77 | 4.72 ± 0.63 | 35 -> 29 |
+
+Lost endings hold no worse: -0.15 ± 0.11 half-moves given up (2,880). Work +6.5% in endings, +1.3% in the middlegame. So not every win is
+won yet at 25,000 nodes: of the 78 given away, 72 are in KMM-KM, KKM-KM, KKM-MM and KKK-KM, 4 in KMM-K and 2 in KKK-MM.
+
+What helped, each taken out again on 6,240 to 12,480 fresh starts:
+
+| taken out | cost |
+|---|---|
+| what is learned about a position is kept whatever the clock says | +0.61 ± 0.15 |
+| lessons: where a win does not come nearer, boards with the hunted king and the men on these squares look as far as they are | +0.49 ± 0.17 |
+| mirror images of a board without men are one position | +0.35 ± 0.08 |
+| three kings by the network and not by the triangle | +0.30 ± 0.03 |
+| the horizon asks the table first | +0.23 ± 0.10 |
+| a lone king with two ways left is searched a ply deeper | +0.08 ± 0.05 |
+
+- The stronger side now asks the second network. What had made it fail was not the network but the walk after its largest error: at every
+  move "31 to go". Memory cures that, so an engine has to be kept for the whole game.
+- The principles in words (`eval/endgame.rs`) now speak from six pieces on, or without the second network. There they brought `dev` from
+  7.86 to 5.13: four pieces catch at once and wait for no road; three kings are judged by where the lone king can go; the leading man goes
+  first. With six pieces they are worth 0.31 ± 0.15 half-moves beside the network (3,900 endings).
+- Counted offline: four pieces with a king, to move, win all but 115 of 3.9M quiet boards; three pieces with the lone king on the main road,
+  1 of 7.
+
+What failed or fell out:
+
+- Two judges for the winner, all answers looked at, and no gifts on the last ply (b): 26 -> 15 wins given away without the network, silent
+  beside it, and +0.00 ± 0.21 when made to speak there, for 9.6% more work. The guide for two kings and a man against a king and a man: 0.6
+  half-moves without the network, +0.20 ± 0.30 with six pieces and it.
+- Less reduction for the replies than for the tries of the winner (c): +0.09 ± 0.08 on 18,720 starts, under the 2.6 standard errors asked
+  for.
+- The deeper look for a king with one man too: -0.26 ± 0.18 on the first seed, a "keep", and -0.05 ± 0.08 over four. One seed is not enough.
+- Bonuses for the triple roads, for both double roads at once and for the
+  room of the lone king: nothing measurable. A row costs 4 half-moves with a single king and half as much with every king more, instead of
+  four fitted numbers.
+
+How many tries: 32 judged by the three agents, on top of about 350 settings that they tried on the way, and 39 lines here, steps and repeats
+included. The `dev` starts are worn by that, so the row of the fresh starts is the one to believe. But those starts chose between the last
+variants as well.
+
+Then two agents tried to refute it, and what they found was mended. The final engine on starts that nobody had used:
+
+| won endings | champion 6 | now | wins given away | shortest win |
+|---|---|---|---|---|
+| 25,000 nodes, `dev` seed 9000, 3,120 | 7.40 ± 0.37 | 2.46 ± 0.21 | 61 -> 22 | 20 -> 51% |
+| 100,000, `check` seed 3000, 780 | 3.67 ± 0.43 | 0.85 ± 0.12 | 3 -> 0 | 37 -> 73% |
+| 3.2M, `deep` seeds 3 to 6, 312 | 2.47 ± 0.61 | 0.19 ± 0.08 | 1 -> 0 | 60 -> 92% |
+
+Lost endings, half-moves given up, below 0 is better: -0.17 ± 0.14 (1,440), +0.14 ± 0.16 (360), +0.17 ± 0.20 (144).
+
+- **A fault that the exam could not see.** A single king with men on h4 g5 h6 against a lone king is a draw. The rule for four pieces said
+  "won", as the exception had been taken out for changing no result. The exam starts with five pieces at most, where the network judges. From
+  six pieces champion 6 walked into it in 90 of 406 won positions with such a move, and in 1 on main. It is 1 again. So a principle also needs
+  the count over all boards, and its exceptions, before it is called done.
+- A draw in the table may have been a repetition on another way, so `recall` no longer believes it. The test of exact play had been
+  loosened for that; it now runs both with and without the memory of other endings. A lesson no longer mixes up a hunted man and a hunted
+  king. Both changed nothing measurable: +0.08 ± 0.15.
+- A king on d4 or e5 among three does not make the win longer, if anything 0.5 shorter. Yet without its price the engine without the second
+  network wins three kings 0.23 half-moves later (1,000 starts), so the price stays, as steering.
+- Six pieces: no gain. Of 368 hard won ones 164 were not won before and 169 now.
+- A new engine for every move with the settings of `play/wasm` (no `EndStronger`): 9.24 -> 6.29 and 32 -> 29 given away; with those of
+  `Champion` 4.06 and 19. The website has that to gain.
+- No whole games were played.
+- The third middlegame position of `judge.py` was illegal until now, so the middlegame work of the log rests on two.

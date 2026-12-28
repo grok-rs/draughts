@@ -26,6 +26,7 @@ pub mod egdb;
 pub mod engine;
 pub mod eval;
 mod hash;
+mod mirror;
 pub mod movegen;
 pub mod moves;
 pub mod notation;

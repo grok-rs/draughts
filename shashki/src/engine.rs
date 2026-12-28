@@ -4,7 +4,7 @@ use crate::board::{Black, Board, Color, Position, White};
 use crate::egdb::Tables;
 use crate::eval::Evaluator;
 use crate::eval::cached::Cached;
-use crate::eval::endgame::{Endgame, gate, triangle, weaker};
+use crate::eval::endgame::{Endgame, Who, gate, weaker};
 use crate::eval::ends::{Ends, Scale};
 use crate::eval::hce::Handcrafted;
 use crate::eval::nnue::{Network, Nnue};
@@ -101,6 +101,9 @@ pub struct Options {
     /// With `end_network`: it is asked only in searches of the weaker side of an
     /// ending of at most 6 pieces.
     pub end_weaker: bool,
+    /// With `end_weaker`: the stronger side asks it too, once at most
+    /// `end_pieces` pieces are left.
+    pub end_stronger: bool,
     /// Numbers of the search.
     pub params: Params,
     /// Endgame principles (`eval::endgame`) before the evaluation, such as
@@ -110,15 +113,24 @@ pub struct Options {
 }
 
 impl Options {
-    /// Champion 6 as its matches were played: both networks, and the settings
-    /// that belong to them. Hash, threads and tables stay as they are.
+    /// Champion 6: both networks, and the settings that belong to them. Hash,
+    /// threads and tables stay as they are. In its matches only the weaker side of
+    /// an ending asked the second network, now the stronger one does too.
     #[must_use]
     pub fn champion6(mut self, network: Arc<Network>, endings: Arc<Network>) -> Options {
         (self.network, self.end_network) = (Some(network), Some(endings));
-        (self.endgame, self.end_weaker, self.end_scale.cap) = (true, true, 110);
+        (self.endgame, self.end_weaker, self.end_stronger, self.end_scale.cap) = (true, true, true, 110);
+        // Its network is good enough: three kings win 0.7 half-moves later than
+        // the shortest way with it, by the triangle 1.0.
+        self.end_triangle = false;
         let known = self.params.set("pace", 1) && self.params.set("soft_pieces", 24);
         debug_assert!(known);
         self
+    }
+
+    /// Which searches ask `end_network`.
+    fn who(&self) -> Who {
+        Who { by_triangle: self.end_triangle && self.endgame, weaker: self.end_weaker, stronger: self.end_stronger }
     }
 }
 
@@ -134,6 +146,7 @@ impl Default for Options {
             end_scale: Scale::default(),
             end_triangle: true,
             end_weaker: false,
+            end_stronger: false,
             params: Params::default(),
             endgame: false,
         }
@@ -196,9 +209,9 @@ pub struct Engine {
     /// Whether the game had reached the key set-up of an ending, `gate`, at the
     /// last search.
     reached: bool,
-    /// What decides whether the network for endings is asked: `end_triangle`
-    /// and `end_weaker`. `None` without such a network.
-    ends: Option<(bool, bool)>,
+    /// What decides whether the network for endings is asked: `Options::who`
+    /// and `end_pieces`. `None` without such a network.
+    ends: Option<(Who, u32)>,
     /// Whether the last search was one of the weaker side of an ending, and
     /// whether it asked the network for endings.
     mode: (bool, bool),
@@ -223,9 +236,7 @@ impl Engine {
             let memory = |_| {
                 let mut eval = Endgame::new(eval(), options.endgame);
                 if let Some(network) = &options.end_network {
-                    eval = eval
-                        .with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.end_triangle)
-                        .for_weaker(options.end_weaker);
+                    eval = eval.with_ends(Ends::new(network.clone(), options.end_scale), options.end_pieces, options.who());
                 }
                 Memory::new(evaluator(eval), options.params.clone())
             };
@@ -246,7 +257,7 @@ impl Engine {
             game: Vec::new(),
             endgame: options.endgame,
             reached: false,
-            ends: options.end_network.as_ref().map(|_| (options.end_triangle && options.endgame, options.end_weaker)),
+            ends: options.end_network.as_ref().map(|_| (options.who(), options.end_pieces)),
             mode: (false, false),
         })
     }
@@ -321,11 +332,10 @@ impl Engine {
         // So it must when the other network is asked, as their scores do not
         // compare, and when the search begins to look at every move.
         let board = &self.position.board;
-        let (three, weak) = match self.position.side {
-            Color::White => (triangle::<White>(board), weaker::<White>(board)),
-            Color::Black => (triangle::<Black>(board), weaker::<Black>(board)),
+        let (weak, asked) = match self.position.side {
+            Color::White => (weaker::<White>(board), self.ends.is_some_and(|(who, most)| who.asks::<White>(board, most))),
+            Color::Black => (weaker::<Black>(board), self.ends.is_some_and(|(who, most)| who.asks::<Black>(board, most))),
         };
-        let asked = self.ends.is_some_and(|(by_triangle, for_weaker)| !(by_triangle && three || for_weaker && !weak));
         let mode = (self.endgame && weak, asked);
         if reached && !self.reached || mode != self.mode {
             self.table.clear();
@@ -618,7 +628,11 @@ mod tests {
         for on in [false, true] {
             let mut eval = Endgame::new(Handcrafted, true);
             if on {
-                eval = eval.with_ends(Ends::new(constant(1300), Scale::default()), 5, true);
+                eval = eval.with_ends(
+                    Ends::new(constant(1300), Scale::default()),
+                    5,
+                    Who { by_triangle: true, weaker: false, stronger: false },
+                );
             }
             let locked: Position = "W:WKf4,Ke7:BKg7,h8".parse().unwrap();
             assert_eq!(eval.proved::<White>(&locked.board).is_none(), on);
@@ -630,7 +644,11 @@ mod tests {
         let mut eval = Endgame::new(Handcrafted, true);
         let principle = eval.evaluate::<White>(&kings.board, 0);
         assert!(principle != Scale::default().read(1300));
-        eval = eval.with_ends(Ends::new(constant(1300), Scale::default()), 5, true);
+        eval = eval.with_ends(
+            Ends::new(constant(1300), Scale::default()),
+            5,
+            Who { by_triangle: true, weaker: false, stronger: false },
+        );
         assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
         // It stays if the side with the kings begins the search with them.
         eval.begin::<White>(&kings.board);
@@ -771,7 +789,7 @@ mod tests {
             end_network: Some(endings.clone()),
             ..Default::default()
         };
-        let mut by_hand = Options { endgame: true, end_weaker: true, ..plain() };
+        let mut by_hand = Options { endgame: true, end_weaker: true, end_stronger: true, end_triangle: false, ..plain() };
         by_hand.end_scale.cap = 110;
         assert!(by_hand.params.set("pace", 1) && by_hand.params.set("soft_pieces", 24));
         let champion = Options { hash_kb: 4 << 10, ..Default::default() }.champion6(network.clone(), endings.clone());

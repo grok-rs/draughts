@@ -59,6 +59,11 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     }
 
     #[inline(always)]
+    fn hemmed<S: Side>(&self, b: &Board) -> bool {
+        self.eval.hemmed::<S>(b)
+    }
+
+    #[inline(always)]
     fn stubborn<S: Side>(&self, root: &Board) -> bool {
         self.eval.stubborn::<S>(root)
     }
