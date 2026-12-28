@@ -4,6 +4,11 @@ What players, and people who use the engine, the networks or the positions, noti
 the engine is known by its champion and by the commit. What is on `main`, but not on the
 [website](https://shashki-champion-4.vercel.app) yet, stands under "Waiting for the website".
 
+## Waiting for the website
+
+- **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
+  positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+
 ## 28 December 2026
 
 - **Kaggle:** the three public notebooks are written anew, with boards that move, charts to point at, and one structure: the answer

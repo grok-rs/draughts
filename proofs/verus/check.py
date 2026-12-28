@@ -5,8 +5,8 @@
     check.py --text     compare the text only
     check.py --bugs     plant bugs into the engine's functions and see that Verus rejects each
 
-The files `game.rs`, `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs` and `movegen.rs` hold functions of the engine word for word,
-with proof text between them. Marks tell the two apart:
+The files `game.rs`, `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs`, `movegen.rs` and `paths.rs` hold functions of the engine word
+for word, with proof text between them. Marks tell the two apart:
 
     //@{ ... //@}       lines of proof text
     /*@*/ ... /*@*/     proof text within a line
@@ -33,7 +33,7 @@ import to_lean
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE.parent.parent / "shashki" / "src"
 VERSION = "0.2026.12.13.c2ee748"
-SHARED = ["game.rs", "bitboard.rs", "tables.rs", "moves.rs", "board.rs", "movegen.rs"]
+SHARED = ["game.rs", "bitboard.rs", "tables.rs", "moves.rs", "board.rs", "movegen.rs", "paths.rs"]
 
 HELP = """
 What to do: the proofs hold the functions of these files word for word, so that an engine that changes takes its proof
@@ -67,7 +67,6 @@ UNPROVED = {
     "bitboard.rs: fn step",
     "bitboard.rs: fn square_name",
     "bitboard.rs: fn parse_square",
-    "moves.rs: impl Move, fn from",
     "moves.rs: impl Move, fn is_capture",
     "moves.rs: impl Move, fn is_none",
     "moves.rs: impl Move, fn from_to",
@@ -265,6 +264,8 @@ BUGS = [
     ("movegen.rs", "if captured.count_ones() >= 4 && self.list", "if captured.count_ones() >= 5 && self.list", "a capture of four pieces is listed twice"),
     ("movegen.rs", "return list.len() as u64 + counted as u64;", "return list.len() as u64;", "single jumps are not counted"),
     ("movegen.rs", "let mut n = l.count_ones() + r.count_ones();", "let mut n = l.count_ones() + l.count_ones();", "a wrong count of quiet moves"),
+    ("paths.rs", "if !must_go_on || self.can_jump(crowned, after, land) {", "if self.can_jump(crowned, after, land) || true {", "a text ends where the king has to go on, as it once did"),
+    ("paths.rs", "king == self.king_after && accept(path)", "accept(path)", "a text that leads to a man where the move makes a king"),
     ("game.rs", "if seen >= 3 {", "if seen >= 2 {", "a position seen twice is a draw"),
     ("game.rs", "material(&history[n - 2 - unchanged])", "material(&history[n - 1 - unchanged])", "the unchanged count starts at the last position"),
     ("game.rs", "if p.quiet_plies >= DRAW_PLIES {", "if p.quiet_plies > DRAW_PLIES {", "one king move too many"),

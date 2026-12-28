@@ -21,7 +21,7 @@ Neither is an assertion that a position is reachable from the standard start.
 | 7.2.6 | With kings on both sides, 60 plies for four/five pieces, 120 for six/seven. Capture or promotion resets. Verus verdict, Lean reset | Assumes a move for each player per full move |
 | 7.2.7–8 | Five moves for the stronger side in the listed endings. Long diagonal a1–h8 for three vs one. Verus verdict, Lean fiveMoves | Every forced capture allowing immediate recapture of the lone king counts as a winning position. Lean takes this observation as input. More distant wins may still require an arbiter. The five-move window restarts if the relation breaks |
 | 7.2.9–10 | Regulation draw classification | Special sudden-death clock and obvious-win exceptions excluded |
-| 8.1–8.5 | Algebraic coordinates, hyphens, colons, intermediate capture landings. Rust notation tests. Abbreviated IDF table tokens are expanded by the importer | Permissive input grammar, no proof of parsing |
+| 8.1–8.5 | Algebraic coordinates, hyphens, colons, intermediate capture landings. Rust notation tests. Abbreviated IDF table tokens are expanded by the importer | The order of the landing squares is proved (`Paths.lean`, `paths.rs`). Permissive input grammar, no proof of parsing |
 | 9 | Records moves and captures | No automatic annotation of move quality |
 | 10 and rapid/blitz 1–7 | Arena supports fixed time and increment | No tournament clock certification, tie breaks, flags, claims or referee |
 

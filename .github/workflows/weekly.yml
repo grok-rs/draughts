@@ -115,7 +115,7 @@ jobs:
           .github/scripts/signature.sh shashki/target/debug/shashki shashki/nets > moves.txt
           diff -u linux/moves.txt moves.txt
 
-  # Would the proofs notice a wrong engine? 32 bugs are planted one by one, and Verus has to reject each.
+  # Would the proofs notice a wrong engine? 34 bugs are planted one by one, and Verus has to reject each.
   planted-bugs:
     if: github.repository == 'grok-rs/draughts'
     runs-on: ubuntu-24.04

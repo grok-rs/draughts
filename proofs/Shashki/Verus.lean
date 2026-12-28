@@ -23,6 +23,15 @@ def shl (a b : U32) : U32 := if b < 32#32 then a <<< b else anything
 /-- `seq![...][i]` -/
 def at' (l : List Int) (i : Int) : Int := if 0 ≤ i ∧ i < l.length then l.getD i.toNat 0 else anything
 
+/-- `l.first()` and `l.drop_first()` -/
+def first (l : List Int) : Int := match l with | x :: _ => x | [] => anything
+def dropFirst (l : List Int) : List Int := match l with | _ :: r => r | [] => anything
+
+theorem dropFirst_shorter {l : List Int} (h : l.length > 0) : (dropFirst l).length < l.length := by
+  cases l with
+  | nil => simp at h
+  | cons x r => simp [dropFirst]
+
 /-- `x->0` -/
 def get (x : Option Int) : Int := match x with | some v => v | none => anything
 

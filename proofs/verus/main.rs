@@ -13,4 +13,5 @@ mod once;
 mod quiet;
 mod play;
 mod movegen;
+mod paths;
 fn main() {}
