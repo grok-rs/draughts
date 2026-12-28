@@ -71,8 +71,7 @@ params! {
     /// 1: where the network for endings says how long a win takes
     /// (`Options::end_network`), the table keeps every number of quiet plies
     /// apart, in searches of the weaker side. It saves plies in long searches and
-    /// none in short ones. The stronger side needs what it learned at the moves
-    /// before: without that it goes round in circles after the same mirage.
+    /// none in short ones. For the stronger side see `search::LATE`.
     /// 2: everywhere, for a prover: a win found with more plies left is then
     /// never taken with fewer.
     end_clock: 1, 0..=2, 1;

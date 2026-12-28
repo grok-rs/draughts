@@ -41,7 +41,7 @@ use crate::hash::hash;
 use crate::movegen::{captures, generate, has_capture, has_quiet, quiets};
 use crate::moves::{MAX_MOVES, Move, MoveList};
 use crate::params::Params;
-use crate::score::{DRAW, EVAL_LIMIT, INFINITE, MAX_PLY, TABLE_WIN, WIN, is_decisive, per_ply};
+use crate::score::{DRAW, EVAL_LIMIT, HURRY, INFINITE, MAX_PLY, METHOD, TABLE_WIN, WIN, is_decisive, per_ply};
 use crate::tt::{Bound, Entry, NO_MOVE, Table};
 use core::hint::select_unpredictable;
 use core::mem::MaybeUninit;
@@ -71,6 +71,10 @@ const GAME_TAIL: usize = 120;
 /// A `goal` of the evaluator, reached: more than the network gives an ending
 /// that is only better, less than a win by method.
 const GOAL: i32 = 2500;
+/// So many quiet plies on the clock make no difference to the side that is to
+/// win an ending of a known length: it keeps what it learned about a position.
+/// Later a win from the table may come after the draw.
+const LATE: u32 = 20;
 /// The plies that a win from a `goal` may take: 14, and one to spare.
 const GOAL_PLIES: u32 = 15;
 
@@ -95,6 +99,7 @@ pub struct OwnLine<T>(pub T);
 pub struct Memory<E> {
     eval: E,
     history: Box<History>,
+    lessons: Box<Lessons>,
     killers: [[Move; 2]; MAX_PLY],
     path: Box<[Board; GAME_TAIL + MAX_PLY + 1]>,
     pv: Box<[Line; MAX_PLY + 1]>,
@@ -126,6 +131,7 @@ impl<E> Memory<E> {
         Memory {
             eval,
             history: Box::new(History::new()),
+            lessons: Box::new(Lessons::new()),
             killers: [[Move::NONE; 2]; MAX_PLY],
             path: Box::new([Board { white: 0, black: 0, kings: 0 }; GAME_TAIL + MAX_PLY + 1]),
             pv: Box::new([Line { len: 0, moves: [Move::NONE; MAX_PLY] }; MAX_PLY + 1]),
@@ -136,6 +142,37 @@ impl<E> Memory<E> {
 
     pub fn forget(&mut self) {
         *self.history = History::new();
+        *self.lessons = Lessons::new();
+    }
+}
+
+/// How far the lengths of a network for endings were off in this game, by where
+/// the hunted king and the men stand: 16ths of a point, below 0 where wins last
+/// longer than it says.
+///
+/// The winner goes to the position that looks nearest to the end, and so to the
+/// largest error of the network within its reach. If a win does not come nearer
+/// there, all positions with the king and the men on these squares are to look as
+/// far as they are. Finer keys, with the kings of the winner, taught less, and
+/// the men alone led astray.
+struct Lessons([i16; 1 << LESSON_BITS]);
+
+const LESSON_BITS: u32 = 13;
+/// The largest error that is believed: 16 plies.
+const LARGEST_ERROR: i32 = 16 * HURRY - 1;
+
+impl Lessons {
+    const fn new() -> Lessons {
+        Lessons([0; 1 << LESSON_BITS])
+    }
+
+    /// The place for `b` with `S` to move, `hunted` the pieces of the weaker side.
+    #[inline(always)]
+    fn place<S: Side>(b: &Board, hunted: u32) -> usize {
+        let men = b.occupied() & !b.kings & !hunted;
+        let pieces = hunted as u64 | (men as u64) << 32;
+        let mixed = (pieces.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ S::COLOR as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+        (mixed >> (64 - LESSON_BITS)) as usize
     }
 }
 
@@ -287,6 +324,11 @@ struct Searcher<'a, E> {
     /// The side to move at the root is the weaker one of an ending: no forward
     /// pruning, so that it sees what it must avoid.
     stubborn: bool,
+    /// The side to move at the root is to win an ending of a known length: it
+    /// remembers what it learned about it, move after move.
+    learning: bool,
+    /// Whether White is to move at the root.
+    white: bool,
     /// Late moves are reduced: also for the weaker side if a network knows how
     /// long the ending lasts.
     reducing: bool,
@@ -312,6 +354,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             stopped: false,
             covered,
             stubborn: false,
+            learning: false,
+            white: true,
             reducing: true,
             thorough: false,
         }
@@ -320,9 +364,12 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     /// Looks at what the root, `S` to move, asks of the search.
     fn begin<S: Side>(&mut self, root: &Board) {
         self.memory.eval.begin::<S>(root);
+        self.white = S::WHITE;
         self.stubborn = self.memory.eval.stubborn::<S>(root);
         self.thorough = self.memory.eval.thorough::<S>(root);
-        self.reducing = !self.stubborn || self.memory.eval.measured(root);
+        let measured = self.memory.eval.measured(root);
+        self.learning = !self.stubborn && measured;
+        self.reducing = !self.stubborn || measured;
     }
 
     /// Iterative deepening from `root`. `game` holds the boards before it,
@@ -563,6 +610,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let careful = self.stubborn || self.memory.eval.careful::<S>(b);
         if !careful && !capturing && !PV && (shallow || depth >= probcut_depth) {
             estimate = self.evaluate::<S>(b, ply);
+            if self.learning {
+                estimate = self.mend::<S>(b, estimate);
+            }
             let most = self.memory.eval.doubt(b, ply, estimate);
             if most != 0 {
                 let (low, high) = (estimate.min(estimate + most), estimate.max(estimate + most));
@@ -792,6 +842,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             Bound::Upper
         };
         self.table.store(key, ply, Entry { score: best, depth, bound, best: best_index });
+        if self.learning && !capturing {
+            self.learn::<S>(b, ply, depth, best, bound);
+        }
         best
     }
 
@@ -816,6 +869,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
         if capturing {
             self.exchange::<S>(b, ply, alpha, beta)
+        } else if self.learning {
+            self.recall::<S>(b, clock, ply, alpha, beta)
         } else {
             let mut score = self.evaluate::<S>(b, ply);
             let most = self.memory.eval.doubt(b, ply, score);
@@ -832,6 +887,62 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             }
             self.fade::<S>(b, score, clock)
         }
+    }
+
+    /// The estimate for `learning`: what the table knows from a deeper search, of
+    /// this move or an earlier one, or else the network with its `Lessons`.
+    #[inline(never)]
+    fn recall<S: Side>(&mut self, b: &Board, clock: Clock, ply: usize, alpha: i32, beta: i32) -> i32 {
+        let found = self.table.probe(self.key(hash::<S>(b), b, clock), ply);
+        if let Some(e) = found
+            && match e.bound {
+                Bound::Exact => true,
+                Bound::Lower => e.score >= beta,
+                Bound::Upper => e.score <= alpha,
+            }
+        {
+            return e.score;
+        }
+        let score = self.evaluate::<S>(b, ply);
+        let score = self.mend::<S>(b, score);
+        match found {
+            Some(e) if e.bound == Bound::Lower => score.max(e.score),
+            Some(e) => score.min(e.score),
+            None => score,
+        }
+    }
+
+    #[inline(always)]
+    fn lesson<S: Side>(&self, b: &Board) -> usize {
+        Lessons::place::<S>(b, if self.white { b.black } else { b.white })
+    }
+
+    /// The length that the network says, corrected by the `Lessons`.
+    #[inline(always)]
+    fn mend<S: Side>(&self, b: &Board, score: i32) -> i32 {
+        if score.abs() <= METHOD || is_decisive(score) {
+            return score;
+        }
+        let more = self.memory.lessons.0[self.lesson::<S>(b)] as i32 / 16;
+        (score.abs() + more).clamp(METHOD + 1, EVAL_LIMIT) * score.signum()
+    }
+
+    /// Compares what a search has found with what the network says.
+    fn learn<S: Side>(&mut self, b: &Board, ply: usize, depth: i32, best: i32, bound: Bound) {
+        let said = self.look::<S>(b, ply);
+        let said = said - per_ply(said) * ply as i32;
+        let length = |score: i32| score.abs() > METHOD && !is_decisive(score);
+        if !length(said) || !length(best) || (said < 0) != (best < 0) {
+            return;
+        }
+        let mended = self.mend::<S>(b, said);
+        if bound == Bound::Lower && best <= mended || bound == Bound::Upper && best >= mended {
+            return;
+        }
+        let error = (best.abs() - said.abs()).clamp(-LARGEST_ERROR, LARGEST_ERROR) * 16;
+        let place = self.lesson::<S>(b);
+        let lesson = &mut self.memory.lessons.0[place];
+        *lesson += ((error - *lesson as i32) * depth.min(16) / 128) as i16;
     }
 
     /// From 14 quiet plies on, an evaluation shrinks by a fifth every 4 plies,
@@ -881,6 +992,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     #[inline(always)]
     fn key(&self, hash: u64, b: &Board, clock: Clock) -> u64 {
         let end_clock = self.memory.params.end_clock;
+        if self.learning && end_clock != 2 && clock.quiet() < LATE {
+            return hash;
+        }
         node_key(hash, clock, end_clock == 2 || end_clock != 0 && self.stubborn && self.memory.eval.measured(b))
     }
 
