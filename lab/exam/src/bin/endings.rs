@@ -335,7 +335,7 @@ fn drawn_starts(ends: &Ends, only: &str, won: bool, count: usize, least: u8, see
                 // The next piece stands on one of the squares left.
                 let mut free = !b.occupied();
                 (0..rng.below(free.count_ones() as usize)).for_each(|_| free &= free - 1);
-                let square = free & free.wrapping_neg();
+                let square = free.isolate_lowest_one();
                 *(if white { &mut b.white } else { &mut b.black }) |= square;
                 b.kings |= if kind == 'K' { square } else { 0 };
             }

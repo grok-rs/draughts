@@ -20,13 +20,14 @@
 //! 2. the double roads a7-g1 and b8-h2 are shut to it: each one that it can
 //!    still go to without being taken costs 6 plies;
 //! 3. our kings stand on the key squares c5 d6 e3 f4, each worth 3 plies, and
-//!    not on d4 or e5 between them;
+//!    not on d4 or e5 between them. That steers the search and is no fact about
+//!    lengths: without it the engine wins 0.2 plies later (1,000 starts);
 //! 4. it has two ways to go, then one: 4 and 10 plies. The search sees the catch
 //!    from here.
 //!
-//! The four steps say about how many plies are left (`three`). In the exam of
-//! lab/endings, with 25,000 nodes a move, that wins 1.0 plies later than the
-//! shortest way. With a stage for each road that we hold it was 3.0, and the network
+//! The four steps set the order, and say roughly how many plies are left (`three`),
+//! 6 too many on average. In the exam of lab/endings, with 25,000 nodes a move, that
+//! wins 1.0 plies later than the shortest way. With a stage for each road that we hold it was 3.0, and the network
 //! of champion 6 needs 0.7.
 //!
 //! Three pieces or more against a lone king, with men and a king: a run to the
@@ -46,8 +47,9 @@
 //! crowning, and a little for the double roads that our kings hold meanwhile.
 //!
 //! Four pieces or more against a lone king, a king among them: won wherever the
-//! lone king stands, the main road too. Of 3.9 million quiet boards with four
-//! pieces, ours to move, 115 are not won; with three pieces and the lone king on
+//! lone king stands, the main road too. Of 3.9 million boards with four pieces where
+//! nothing hangs and we are to move, 115 are not won, and most of these have a single
+//! king and men on h4 g5 h6 (`HELD`): that is a draw, and the rule is silent there; with three pieces and the lone king on
 //! that road, 6 of 7 are not (tables, offline). The spare piece saves time as well:
 //! with the lone king to move a win takes about 11 plies with three kings and a man
 //! and 14 with two kings and two men, and 19 to 43 with three pieces. So nothing is
@@ -136,7 +138,7 @@ const LINES: [u32; 13] = [
 pub const CORNERS: u32 = set(&[b"a5", b"d8", b"e1", b"h4"]);
 /// Where a double road crosses a triple road.
 pub const KEY: u32 = set(&[b"c5", b"d6", b"e3", b"f4"]);
-/// Between the key squares. With three kings one of ours stands in the way there,
+/// Between the key squares. With three kings one of ours is better kept off them,
 /// with a fourth piece it stands well.
 const CENTRE: u32 = set(&[b"d4", b"e5"]);
 /// Three kings or more against a lone king that they beat are worth this or more.
@@ -153,6 +155,8 @@ const PAIR_DRAWN: i32 = 9;
 /// until three kings stand. More than it takes, so that crowning is never put off.
 const RUN: i32 = 30;
 const ROW: i32 = 6;
+/// Three men that a lone king holds together with their only king: a draw, as a rule.
+const HELD: u32 = set(&[b"h4", b"g5", b"h6"]);
 /// The low lines, each with what lies under it: a5-e1, e1-h4, and d2-f4.
 const LOW: [u32; 3] = [
     set(&[b"a5", b"b4", b"c3", b"d2", b"e1", b"a3", b"b2", b"c1", b"a1"]),
@@ -650,6 +654,9 @@ fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
         return Some(CAUGHT);
     }
     if b.white.count_ones() >= 4 {
+        if kings.count_ones() == 1 && men == HELD {
+            return None;
+        }
         return Some(four(kings, men, b.black, free));
     }
     if kings.count_ones() == 1 && men.count_ones() == 2 {
@@ -991,6 +998,24 @@ mod tests {
 
     /// Three kings: what the lone king can still go to counts, first the double
     /// roads, then its last two ways out.
+    /// Three men on h4 g5 h6 and one king are held by a lone king (tables, offline):
+    /// the rule for four pieces does not call it won, and it does for a second king
+    /// or for one man elsewhere.
+    #[test]
+    fn three_men_that_a_lone_king_holds_are_no_win() {
+        let score = |fen: &str| {
+            let b = fen.parse::<Position>().unwrap().board;
+            let scores = [principle::<White>(&b), principle::<Black>(&b).map(|s| -s)];
+            let f = b.flipped();
+            assert_eq!(scores, [principle::<Black>(&f), principle::<White>(&f).map(|s| -s)], "{fen}");
+            scores
+        };
+        assert_eq!(score("W:WKe1,h4,g5,h6:BKa1"), [None; 2]);
+        for fen in ["W:WKe1,Kh4,g5,h6:BKa1", "W:WKe1,h4,g3,h6:BKa1"] {
+            assert!(score(fen).iter().all(|s| s.is_some_and(|s| s >= WON)), "{fen}");
+        }
+    }
+
     #[test]
     fn three_kings_take_the_ways_of_the_lone_king() {
         let kings = set(&[b"a1", b"c5", b"f4"]);

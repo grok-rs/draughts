@@ -31,7 +31,7 @@ CLEAR = 2.6  # standard errors
 # How much more work a search of as many positions may be, in percent. The same engine measures 0 ± 1.
 MOST_WORK = dict(endings=10.0, middlegame=2.0)
 ENDINGS = ["fen W:WKa1,Kc1,Ke1:BKh4,h6", "fen W:WKd8,c3,e3:BKh4,a7", "fen W:WKa1,Kc1,c3,e3:BKh8", "fen W:WKe1,Kg1,a3:BKb8,d8", "fen W:WKa1,c1,e1:BKh2"]
-MIDDLE = ["startpos", "startpos moves c3-d4 b6-c5 d4:b6 a7:c5", "startpos moves g3-h4 b6-c5 f2-g3 g7-h6"]
+MIDDLE = ["startpos", "startpos moves c3-d4 b6-c5 d4:b6 a7:c5", "startpos moves g3-h4 b6-c5 f2-g3 c7-b6"]
 
 
 def exam(a, engine, materials, role):

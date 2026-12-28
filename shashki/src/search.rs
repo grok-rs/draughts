@@ -147,7 +147,7 @@ impl Lessons {
     /// The place for `b` with `S` to move, `hunted` the pieces of the weaker side.
     #[inline(always)]
     fn place<S: Side>(b: &Board, hunted: u32) -> usize {
-        let men = b.occupied() & !b.kings & !hunted;
+        let men = b.occupied() & !b.kings;
         let pieces = hunted as u64 | (men as u64) << 32;
         let mixed = (pieces.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ S::COLOR as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93);
         (mixed >> (64 - LESSON_BITS)) as usize
@@ -838,7 +838,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     /// this move or an earlier one, or else the network with its `Lessons`.
     #[inline(never)]
     fn recall<S: Side>(&mut self, b: &Board, clock: Clock, ply: usize, alpha: i32, beta: i32) -> i32 {
-        let found = self.table.probe(self.key::<S>(hash::<S>(b), b, clock), ply);
+        // A draw may have been a repetition, on a way that is not this one.
+        let found = self.table.probe(self.key::<S>(hash::<S>(b), b, clock), ply).filter(|e| e.score != DRAW);
         if let Some(e) = found
             && match e.bound {
                 Bound::Exact => true,
@@ -1540,10 +1541,16 @@ mod tests {
     /// With exact lengths at the leaves a search of any depth finds the
     /// shortest win and the longest defence, and its score says how long it
     /// takes: the plies played and the plies to go add up, in the table too.
-    /// The winner begins every ending without what he learned in others, as in a
-    /// game: a position that was a repetition there is none here.
+    /// The winner begins every ending without what he learned in others, as in a game.
+    /// If he keeps it, a way that he knows already may hide a shorter one, but no win
+    /// is given away: that a position was a repetition elsewhere is not believed.
     #[test]
     fn exact_lengths_make_exact_play() {
+        exact_play(false);
+        exact_play(true);
+    }
+
+    fn exact_play(kept: bool) {
         let solved = Solved::new();
         let mut table = Table::new(1 << 10).unwrap();
         let mut memory = Memory::new(Perfect(&solved), Params::default());
@@ -1557,7 +1564,7 @@ mod tests {
             if moves.len() < 2 {
                 continue;
             }
-            if plies % 2 == 1 {
+            if !kept && plies % 2 == 1 {
                 table.next_age();
                 table.clear();
                 memory.forget();
@@ -1575,6 +1582,15 @@ mod tests {
                 let (score, next) = (list[0].score, root.make(list[0].mv));
                 let left =
                     if next.board.white == 0 || next.board.black == 0 { Some(0) } else { solved.0[&(next.board, next.side)] };
+                if kept {
+                    assert_eq!(
+                        left.is_some_and(|left| left % 2 == 0),
+                        plies % 2 == 1,
+                        "{root} at depth {depth}: {}",
+                        root.move_text(list[0].mv)
+                    );
+                    continue;
+                }
                 assert_eq!(left, Some(plies - 1), "{root} at depth {depth}: {}", root.move_text(list[0].mv));
                 assert_eq!(score > 0, plies % 2 == 1, "{root}: {score}");
                 let seen = if is_decisive(score) { WIN - score.abs() } else { crate::eval::ends::plies(score).unwrap() as i32 };
@@ -1604,7 +1620,7 @@ mod tests {
     }
 
     /// A win that lasts longer than the network said is a lesson for all boards
-    /// with the hunted king and the men on the same squares, and for no other. It
+    /// with the hunted king and the men on the same squares, but not for others like it. It
     /// is the winner's alone, and is forgotten with the game.
     #[test]
     fn a_lesson_is_about_the_hunted_king_and_the_men() {
@@ -1624,7 +1640,9 @@ mod tests {
             let budget = Budget { depth: 1, nodes: u64::MAX, soft: None, hard: None };
             let mut memory = Memory::new(Same(10), Params::default());
             let (root, same) = (board("W:WKa1,Kc1,c3:BKh8,h6"), board("W:WKe1,Kd8,c3:BKh8,h6"));
-            let others = [board("W:WKa1,Kc1,c3:BKf8,h6"), board("W:WKa1,Kc1,e3:BKh8,h6"), board("W:WKa1,Kc1,c3:BKh8,h4")];
+            let swapped = board("W:WKa1,Kc1,c3:Bh8,Kh6");
+            let others =
+                [swapped, board("W:WKa1,Kc1,c3:BKf8,h6"), board("W:WKa1,Kc1,e3:BKh8,h6"), board("W:WKa1,Kc1,c3:BKh8,h4")];
             {
                 let mut searcher = Searcher::new(&shared, &mut memory, budget, true);
                 searcher.begin::<S>(&root);
