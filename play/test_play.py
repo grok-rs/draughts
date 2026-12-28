@@ -182,6 +182,29 @@ class PlayTests(unittest.TestCase):
         estimate('e3-f4')
         self.assertEqual(estimate('c3-d4'), first)
 
+    def test_an_estimate_does_not_wait_for_another(self):
+        ask = self.served()
+        estimate = lambda move, depth, ms: ask('/go', {'moves': [move], 'ms': ms, 'depth': depth, 'nodes': 25000}, 10)[1]
+        first = estimate('c3-d4', 8, 5000)
+        long = threading.Thread(target=ask, args=('/go', {'moves': ['e3-f4'], 'ms': 20000, 'depth': 60, 'nodes': 25000}, 30), daemon=True)
+        long.start()
+        time.sleep(0.5)
+        # Another engine answers, as the first did. A question that waits for the long search has no answer in 10 s.
+        self.assertEqual(estimate('c3-d4', 8, 5000), first)
+        self.assertTrue(long.is_alive())
+
+    def test_an_engine_for_estimates_that_ended_is_not_asked_again(self):
+        estimates = play.Estimates({}, 2)
+        first = estimates.go([], None, 5000, depth=8)
+        ended = estimates.free[0]
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in [ended] + estimates.free])
+        ended.process.kill()
+        ended.process.wait()
+        with self.assertRaises((OSError, RuntimeError)):
+            estimates.go([], None, 5000, depth=8)
+        self.assertEqual(estimates.free, [])
+        self.assertEqual(estimates.go([], None, 5000, depth=8), first)
+
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""
         read = lambda fen, moves: (lambda r: (' '.join(s['move'] for s in r['states'][1:]), r['doubt']))(replay(self.engine, fen, moves))

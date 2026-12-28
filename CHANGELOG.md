@@ -6,6 +6,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## 28 December 2026
 
+- **Explore:** with `play.py`, four moves of a position are searched at the same time, each by an engine of its own, so the estimates
+  and a deeper search come about three times sooner. The numbers are the same, unless a search now runs out of its time on a computer with few cores.
 - **Kaggle:** the three public notebooks are written anew, with boards that move, charts to point at, and one structure: the answer
   first, then data, method, results and limits.
 - **Website:** champion 6 wins won endings of up to five pieces sooner. At 100,000 positions and more it takes the shortest way in

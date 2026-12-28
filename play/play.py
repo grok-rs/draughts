@@ -107,6 +107,30 @@ class Engine:
         return answer
 
 
+class Estimates:
+    """Engines of one thread for the estimates: a question takes one that is free, or starts one, and waits only when `most` are busy.
+    The page asks about four moves at a time, so they are searched side by side. Each engine answers as the single one did."""
+
+    def __init__(self, options, most):
+        self.options, self.free, self.room = options, [], threading.Semaphore(most)
+
+    def go(self, *question, **limits):
+        with self.room:
+            try:
+                engine = self.free.pop()
+            except IndexError:
+                engine = Engine(self.options)
+            try:
+                return engine.go(*question, **limits)
+            except (RuntimeError, OSError):
+                # It ended, and would fail every question that takes it. Its process may not be gone yet, so that is not asked.
+                engine = None
+                raise
+            finally:
+                if engine:
+                    self.free.append(engine)
+
+
 class Prover:
     """Runs puzzles/src/bin/prove.rs in its own process, so that the engine stays free for the game meanwhile."""
 
@@ -380,7 +404,10 @@ def main():
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
     server.rules = Engine({"Hash": 1})
-    server.estimates = Engine(options | {"Threads": 1, "Hash": 32})
+    # Four for the position on the board and four for one that was left: its searches run to their end. Fewer than eight where there are
+    # fewer cores: the time of a search is limited too, and one that shares a core ends less deep. Never fewer than the four that the page
+    # leaves behind, or the next position would wait for them longer than the page waits.
+    server.estimates = Estimates(options | {"Threads": 1, "Hash": 32}, min(8, max(4, os.cpu_count() or 4)))
     server.ratings = threading.Lock()
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
