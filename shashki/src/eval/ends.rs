@@ -60,7 +60,7 @@ impl Default for Scale {
 
 /// The score of a win that is there. A lone king that is to move and lost has
 /// two plies left: `endgame::CAUGHT`.
-const END: i32 = 6432;
+pub(crate) const END: i32 = 6432;
 /// The longest win, in plies: from any ply of a search it is above `METHOD`.
 const LONGEST: i32 = (END - METHOD) / HURRY - MAX_PLY as i32;
 const _: () = assert!(END < EVAL_LIMIT && LONGEST > 109);

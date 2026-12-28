@@ -34,6 +34,13 @@
 //! (shortest wins computed offline, without those of 9 plies or less). So the
 //! rows are the score.
 //!
+//! Four pieces or more against a lone king, a king among them: won at once,
+//! wherever the lone king stands, the main road too (all but 1 in 10,000 of the
+//! boards with two kings and two men to move, tables, offline). It takes about
+//! 11 plies with three kings and a man and 15 with two kings, where three pieces
+//! take 20 to 45, so nothing runs and nothing is given up for less than the
+//! catch: `four` counts what is left of it.
+//!
 //! Kings against a lone man: won while the man is far from the crown. Every
 //! quiet position is won by the tables when the man has 4 rows to go against
 //! one king, 3 against two and 2 against three or more, each one less if the
@@ -64,10 +71,10 @@
 use crate::bitboard::{Bits, MAIN_ROAD, RANK_OF, square};
 use crate::board::{Black, Board, Side, White};
 use crate::eval::Evaluator;
-use crate::eval::ends::Ends;
+use crate::eval::ends::{END, Ends};
 use crate::movegen::{captures, has_capture, king_reach, man_quiets, quiets};
 use crate::moves::{Move, MoveList};
-use crate::score::{EVAL_LIMIT, METHOD, per_ply};
+use crate::score::{EVAL_LIMIT, HURRY, METHOD, per_ply};
 
 /// One square, from its name.
 const fn at(name: &[u8; 2]) -> u32 {
@@ -550,15 +557,43 @@ fn pair<T: Side>(b: &Board, strong_to_move: bool) -> i32 {
     if caught { CAUGHT } else { PAIR_DRAWN }
 }
 
+/// What a win by method is worth that takes so many half-moves, as in `ends`.
+const fn within(plies: i32) -> i32 {
+    END - HURRY * plies
+}
+
+/// Four pieces or more, a king among them, against a lone king that can go to
+/// the squares `free`: the half-moves to the end, about.
+fn four(kings: u32, men: u32, lone: u32, free: u32) -> i32 {
+    let held = |line: u32| (kings & line != 0 && lone & line == 0) as i32;
+    let ways = (free.count_ones() as i32).min(3);
+    let crossed = (free & DOUBLE_A7G1 != 0) as i32 + (free & DOUBLE_B8H2 != 0) as i32;
+    let road = (lone & MAIN_ROAD != 0) as i32 - 2 * held(MAIN_ROAD);
+    let net = 4 * ways + crossed + road - 3 * held(DOUBLE_A7G1) * held(DOUBLE_B8H2);
+    // The leading man has rows to go: a crown is worth more the fewer kings
+    // there are.
+    let rows = Bits(men).map(|man| 7 - RANK_OF[man as usize] as i32).min().unwrap_or(0);
+    let crown = match kings.count_ones() {
+        1 => 4 * rows + 2,
+        2 => 2 * rows,
+        _ => rows - 2,
+    };
+    (net + crown).max(4)
+}
+
 /// The run of White's men to the crown against a lone king, from White's point
 /// of view: a win by method, or `None` if the lone king may stop it.
 #[inline(never)]
 fn run(b: &Board, strong_to_move: bool) -> Option<i32> {
     let (kings, men) = (b.white & b.kings, b.white & !b.kings);
     let reach = king_reach(b.black.trailing_zeros(), b.occupied());
-    let room = Bits(reach).filter(|&to| !has_capture::<White>(&with_king(b, to))).count() as i32;
+    let free = Bits(reach).filter(|&to| !has_capture::<White>(&with_king(b, to))).fold(0, |m, to| m | 1u32 << to);
+    let room = free.count_ones() as i32;
     if if strong_to_move { shot::<White>(b) } else { room == 0 } {
         return Some(CAUGHT);
+    }
+    if b.white.count_ones() >= 4 {
+        return Some(within(four(kings, men, b.black, free)));
     }
     if kings.count_ones() == 1 && men.count_ones() == 2 {
         let ahead = |man: u32| Bits(kings & MAIN_ROAD).any(|king| RANK_OF[king as usize] > RANK_OF[man as usize]);
@@ -635,7 +670,8 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     };
     let reach = king_reach(from, occ);
     // The catch comes before every other principle.
-    let room = Bits(reach).filter(|&to| safe(to)).count() as i32;
+    let free = Bits(reach).filter(|&to| safe(to)).fold(0, |m, to| m | 1u32 << to);
+    let room = free.count_ones() as i32;
     if if strong_to_move { shot::<T>(b) } else { room == 0 } {
         return Some(CAUGHT);
     }
@@ -644,9 +680,12 @@ fn petrov<T: Side>(b: &Board, strong_to_move: bool) -> Option<i32> {
     // it; when we are to move, it must already stand there. One that must
     // leave the road is lost. Four kings take it off the road in at most
     // nine plies (tables, offline).
+    if !three {
+        return Some(within(four(kings, 0, lone, free)));
+    }
     let ours = kings & MAIN_ROAD != 0;
     let holds = !ours && (!strong_to_move || lone & MAIN_ROAD != 0) && Bits(reach & MAIN_ROAD).any(safe);
-    if three && holds {
+    if holds {
         return Some(DRAWN);
     }
     let (stage, key) = progress(kings, lone);
