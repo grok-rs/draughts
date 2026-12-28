@@ -8,6 +8,11 @@ the engine is known by its champion and by the commit. "Waiting" is on `main`, b
 
 - **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
 
+## 28 December 2026
+
+- **Prove:** more positions are proved, and sooner: of 2,000 positions from games 1,959 within a second, 1,685 before. Draws
+  that end in the endgame tables are found, and the two proofs of a draw run side by side (#33).
+
 ## 27 December 2026
 
 - **Engine:** one option loads champion 6 with both networks and its settings: `setoption name Champion value nets/champion.bin`.
