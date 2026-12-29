@@ -25,7 +25,7 @@ for (const [key, both] of Object.entries(WORDS)) {
 }
 
 // Every text that is written as T("…") in the code, and everything that stands in the pages.
-const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js"];
+const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
   const text = source(name);
@@ -55,7 +55,11 @@ const servers = {
 };
 const INNER = /^(There is no such bot|Written without|Unknown endpoint)$/;
 for (const [name, form] of Object.entries(servers)) for (const [, text] of source(name).matchAll(form)) if (!INNER.test(text)) use(text);
-for (const puzzle of JSON.parse(source("../puzzles/puzzles.json"))) puzzle.ideas.forEach(use);
+// The names of types, levels and filters stand in lists.
+const {GROUPS, TYPES, named, LEVELS, ORDERS, KINDS, MINE, FACETS} = runInNewContext(["board.js", "types.js", "library.js"].map(source).join("\n") + "\n;({GROUPS, TYPES, named, LEVELS, ORDERS, KINDS, MINE, FACETS})", {T, WORDS});
+for (const [, name] of GROUPS) use(name);
+for (const [type, says] of TYPES) { use(named(type)); use(says); }
+for (const list of [LEVELS, ORDERS, KINDS, MINE, Object.values(FACETS).map(f => f.name)]) Object.values(list).forEach(use);
 use("White wins"); use("Black wins"); use("Draw");
 // The website puts its own words into the page of the game, see build.py.
 for (const text of [JSON.parse(source("wasm/release.json")).name, "Endgames by principle, no tables", "Search nodes", "Online", "Growth"]) use(text);
@@ -72,7 +76,7 @@ delete WORDS["{n} {n|game|games} by {who}"];
 
 // Words that nothing uses any more. A few texts are put together by the servers, and some come from the browser or the engine.
 const everything = [...pages, ...scripts, "composer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
-  "../collect/publish.py", "../puzzles/src/lib.rs", "../puzzles/src/ideas.rs"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
+  "../collect/publish.py"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
 const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^(Failed to fetch|Load failed|NetworkError|info string)/;
 for (const key of Object.keys(WORDS)) if (!used.has(key) && !MADE.test(key) && !everything.includes(key) && !everything.includes(key.replace(/##.*/, "").replaceAll('"', '\\"'))) wrong(key, "Not used");
 

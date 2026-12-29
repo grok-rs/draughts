@@ -32,6 +32,8 @@ function after(fen, move) {
 class Board {
   // `played` gets the text of the move that the clicks choose.
   constructor(element, played) { this.element = element; this.played = played; this.picks = null; this.still = Promise.resolve(); }
+  // Several captures end on this square. A page can say here that the board now asks for the way.
+  unsure(square) {}
 
   // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
@@ -108,7 +110,7 @@ class Board {
   draw() {
     const {fen, legal, last, below, hint} = this.now, at = pieces(fen), picks = this.picks;
     const marked = last ? squares(last) : [], can = new Set(legal.map(m => m.slice(0, 2)));
-    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], p.path.at(-1)]).filter(Boolean));
+    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], picks.asked ? null : p.path.at(-1)]).filter(Boolean));
     const here = picks && picks[0].path[picks[0].at];
     const keep = document.activeElement?.dataset?.sq;
     if (this.motion && this.motion.below !== below) this.rest();
@@ -134,7 +136,7 @@ class Board {
     }));
     const coming = this.motion && this.element.querySelector(`[data-sq=${this.motion.end}] .p`);
     if (coming) coming.style.visibility = "hidden";
-    if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+    if (keep) this.element.querySelector(`[data-sq=${keep}]`)?.focus();
     this.point(this.pointed);
   }
 
@@ -152,10 +154,13 @@ class Board {
     if (this.picks) {
       const done = this.picks.find(p => p.path[p.at] === name && p.at === p.path.length - 1);
       if (done) return this.make(done.text);
-      const next = this.picks.flatMap(p => p.path[p.at + 1] === name ? [{...p, at: p.at + 1}]
-        : p.path.at(-1) === name ? [{...p, at: p.path.length - 1}] : []);
+      // The end is enough for a capture, unless another one ends there, too, and takes other pieces. Then the way has to be
+      // shown square by square: a guess could lose the game.
+      const {asked} = this.picks, step = p => p.path[p.at + 1] === name, end = p => p.path.at(-1) === name, onWay = asked && this.picks.some(step);
+      if (!onWay && this.picks.filter(end).length > 1) { this.picks.asked = true; this.draw(); return this.unsure(name); }
+      const next = this.picks.flatMap(p => step(p) ? [{...p, at: p.at + 1}] : end(p) && !onWay ? [{...p, at: p.path.length - 1}] : []);
       if (next.length === 1) return this.make(next[0].text);
-      if (next.length) { this.picks = next; return this.draw(); }
+      if (next.length) { this.picks = Object.assign(next, {asked}); return this.draw(); }
     }
     const own = legal.filter(m => m.startsWith(name));
     this.picks = own.length ? own.map(text => ({text, path: squares(text), at: 0})) : null;
@@ -171,17 +176,6 @@ async function ask(path, body, signal) {
   const answer = await r.json();
   if (!r.ok) throw new Error(answer.error);
   return answer;
-}
-
-function listMoves(element, moves, startsBlack=false) {
-  if (startsBlack && moves.length) moves = ["…", ...moves];
-  element.replaceChildren(...moves.flatMap((m, i) => {
-    const cell = document.createElement("div"); cell.textContent = m;
-    if (i % 2) return [cell];
-    const n = document.createElement("span"); n.textContent = i / 2 + 1 + ".";
-    return [n, cell];
-  }));
-  element.scrollTop = 1e6;
 }
 
 // An error for people to read. `text` says it again when the language of the page has changed.

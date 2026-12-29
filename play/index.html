@@ -93,6 +93,7 @@
 const $=id=>document.getElementById(id);
 const initial=START;
 const board=new Board($("board"),move=>play(move));
+board.unsure=square=>say(()=>T("Several captures end on {square}. Show the way square by square.",{square}));
 const mode=()=>$("mode").selectedIndex, human=()=>$("side").value, opponent=()=>human()==="W"?"B":"W";
 const players=()=>$("players").value;
 const computer=color=>players()==="cc"||players()==="pc"&&color!==human();
