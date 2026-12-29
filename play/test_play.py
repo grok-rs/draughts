@@ -79,7 +79,14 @@ class PlayTests(unittest.TestCase):
             self.assertRaises(ValueError, puzzles.rate, 'W:Wa1:Bc3', 3)
             for part in puzzles.files:
                 for one in puzzles.get(part).values() if part.isdigit() else ():
-                    self.assertEqual(self.engine.state(one['moves'], one['fen'])['result'], 'White wins')
+                    end = self.engine.state(one['moves'], one['fen'])
+                    if 'answers' not in one:
+                        self.assertEqual(end['result'], 'White wins', one['fen'])
+                        continue
+                    # Zugzwang: Black still has moves, and each of them has an answer that is possible.
+                    self.assertEqual(sorted(one['answers']), sorted(end['moves']), one['fen'])
+                    for move, answer in one['answers'].items():
+                        self.assertIn(answer, self.engine.state([*one['moves'], move], one['fen'])['moves'], one['fen'])
 
     def test_short_win_and_loss(self):
         fen='W:Wa1:Bc3'
