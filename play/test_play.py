@@ -71,6 +71,8 @@ class PlayTests(unittest.TestCase):
             [(number, puzzle)] = first.items()
             self.assertEqual(puzzles.get(str(int(number)//play.library.PART))[number], puzzle)
             self.assertIsNone(puzzles.get('../play'))
+            # Also when the server has begun anew and the page asks for nothing else.
+            puzzles = play.Puzzles()
             self.assertEqual(puzzles.rate(puzzle['fen'], 9), {puzzle['fen']: 5})
             self.assertEqual(puzzles.get('index')['ratings'], {puzzle['fen']: 5})
             self.assertNotIn('ratings', puzzles.files['index'])

@@ -245,13 +245,16 @@ class Puzzles:
     def __init__(self):
         self.lock, self.made, self.files = threading.Lock(), None, {}
 
+    def read(self):
+        source = library.source()
+        now = source, source.stat().st_mtime_ns
+        if now != self.made:
+            self.files, self.made = library.files(source), now
+        return self.files
+
     def get(self, name):
         with self.lock:
-            source = library.source()
-            now = source, source.stat().st_mtime_ns
-            if now != self.made:
-                self.files, self.made = library.files(source), now
-            part = self.files.get(name)
+            part = self.read().get(name)
             return part | {"ratings": self.ratings()} if name == "index" else part
 
     def ratings(self):
@@ -259,7 +262,7 @@ class Puzzles:
 
     def rate(self, fen, stars):
         with self.lock:
-            if fen not in {p["fen"] for name, part in self.files.items() if name != "index" for p in part.values()}:
+            if fen not in {p["fen"] for name, part in self.read().items() if name != "index" for p in part.values()}:
                 raise ValueError("no such puzzle")
             ratings = self.ratings() | {fen: min(max(stars, 1), 5)}
             RATINGS.write_text(json.dumps(ratings, indent=1))

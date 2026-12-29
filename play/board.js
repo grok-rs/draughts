@@ -173,7 +173,8 @@ const within = ms => { const stop = new AbortController(); setTimeout(() => stop
 
 async function ask(path, body, signal) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
-  const answer = await r.json();
+  // What stands before the server says that it is late or down, and not in JSON.
+  const answer = await r.json().catch(error => { throw error instanceof SyntaxError ? new Error("The server does not answer.") : error; });
   if (!r.ok) throw new Error(answer.error);
   return answer;
 }
@@ -217,7 +218,9 @@ function readPosition(text) {
   if (!/^[WB]:[WB][^:]*:[WB][^:]*(:[HF]\d+)*$/i.test(fen)) return null;
   const sides = {W: [], B: []};
   for (const part of fen.split(":").slice(1, 3)) {
-    for (const item of part.slice(1).split(",").filter(Boolean)) {
+    // Other programs write neighbours as a range: 9-12, or K9-12.
+    const items = part.slice(1).split(",").flatMap(item => { const [, king, from, to] = /^(K?)(\d{1,2})-(\d{1,2})$/i.exec(item) ?? []; return from ? Array.from({length: Math.max(0, to - from + 1)}, (_, i) => king + (+from + i)) : item || []; });
+    for (const item of items) {
       const [, king, square] = /^(K?)([a-h][1-8]|[1-9]|[12]\d|3[0-2])$/i.exec(item) || [];
       if (!square) throw fault(() => T("“{item}” is not a square. Squares are written like c3, and kings like Kc3.", {item}));
       sides[part[0].toUpperCase()].push((king ? "K" : "") + (/^\d/.test(square) ? field(+square) : square.toLowerCase()));

@@ -5,7 +5,8 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 export const languages = source("i18n.js").split("// From here on only for pages")[0];  // the part that needs no page
-const {T, WORDS, speak} = runInNewContext(languages + source("words.js") + "\n;({T, WORDS, speak: code => { lang = code; }})");
+// The page of puzzles has more words, in types.js. The other pages must not need them.
+const {T, WORDS, speak, common} = runInNewContext(languages + source("words.js") + "\nconst common = Object.keys(WORDS);\n" + source("types.js") + "\n;({T, WORDS, common: new Set(common), speak: code => { lang = code; }})");
 const problems = [], wrong = (key, what) => problems.push(`${what}: ${JSON.stringify(key)}`);
 
 // Every entry: the same values as in English, three forms for a number, and no letters of another alphabet inside a word.
@@ -28,7 +29,7 @@ for (const [key, both] of Object.entries(WORDS)) {
 const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
-  const text = source(name);
+  const text = source(name), use = key => { used.add(key); if (!common.has(key)) wrong(key, "No words in words.js"); };
   for (const [, body] of text.matchAll(/\bT\(((?:[^()"'`]|"(?:[^"\\]|\\.)*"|\((?:[^()"]|"(?:[^"\\]|\\.)*")*\))*)/g))
     // The first argument may choose between texts: T(a ? "one" : "two", {…}). What is compared is no text.
     for (const [, written] of body.split(/,\s*\{/)[0].replace(/[=!]==?\s*"[^"]*"/g, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/\p{L}/u.test(written)) use(JSON.parse(`"${written}"`));
@@ -51,7 +52,7 @@ for (const name of pages) standing(source(name)).forEach(use);
 const servers = {
   "wasm/game.mjs": /(?:new Error\(|error: ?|source: ?)"([^"]+)"/g, "wasm/bots.mjs": /(?:name|about): "([^"]+)"/g,
   "wasm/rooms.mjs": /(?:\bno\(|TOO_MUCH = |\? |: )"([A-Z][^"]* [^"]*\.)"/g, "wasm/online.mjs": /(?:error|new Error\()[: ]*"([^"]+)"/g,
-  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\("([^"]+)"/g,
+  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
 };
 const INNER = /^(There is no such bot|Written without|Unknown endpoint)$/;
 for (const [name, form] of Object.entries(servers)) for (const [, text] of source(name).matchAll(form)) if (!INNER.test(text)) use(text);

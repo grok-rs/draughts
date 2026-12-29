@@ -107,6 +107,17 @@ Index.add([third]); assert.equal(Index.typesOf(Index.place.get("N3"))[0], "loop"
 const damaged = {solved: "{broken", helped: "7", made: '{"a": 1}'}, after = page(damaged).User;
 assert.equal(after.made.length, 0); after.finish(alone, true, true); assert.equal(page(damaged).User.state(alone), 2);
 
+// Single entries can be damaged, too: they are left out and the others stay.
+const odd = {solved: JSON.stringify([null, 5, "x", "W:Wz9:B", helped]), favourites: "[{}]", made: JSON.stringify([null, 7, {id: "N1"}, {id: "N2", fen: 3, moves: ["a1-b2"]}, {id: "N3", fen: old.fen, moves: []}, {...old, id: "N4", ideas: 5}, {...old, id: "N5"}])}, rescued = page(odd);
+assert.deepEqual([rescued.User.solved.all.size, rescued.User.liked.all.size, rescued.User.made.map(p => p.id).join()], [1, 0, "N5"]);
+rescued.Index.load(made.index); assert.equal(rescued.User.keep({...old}).id, "N6"); assert.equal(rescued.search(rescued.Wish.read("mine=solved")).list.length, 1);
+
+// Solved alone in one tab, a puzzle stays a king when another tab, which has not heard of it, shows the solution.
+const shared = {}, [one, two] = [page(shared).User, page(shared).User];
+one.finish(alone, true, true); two.finish(alone, false, false);
+assert.deepEqual([page(shared).User.state(alone), two.state(alone)], [2, 2]);
+one.finish(helped, true, true); assert.ok(two.heard("solved")); assert.equal(two.state(helped), 2); assert.ok(!two.heard("bookmark"));
+
 // The puzzles of the repository can all be read, and every example shows a legal position.
 const real = files(), other = page(); other.Index.load(real.index);
 assert.ok(other.Index.types.every(t => TYPES.has(t)), "a type has no name: " + other.Index.types.filter(t => !TYPES.has(t)));

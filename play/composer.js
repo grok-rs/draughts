@@ -7,7 +7,7 @@ const PATIENCE = 25000;  // ms without any proved puzzle after which it begins w
 self.onmessage = async ({data: {seed, shortest, type}}) => {
   try {
     const answer = await fetch("/composer.wasm");
-    if (!answer.ok) throw new Error("The composer is not built, see play/README.md.");
+    if (!answer.ok) throw new Error(answer.status === 404 ? "The composer is not built, see play/README.md." : "The server does not answer.");
     const {start, search, prove, best, types, output, memory} = (await WebAssembly.instantiate(await answer.arrayBuffer())).instance.exports;
     const now = () => performance.now(), read = length => new TextDecoder().decode(new Uint8Array(memory.buffer, output(), length));
     const names = types ? JSON.parse(read(types())) : [], wanted = names.indexOf(type) + 1;

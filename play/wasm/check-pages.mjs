@@ -49,13 +49,17 @@ const status = {updated: t, note: "", problems: [], jobs: [job], machines: [job]
 async function page(path, test) {
   const {browserContextId} = await tell("Target.createBrowserContext"), {targetId} = await tell("Target.createTarget", {url: "about:blank", browserContextId});
   const {sessionId} = await tell("Target.attachToTarget", {targetId, flatten: true}), ask = (method, params) => tell(method, params, sessionId), wrong = [];
+  let trouble = null;  // [part of an address, "fail" or how many ms its answer comes late]
   hear = (method, params) => {
     if (method === "Runtime.exceptionThrown") wrong.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     if (method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(params.type)) wrong.push(params.args.map(a => a.value ?? a.description).join(" "));
-    if (method === "Log.entryAdded" && params.entry.level === "error" && params.entry.url !== base + "/favicon.ico") wrong.push(params.entry.text + " " + (params.entry.url ?? ""));
+    if (method === "Log.entryAdded" && params.entry.level === "error" && params.entry.url !== base + "/favicon.ico" && !(trouble && params.entry.url?.includes(trouble[0]))) wrong.push(params.entry.text + " " + (params.entry.url ?? ""));
     if (method !== "Fetch.requestPaused") return;
     const {requestId, request: {url}} = params, ours = url.startsWith(base) || url.startsWith("blob:") || url.startsWith("data:");
     if (!ours && !url.endsWith("/growth.json") && !url.endsWith("/status.json")) wrong.push("The page asks for " + url);
+    const [, how] = trouble && url.includes(trouble[0]) ? trouble : [];
+    if (how === "fail") return ask("Fetch.failRequest", {requestId, errorReason: "ConnectionFailed"}).catch(() => {});
+    if (how) return setTimeout(() => ask("Fetch.continueRequest", {requestId}).catch(() => {}), how);
     (ours ? ask("Fetch.continueRequest", {requestId}) : ask("Fetch.fulfillRequest", {requestId, responseCode: 200, responseHeaders: [{name: "Access-Control-Allow-Origin", value: "*"}],
       body: Buffer.from(JSON.stringify(url.endsWith("/growth.json") ? growth : status)).toString("base64")})).catch(() => {});  // a page that is left drops its requests
   };
@@ -83,7 +87,7 @@ async function page(path, test) {
   const text = (selector, some = ".") => until(`${selector} says ${some}`, `(text => ${new RegExp(some)}.test(text) && text)(document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`);
   try {
     await ask("Page.navigate", {url: base + path});
-    await test({run, until, press, choose, move, text});
+    await test({run, until, press, choose, move, text, disturb: (...what) => { trouble = what.length ? what : null; }});
     assert.deepEqual(wrong, [], "the browser complains");
   } catch (error) { error.message = `${path}: ${error.message}${wrong.length ? "\n" + wrong.join("\n") : ""}`; throw error; }
   await tell("Target.disposeBrowserContext", {browserContextId});
@@ -97,10 +101,13 @@ try {
   });
   console.log(`Passed ${shown.size} views in three languages.`);
 
-  await page("/", async ({press, choose, move, text, until}) => {
+  // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
+  const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
+  await page("/", async ({press, choose, move, text, until, run}) => {
     await text("#status", "Standard starting position"); await choose("#ms", "25000"); await press("#start"); await text("#status", "Your move");
     await move("c3-b4"); await until("the answer of the computer", 'document.querySelectorAll("#list .mv").length > 1'); await text("#status", "Your move"); await text("#score", "Opening book|Depth");
     await press("#film summary"); await press("#shoot"); await until("a GIF", 'document.querySelector("#gif").naturalWidth > 0');
+    await run(twoWays); await move("b6:a5"); await text("#status", "Several captures end on a5");
   });
   // The first visit shows an easy puzzle at once. It is solved with a wrong move and a hint, then alone, and found again in the library.
   const [[id, first]] = Object.entries(JSON.parse(readFileSync("public/library/first.json", "utf8"))), count = JSON.parse(readFileSync("public/library/index.json", "utf8")).runs.reduce((sum, [from, to]) => sum + to - from + 1, 0);
@@ -115,9 +122,9 @@ try {
     await text("#status", "Find the first one"); assert.equal(await run("location.hash"), "#" + id);
     const wrong = await until("a wrong move", `board.now.legal.find(m => m.slice(0, 2) + m.slice(-2) !== ${JSON.stringify(first.moves[0].slice(0, 2) + first.moves[0].slice(-2))})`);
     await move(wrong); await text("#status", "does not win: Black answers"); await until("the turn of White again", 'moves.length === 0 && document.querySelector("#board .can") && true');
-    await press("#hint"); await text("#status", "Hint 1 of 3"); await solve(tools); await text("#status", "Solved!"); await text("#note", "With help it stays a man");
-    await press("#again"); await press("#solution"); await text("#status", "Every black piece is taken|no move|loses|is won"); await text("#line", first.moves.at(-1));
-    await run("location.reload()"); await solve(tools); await text("#status", "Solved!"); await text("#note", "becomes a king"); assert.ok(await run('document.querySelector("#place .k") && true'));
+    await press("#hint"); await text("#status", "Hint 1 of 3"); await solve(tools); await text("#status", "Solved!"); await text("#note", "Solve it again alone"); assert.ok(await run('!document.querySelector("#place .k") && !!document.querySelector("#place .p")'));
+    // What the note promises comes true, with the button next to it.
+    await press("#again"); await until("the beginning", "moves.length === 0 && !over"); await solve(tools); await text("#status", "Solved!"); await text("#note", "becomes a king"); await until("the king on the board", 'document.querySelector("#place .k") && true');
     const asked = await run('performance.getEntriesByType("resource").filter(r => r.name.endsWith("/state")).length');
     assert.equal(asked, first.moves.length + 1 >> 1, "the server is asked once for each move of White");
     await press("#from"); await text("#total", `^${count.toLocaleString("en")} puzzles`); await press("#filters [name=mine][value=solved]"); await text("#total", "^1 puzzle$"); await until("the king", 'document.querySelector("#grid .medal .k") && true');
@@ -134,10 +141,41 @@ try {
     await press("[data-make]"); await press("#compose"); await text("#making", "[1-9][\\d,]* positions tried"); await press("#compose"); await press("#maker [data-close]");
     await run('location.hash = "#N99"'); await until("another puzzle", `location.hash === "#${id}"`); await text("#told", "There is no puzzle N99");
   });
-  await page("/online", async ({press, choose, move, text, until}) => {
+  // The solution, and once more: stopped, it can be played on. Then ways that lead nowhere.
+  await page("/puzzles#N1?mine=own", async tools => {
+    const {run, text, press, until} = tools, own = {id: "N1", fen: first.fen, moves: first.moves, types: ["big gift"], end: first.end, length: first.moves.length + 1 >> 1};
+    await run(`localStorage.setItem("made", ${JSON.stringify(JSON.stringify([own]))}); location.hash = "#N1?mine=own"; location.reload()`); await text("#title", "Puzzle N1"); await text("#where", "1 of 1");
+    await press("#solution"); await until("the end of the solution", "given && true"); await text("#line", first.moves.at(-1)); assert.ok(await run('document.querySelector("#next").disabled'), "nothing is behind the only puzzle");
+    await press("#solution"); await text("#solution", "Stop"); await press("#solution"); await text("#status", "Your move from here"); await solve(tools, await run("moves.length")); await text("#status", "Solved!");
+    assert.ok(await run('document.querySelector("#next").disabled'));
+    // A type that no puzzle of the collection has: its name and meaning, and no board.
+    await run('delete Index.examples["big gift"]; delete number["big gift"]'); await run('[...document.querySelectorAll("#ideas button")].find(b => b.textContent === "Big gift").click()');
+    await text("#lesson-says", "three pieces"); await until("no board", 'document.querySelector("#lesson-board").hidden && document.querySelector("#lesson-all").hidden'); await press("#lesson [data-close]");
+  });
+  // Lost and slow connections, an old browser, the button "back" over an open sheet, and another tab.
+  await page("/puzzles", async tools => {
+    const {run, text, press, until, disturb} = tools;
+    await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    await run("delete Array.prototype.toSpliced");
+    await run(`history.pushState(null, "", "#${id}?mine=again"); route()`); await text("#where", "1 of 1");
+    await run('go("#boards")'); disturb("/state", 2500); const grid = await until("a board", 'document.querySelector("#grid li:nth-child(2) a")?.hash');
+    await press("#grid li:nth-child(2) a"); const began = Date.now(); await until("the puzzle", `document.querySelector("#title").textContent.endsWith(" ${grid.slice(1)}") && document.querySelector("#board .p") && new Promise(done => requestAnimationFrame(() => done(true)))`);
+    assert.ok(Date.now() - began < 2000, "the page waits for the server before it shows the board"); await text("#told", "Loading"); await until("a turn", 'document.querySelector("#board .can") && true'); await until("no message", '!document.querySelector("#told").textContent');
+    disturb("/state", "fail"); await press("#next"); await text("#status", "Problem: Failed to fetch"); disturb(); await press("#retry"); await text("#status", "Find the first one"); await until("a turn", 'document.querySelector("#board .can") && true');
+    const other = await run("puzzle.id"); await run("files.clear()"); disturb("/library/", "fail"); await run(`go("#${other}?mine=new")`); await text("#status", "Problem: Failed to fetch"); await text("#title", other); disturb(); await press("#retry"); await text("#status", "Find the first one");
+    await run('go("#library")'); await until("the shelves", 'document.querySelector(".shelf li") && true'); await run('go("#boards?type=lock")'); await run('document.querySelector("#sheet").showModal(); history.back()');
+    await until("the shelves without the sheet", 'location.hash === "#library" && !document.querySelector("dialog[open]")');
+    const solved = await run("Index.state.filter(Boolean).length");
+    await run(`{ const tab = document.createElement("iframe"); document.body.append(tab); tab.contentWindow.localStorage.setItem("solved", ${JSON.stringify(JSON.stringify([first.fen]))}); }`); await until("what the other tab solved", `Index.state.filter(Boolean).length === ${solved + 1}`);
+  });
+  await page("/puzzles", async ({run, text, press, until, disturb}) => {
+    disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "Problem: Failed to fetch"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
+  });
+  await page("/online", async ({press, choose, move, text, until, run}) => {
     await press("#bot summary"); await until("a list of bots", 'document.querySelectorAll("#bot [name=bot] option").length > 8');
     await choose("#bot [name=bot]", "beginner"); await choose("#bot [name=side]", "W"); await press("#bot .first");
     await until("a room", 'location.pathname.startsWith("/r/")'); await text("#status", "Your move");
+    await run(twoWays.replace("board", "table")); await run('table.click("b6"); table.click("a5")'); await text("#told", "Several captures end on a5"); await run("location.reload()"); await text("#status", "Your move");
     await wait(500);  // the page takes no clicks for 400 ms after it has turned, see `turned` in online.js
     await move("c3-b4"); await until("the answer of the bot", 'document.querySelectorAll("#list button").length > 1');
   });

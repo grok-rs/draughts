@@ -34,6 +34,7 @@ assert.equal(many[1].read().first.children.length, 2); assert.equal(many.length,
 assert.throws(() => readGame('[GameType "20"] 1. 32-28'));
 assert.equal(readGame("1.22-18 11-16").first.children[0].children[0].move, "f6-g5");
 assert.equal(readPosition("W:W32,K1:B8,21"), "W:Wg1,Kb8:Bg7,a3");
+assert.equal(readPosition("W:W31-32,K1-2:B1"), readPosition("W:W31,32,K1,K2:B1")); assert.throws(() => readPosition("W:W31-33:B1"));
 assert.equal(readGame(writeGame(START, readGame("1. c3-b4").first, "1-1", {White: 'A "B" \\'})).tags.White, 'A "B" \\');
 const cyrillic = new Uint8Array([...'[White "'].map(c => c.charCodeAt()).concat([0xc8, 0xe2, 0xe0, 0xed], [...'"] 1. c3-b4 *'].map(c => c.charCodeAt())));
 assert.equal(readFile(cyrillic)[0].tags.White, "Иван");

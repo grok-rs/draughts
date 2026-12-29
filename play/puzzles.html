@@ -20,16 +20,17 @@
     <nav><a href="/">Play</a><a href="/puzzles" aria-current="page">Puzzles</a></nav>
     <div id="crumbs"><a href="#library">Library</a><span aria-hidden="true">›</span><a id="from" href="#boards">All puzzles</a><span id="count" role="img" hidden></span><span id="where"></span></div>
     <div id="part" class="plank" aria-hidden="true"><i></i></div>
-    <div id="name"><div><h1 id="title" tabindex="-1">Puzzle</h1><span id="grade"></span></div>
+    <div id="name"><div><h1 id="title" tabindex="-1" aria-live="polite">Puzzle</h1><span id="grade" aria-live="polite"></span></div>
       <button id="like" class="icon" aria-pressed="false" aria-label="Favourite"><svg aria-hidden="true"><use href="#ribbon"/></svg></button></div>
   </section>
   <div id="stage">
-    <div id="board" role="group" aria-label="Board"></div>
+    <div id="board" role="group" aria-label="Board" aria-describedby="pieces"></div>
+    <p id="pieces" hidden></p>
     <svg id="mark" hidden aria-hidden="true"><use href="#ribbon"/></svg>
     <span id="place" aria-hidden="true"><span></span></span>
   </div>
   <section id="panel">
-    <div id="words"><p id="status" role="status"></p><p id="note"></p></div>
+    <div id="words"><p id="status" role="status"></p><button id="retry" class="btn" hidden>Try again</button><p id="note" aria-live="polite"></p></div>
     <div class="row"><button id="hint" class="btn">Hint</button><button id="solution" class="btn">Solution</button><button id="again" class="btn">Start again</button></div>
     <div class="row"><button id="before" class="btn">Previous</button><button id="next" class="btn">Next</button></div>
     <div id="line" tabindex="0" role="group" aria-label="Moves"></div>
@@ -49,6 +50,7 @@
     <div id="views" role="navigation" aria-label="Library"><a href="#library">By type</a><a href="#boards">All puzzles</a></div>
   </header>
   <div id="side">
+    <button id="skip" class="btn" hidden>To the puzzles</button>
     <div id="finder"><label for="find">Search</label>
       <input id="find" type="text" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Type, number or position">
       <div id="found" role="listbox" aria-label="Found" hidden></div></div>

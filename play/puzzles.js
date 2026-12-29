@@ -10,27 +10,41 @@ const plain = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)}
 // Texts are given as functions and kept, so that they can be said again in another language.
 const said = {};
 const tell = (id, text) => { said[id] = text; $(id).textContent = text(); };
-const say = (text, kind = "") => { tell("status", text); $("status").className = kind; };
-// The reason stands before a full stop, and some have their own.
-const why = error => T(error.message).replace(/\.$/, "");
+const say = (text, kind = "") => { tell("status", text); $("status").className = kind; $("retry").hidden = true; };
+// The reason stands before a full stop, and some have their own. An answer may be too late, or no JSON.
+const why = error => T(/^(Abort|Syntax)Error$/.test(error.name) ? "The server does not answer." : error.message).replace(/\.$/, "");
 const failed = error => T("Problem: {why}", {why: why(error)});
 let informing = 0;
-function inform(text) { $("told").textContent = text; clearTimeout(informing); informing = setTimeout(() => { $("told").textContent = ""; }, 4000); }
+function inform(text, ms = 4000) { $("told").textContent = text; clearTimeout(informing); informing = setTimeout(() => { $("told").textContent = ""; }, ms); }
+// This failure stays to be read, with a button that does the same once more.
+function stuck(error, again) {
+  const before = said.status ?? (() => ""), kind = $("status").className;
+  say(() => failed(error), "bad"); $("retry").hidden = false;
+  $("retry").onclick = () => { $("title").focus({preventScroll: true}); say(before, kind); again(); };
+}
+// Who waits for more than a second is told so.
+const LATE = 20000;
+async function patiently(work) {
+  let text = "";
+  const sign = setTimeout(() => inform(text = T("Loading…"), LATE), 1000);
+  try { return await work; } finally { clearTimeout(sign); if (text && $("told").textContent === text) inform(""); }
+}
 
 /* ---- What comes from the server ---- */
 const files = new Map();
 function file(name, cache = "default") {
   if (!files.has(name) || cache === "reload") {
-    files.set(name, fetch(`/library/${name}.json`, {cache}).then(r => {
-      if (r.ok || r.status === 404) return r.ok ? r.json() : {};
-      throw new Error("Failed to fetch");
+    files.set(name, fetch(`/library/${name}.json`, {cache, signal: within(LATE)}).then(r => {
+      if (r.ok) return r.json();
+      if (r.status === 404 && name > 0) return {};  // no puzzle has such a number
+      throw new Error("The server does not answer.");
     }));
     files.get(name).catch(() => files.delete(name));  // the next one who asks tries again
   }
   return files.get(name);
 }
 let ready = null;
-const library = () => ready ??= file("index").then(all => { Index.load(all); number = shelves(); }).catch(error => { ready = null; throw error; });
+const library = () => ready ??= file("index").then(all => { Index.load(all); number = shelves(); filters(); if (puzzle) { dress(); place(); } }).catch(error => { ready = null; throw error; });
 // Without a number it is the easiest one. A browser may have kept a part from before a puzzle came, so it asks once more.
 async function load(id) {
   const own = User.made.find(p => p.id === id);
@@ -43,7 +57,7 @@ async function load(id) {
 const legal = new Map();
 function movesIn(fen) {
   if (!legal.has(fen)) {
-    legal.set(fen, ask("/state", {fen, moves: []}).then(state => state.moves));
+    legal.set(fen, ask("/state", {fen, moves: []}, within(LATE)).then(state => state.moves));
     legal.get(fen).catch(() => legal.delete(fen));
   }
   return legal.get(fen);
@@ -87,36 +101,45 @@ function setName(wish) {
   return !parts.length ? T("All puzzles") : parts.slice(0, 3).join(", ") + (parts.length > 3 ? " +" + (parts.length - 3) : "");
 }
 const titled = (...parts) => { document.title = [...parts, T("Russian draughts")].join(": "); };
-let view = "", seen = null, wish = Wish.empty(), found = null, bookmark = Store.get("bookmark", null);
+let view = "", seen = null, wish = Wish.empty(), found = null, bookmark = Store.get("bookmark", null), going = 0;
+if (typeof bookmark?.id !== "string" || typeof bookmark.query !== "string") bookmark = null;
 const scrolled = {library: 0};
 // Goes to an address: a new step for the button "back" of the browser, or in the place of this one.
-function go(hash, {replace = false, from = null} = {}) {
-  const act = async () => { history[replace ? "replaceState" : "pushState"](null, "", hash); await route(); };
+async function go(hash, {replace = false, from = null} = {}) {
+  const mine = ++going, act = async () => { history[replace ? "replaceState" : "pushState"](null, "", hash); await route(); };
   if (!from || !document.startViewTransition || calm.matches) return act();
+  // The browser draws nothing while the views change places, so the puzzle has to be there before.
+  let there = true;
+  try { await patiently(load(/^#([^?]*)/.exec(hash)[1])); } catch { there = false; }
+  if (mine !== going) return;
+  if (!there) return act();
   // The small board grows into the big one, where the browser can do that.
   from.style.viewTransitionName = "board"; $("stage").style.viewTransitionName = "none";
   const turn = document.startViewTransition(async () => { from.style.viewTransitionName = $("stage").style.viewTransitionName = ""; await act(); });
   turn.ready.catch(() => {}); turn.finished.catch(() => {});
 }
-addEventListener("popstate", () => route());
+addEventListener("popstate", () => { going++; route(); });
 document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-  e.preventDefault(); $("lesson").close();
+  e.preventDefault();
   go(a.getAttribute("href"), {replace: !!a.closest("#strip"), from: a.closest("#grid, #strip") ? a.querySelector(".pic") : null});
 });
 
 async function route() {
+  for (const box of document.querySelectorAll("dialog[open]")) box.close();  // it belongs to the view before
   if (location.hash === seen) return;
   seen = location.hash;
   const {id, query} = here(), before = view, now = id === "library" || id === "boards" ? id : "solve";
   if (now !== "solve") {
-    try { await library(); } catch (error) { seen = null; return inform(failed(error)); }
+    let error = null;
+    try { await patiently(library()); } catch (e) { error = e; }
     if (location.hash !== seen) return;
+    if (error) { seen = null; $("solve").classList.toggle("bare", !puzzle); return stuck(error, route); }
   }
   view = now;
   $("solve").hidden = now !== "solve"; $("catalogue").hidden = now === "solve"; $("catalogue").className = now;
-  $("shelves").hidden = $("contents").hidden = now !== "library"; $("gallery").hidden = $("filters-here").hidden = now !== "boards";
+  $("shelves").hidden = $("contents").hidden = now !== "library"; $("gallery").hidden = $("filters-here").hidden = $("skip").hidden = now !== "boards";
   for (const a of $("views").children) if (a.hash === "#" + now) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
   if (now === "solve") {
     if (before !== "solve") scrollTo(0, 0);
@@ -139,7 +162,10 @@ class PuzzleBoard extends Board {
     super.draw();
     const all = [...this.element.querySelectorAll("[data-sq]")];
     const stop = all.find(sq => sq === document.activeElement) ?? all.find(sq => sq.dataset.sq === this.spot) ?? all.find(sq => sq.matches(".can")) ?? all[0];
-    for (const sq of all) { sq.tabIndex = sq === stop ? 0 : -1; if (sq.matches(".to")) sq.ariaLabel += T(", move here"); }
+    for (const sq of all) { sq.tabIndex = sq === stop ? 0 : -1; sq.ariaLabel += sq.matches(".to") ? T(", move here") : this.picks && sq.matches(".sel") ? T(", chosen") : sq.matches(".can") ? T(", can move") : ""; }
+    // The position in one piece, for who hears it.
+    const at = Object.entries(pieces(this.now.fen)), list = kind => at.filter(([, {color, king}]) => (king ? "K" : "") + color === kind).map(([square]) => square).join(", ");
+    $("pieces").textContent = ["W", "KW", "B", "KB"].filter(list).map(kind => T(KINDS[kind]) + ": " + list(kind)).join(". ");
   }
 }
 // Arrow keys on a board of dark squares that have their names in `data-…`.
@@ -170,9 +196,16 @@ async function open(id, query, {focus = false, helped = false} = {}) {
   const mine = ++run;
   if (board.now) board.now.legal = [];  // the board before this one takes no more moves
   if (set?.query !== query) set = {query, wish: Wish.read(query), list: null, at: -1};
-  let p;
-  try { p = await load(id); } catch (error) { if (mine === run) say(() => failed(error), "bad"); return; }
+  // Nothing of the puzzle before can be pressed while this one is on its way.
+  puzzle = null; $("line").replaceChildren(); $("ideas").replaceChildren(); $("tries").hidden = $("stars").hidden = true;
+  let p, error = null;
+  try { p = await patiently(load(id)); } catch (e) { error = e; }
   if (mine !== run) return;
+  if (error) {
+    seen = null; $("solve").classList.add("bare");
+    tell("title", () => id ? T("Puzzle {id}", {id}) : T("Puzzle"));
+    return stuck(error, route);
+  }
   if (!p) {
     inform(T("There is no puzzle {id}. Here is another one.", {id}));
     bookmark = null; seen = null;
@@ -186,13 +219,19 @@ async function open(id, query, {focus = false, helped = false} = {}) {
   if (focus) $("title").focus({preventScroll: true});
   say(() => T("White wins in {n} {n|move|moves}. Find the first one.", {n: p.length}));
   tell("note", () => p.end === "taken" || p.end === "locked" ? T("Take or lock every black piece. There is only one way.") : T("At the end Black can still move, but every move loses. There is only one way."));
-  try { await show(true, mine); } catch (error) { if (mine === run) say(() => failed(error), "bad"); }
+  resume(mine);
+}
+// White can move as soon as the server has said what is possible.
+async function resume(mine) {
+  try { await patiently(show(true, mine)); } catch (error) { if (mine === run) stuck(error, () => resume(++run)); }
 }
 // What stands around the board and does not change with a move.
 function dress() {
   const {id, fen, rating} = puzzle, level = levelOf(rating), liked = User.liked.has(fen), state = User.state(fen), end = over || given;
   tell("title", () => T("Puzzle {id}", {id})); titled(T("Puzzle {id}", {id}));
-  $("grade").innerHTML = level ? pips(level) + `<span>${plain(levelName(level))}</span>` : "";
+  const grade = level ? pips(level) + `<span>${plain(levelName(level))}</span>` : "";
+  if ($("grade").innerHTML !== grade) $("grade").innerHTML = grade;  // or it would be read out again
+  $("solve").classList.remove("bare"); $("panel").classList.toggle("end", end);
   $("like").setAttribute("aria-pressed", liked); $("mark").toggleAttribute("hidden", !liked);
   $("place").firstElementChild.className = state ? "p w" + (state === 2 ? " k" : "") : "";
   $("next").classList.toggle("main", end); $("hint").disabled = end; $("solution").disabled = over;
@@ -207,23 +246,31 @@ function place() {
   set.list ??= search(set.wish).list;
   if (!set.list.includes(i)) {  // a link may name a puzzle that is not in the row
     const rank = new Map(Array.from(Index.order(set.wish.order), (x, k) => [x, k])), k = set.list.findIndex(x => rank.get(x) > rank.get(i));
-    set.list = set.list.toSpliced(k < 0 ? set.list.length : k, 0, i);
+    set.list = k < 0 ? [...set.list, i] : [...set.list.slice(0, k), i, ...set.list.slice(k)];
   }
   set.at = set.list.indexOf(i);
   const {list, at} = set, n = list.length, solved = list.filter(i => Index.state[i]).length;
   $("from").textContent = setName(set.wish); $("from").href = address("boards", query);
   $("where").textContent = T("{k} of {n}", {k: at + 1, n}); $("part").style.setProperty("--part", 100 * solved / n + "%");
   $("count").hidden = !solved; $("count").innerHTML = medal(1) + `<b>${inNumbers(solved)}</b>`; $("count").ariaLabel = $("count").title = T("{solved} of {n} solved", {solved, n});
-  $("before").disabled = !at; $("next").disabled = at === n - 1 && !((over || given) && solved < n);
+  $("before").disabled = !at; $("next").disabled = following() >= n;
   const from = Math.max(0, Math.min(at - 2, n - 5));
   $("strip").innerHTML = list.slice(from, from + 5).map(i => `<a href="${plain(address(Index.ids[i], query))}" aria-label="${plain(spoken(i))}"${Index.ids[i] === puzzle.id ? ' aria-current="true"' : ""}>${picture(i)}</a>`).join("");
 }
-const step = by => { if (set?.list) go(address(Index.ids[set.list[set.at + by]], set.query), {replace: true}); };
-// The next one that is not solved, or simply the next.
-function onward() {
-  if (!set?.list) return;
-  const {list, at} = set, k = list.map((_, k) => (at + 1 + k) % list.length).find(k => k !== at && !Index.state[list[k]]);
-  step(k === undefined ? 1 : k - at);
+// Where "Next" leads: when the puzzle is over to one that is not solved, if there is any, else to the one behind it.
+function following() {
+  const {list, at} = set, open = over || given ? list.map((_, k) => (at + 1 + k) % list.length).find(k => k !== at && !Index.state[list[k]]) : undefined;
+  return open ?? at + 1;
+}
+// The place moves on at once, so that quick presses count. Who presses before the index is here waits for it.
+async function step(by) {
+  const from = puzzle;
+  if (!Index.n) try { await patiently(library()); } catch (error) { return inform(failed(error)); }
+  if (from !== puzzle || !set?.list) return;
+  const to = by > 0 ? following() : set.at - 1;
+  if (!(to in set.list)) return;
+  set.at = to;
+  return go(address(Index.ids[set.list[to]], set.query), {replace: true});
 }
 
 // The moves so far. When the puzzle is over, each one shows its position.
@@ -243,6 +290,8 @@ function record(at = moves.length) {
 function bring() { const {top, height} = $("stage").getBoundingClientRect(); if (top < -height / 3) $("stage").scrollIntoView({block: "start", behavior: calm.matches ? "auto" : "smooth"}); }
 function look(k) {
   run++; bring();
+  if (k <= puzzle.moves.length) moves = [...puzzle.moves];  // an answer that was being tried is taken back
+  if (puzzle.answers) say(k === puzzle.moves.length ? HOW[puzzle.end] : () => T("Position after {n} {n|move|moves}", {n: k}));
   board.show({fen: position(k), last: moves[k - 1], legal: k === puzzle.moves.length && moves.length === k ? Object.keys(puzzle.answers ?? {}) : []});
   record(k); $("line").querySelector("[aria-current]").focus({preventScroll: true});
 }
@@ -280,7 +329,7 @@ async function wrong(text, k, mine) {
   alone = false; show(false, mine);
   say(() => T("Looking for Black's answer…"));
   // The local server goes by the time, the website by the nodes.
-  const [{move}] = await Promise.all([ask("/go", {fen: position(), moves: [], ms: 400, nodes: 25000}), wait(500), board.still]);
+  const [{move}] = await Promise.all([ask("/go", {fen: position(), moves: [], ms: 400, nodes: 25000}, within(LATE)), wait(500), board.still]);
   if (mine !== run) return;
   moves.push(move); show(false, mine);
   say(() => T("{move} does not win: Black answers {answer}.", {move: brief(text), answer: brief(move)}), "bad");
@@ -332,9 +381,10 @@ async function solution() {
     running = false; dress();
     if (moves.length % 2) moves.pop();
     say(() => T("Your move from here."));
-    return show(true, mine).catch(error => say(() => failed(error), "bad"));
+    return resume(mine);
   }
-  alone = false; running = true; dress();
+  // Shown once more, it is not over: it can be stopped and played on, too.
+  alone = given = false; running = true; dress();
   if (!moves.every((m, i) => m === line[i]) || moves.length === line.length) moves = [];
   while (moves.length < line.length) {
     const move = line[moves.length];
@@ -360,10 +410,11 @@ $("hint").onclick = () => {
   say(() => T("Hint {n} of 3", {n}) + ": " + (n > 2 ? brief(next) + "." : n > 1 ? T("Move the piece on {square}.", {square}) :
     next.includes(":") ? T("White captures.") : gives ? T("White gives something away.") : T("A quiet move: White captures nothing and gives nothing.")));
 };
-$("again").onclick = () => open(here().id, here().query, {helped: !alone});
-$("solution").onclick = () => { if (puzzle) solution(); };
+// Help counts until the puzzle is over. Who begins anew then can earn the king.
+$("again").onclick = () => { if (puzzle) open(puzzle.id, set.query, {helped: !alone && !over && !given}); };
+$("solution").onclick = e => { if (puzzle && e.detail < 2) solution(); };  // a double click does not start and stop it
 $("before").onclick = () => step(-1);
-$("next").onclick = () => over || given ? onward() : step(1);
+$("next").onclick = () => step(1);
 $("like").onclick = () => {
   if (!puzzle) return;
   const on = !User.liked.has(puzzle.fen);
@@ -386,8 +437,9 @@ function knowledge(open) {
   if (!$("stars").hidden) [...$("stars").querySelectorAll("button")].forEach((b, k) => { b.ariaLabel = T("{n} of 5", {n: k + 1}); b.classList.toggle("on", k < Index.stars[i]); b.setAttribute("aria-pressed", k + 1 === Index.stars[i]); });
 }
 $("name-types").onclick = async () => {
-  try { await library(); } catch (error) { return inform(failed(error)); }
-  knowledge(true); $("ideas").firstElementChild?.focus();
+  try { await patiently(library()); } catch (error) { return inform(failed(error)); }
+  if (puzzle) knowledge(true);
+  $("ideas").firstElementChild?.focus();
 };
 for (let n = 1; n <= 5; n++) $("stars").append(make("button", {textContent: "★", onclick: async () => {
   try { Index.rate(await ask("/rate", {fen: puzzle.fen, stars: n})); knowledge(true); } catch (error) { inform(failed(error)); }
@@ -402,7 +454,7 @@ function shelve(part, fresh) {
   $("contents").lastElementChild.innerHTML = GROUPS.map(([key, name, list]) => `<a href="#library?part=${key}"><span>${plain(T(name))}</span><small>${list.length}</small></a>`).join("");
   const mark = bookmark ?? {id: Index.ids[Index.order("easy")[0]], query: ""}, at = Index.place.get(mark.id), to = plain(address(mark.id, mark.query));
   $("marked").innerHTML = (at === undefined ? "" : `<a href="${to}" tabindex="-1" aria-hidden="true">${picture(at)}</a>`)
-    + `<div><h2>${plain(T("{n} puzzles, each with one solution", {n: Index.n}))}</h2><p>${plain(T("{n} types of combinations. You have solved {solved}.", {n: GROUPS.flatMap(([, , list]) => list).filter(([t]) => number[t]).length, solved: of.solved}))}</p>
+    + `<div><h2>${plain(T("{n} puzzles, each with one solution", {n: Index.n}))}</h2><p>${plain(T("{n} types of combinations. You have solved {solved} {solved|puzzle|puzzles}.", {n: GROUPS.flatMap(([, , list]) => list).filter(([t]) => number[t]).length, solved: of.solved}))}</p>
       <div class="row"><a class="btn main" href="${to}">${plain(bookmark ? T("Back to puzzle {id}", {id: mark.id}) : T("Start with the first one"))}</a><button class="btn" data-any>${plain(T("Random one"))}</button></div></div>
     <ul class="own">${Object.keys(MINE).filter(m => of[m]).map(m => `<li><a href="#boards?mine=${m}"><span>${plain(T(MINE[m]))}</span><small>${inNumbers(of[m])}</small></a></li>`).join("")}</ul>`;
   const shelf = ([type]) => {
@@ -449,7 +501,7 @@ function change(next) {
   gallery();
   if (stuck) scrollTo(0, scrollY + $("grid").getBoundingClientRect().top - $("bar").offsetHeight);
 }
-const clear = () => change({...Wish.empty(), order: wish.order});
+const clear = () => { const field = $("filters").querySelector(".q"); field.value = ""; field.oninput({target: field}); change({...Wish.empty(), order: wish.order}); };
 
 // Only the rows that are seen are drawn, and some above and below.
 const Boards = {
@@ -535,6 +587,7 @@ function counts() {
     const {name, value} = input, n = name === "mine" ? found.mine[value] : name === "type" ? found.types[value] ?? 0 : found.counts[name][FACETS[name].options.indexOf(value)];
     input.checked = wish[name].includes(value); input.disabled = !n && !input.checked && input !== document.activeElement;
     input.parentElement.lastElementChild.textContent = inNumbers(n);
+    input.ariaLabel = labelOf(name, value) + ", " + T("{n} {n|puzzle|puzzles}", {n});
   }
   for (const box of $("types").children) if (box.querySelector(":checked") && !$("types").contains(document.activeElement)) box.open = true;
   for (const square of $("setter").querySelectorAll("button")) {
@@ -565,22 +618,26 @@ for (const box of document.querySelectorAll("dialog")) box.addEventListener("cli
 /* ---- The search field ---- */
 let offers = [], chosen = -1;
 function offer() {
-  const text = $("find").value.trim(), out = [], puzzleOffer = (i, small) => ({label: T("Puzzle {id}", {id: Index.ids[i]}), small, act: () => go(address(Index.ids[i]))});
+  const typed = $("find").value.trim(), text = /^\[\s*FEN\s+"([^"]*)"\s*\]$/i.exec(typed)?.[1].trim() ?? typed, out = [], puzzleOffer = (i, small) => ({label: T("Puzzle {id}", {id: Index.ids[i]}), small, act: () => go(address(Index.ids[i]))});
   const id = text.replace(/^(№|no\.?|#)\s*/i, ""), base = view === "boards" ? wish : Wish.empty();
+  const freed = n => Wish.parts(base).length ? T("{n} without the filters", {n}) : inNumbers(n);
   if (/^[wb]\s*:/i.test(text)) {
     let fen = null; try { fen = readPosition(text); } catch {}
     const i = fen ? Index.find(fen) : -1, on = Object.fromEntries(Object.entries(pieces(fen ?? "")).map(([square, {color, king}]) => [square, (king ? "K" : "") + color])), n = i < 0 && Object.keys(on).length && search({...Wish.empty(), on}).list.length;
     out.push(!fen ? {note: T("This position cannot be read yet.")} : i >= 0 ? puzzleOffer(i, T("this position")) :
-      n ? {label: T("Puzzles with these pieces"), small: inNumbers(n), act: () => seek({...Wish.empty(), on})} : {note: T("No puzzle has this position.")});
+      n ? {label: T("Puzzles with these pieces"), small: freed(n), act: () => seek({...Wish.empty(), on})} : {note: T("No puzzle has this position.")});
   } else if (text) {
     // The number itself comes first, then longer ones that begin with it.
     if (/^n?\d+$/i.test(id)) for (const i of Index.ids.flatMap((x, i) => x.startsWith(id.toUpperCase()) ? [i] : []).sort((a, b) => Index.ids[a].length - Index.ids[b].length || a - b).slice(0, 4)) out.push(puzzleOffer(i, T("{n} {n|move|moves}", {n: Index.length[i]})));
-    for (const t of typesLike(text).slice(0, 8)) {
+    const like = typesLike(text), known = like.filter(t => number[t]?.n);
+    for (const t of known.slice(0, 8)) {
       const other = !flat(nameOf(t)).includes(flat(text)) && namesOf(t).find(name => flat(name).includes(flat(text)));  // found by its name in another language
-      out.push({label: nameOf(t) + (other ? ` (${other})` : ""), small: inNumbers(number[t]?.n ?? 0), act: () => seek({...base, type: [...new Set([...base.type, t])]})});
+      // It is added to the filters. Where they leave none of it, it comes in their place.
+      const n = view === "boards" ? found.types[t] : number[t].n;
+      out.push({label: nameOf(t) + (other ? ` (${other})` : ""), small: n ? inNumbers(n) : freed(number[t].n), act: () => seek(n ? {...base, type: [...new Set([...base.type, t])]} : {...Wish.empty(), type: [t]})});
     }
-    LEVELS.forEach((_, k) => { if (Index.level.includes(k + 1) && flat(levelName(k + 1)).startsWith(flat(text))) out.push({label: levelName(k + 1), small: T("level"), act: () => seek({...base, level: [String(k + 1)]})}); });
-    if (!out.length) out.push({note: T("Nothing found. Try a type like “lock”, a number, or a position.")});
+    LEVELS.forEach((name, k) => { if (Index.level.includes(k + 1) && [name, ...WORDS[name] ?? []].some(name => flat(name).startsWith(flat(text)))) out.push({label: levelName(k + 1), small: T("level"), act: () => seek({...base, level: [String(k + 1)]})}); });
+    if (!out.length) out.push({note: like.length ? `${nameOf(like[0])}: ${T("none yet")}` : T("Nothing found. Try a type like “lock”, a number, or a position.")});
   }
   offers = out.filter(o => o.act);
   const box = $("found"), {left, bottom} = $("find").getBoundingClientRect();
@@ -610,22 +667,29 @@ $("find").onkeydown = e => {
 const Lesson = {
   board: new Board($("lesson-board"), () => {}), run: 0, line: null, at: 0, on: false,
   async open(type) {
-    const x = Index.examples[type], mine = ++this.run;
-    Object.assign(this, {type, line: null, at: 0, on: false}); this.words();
-    $("lesson-all").href = "#boards?" + ofType(type);
-    $("lesson-board").replaceChildren(); $("lesson-move").textContent = "";
-    $("lesson-board").inert = true;
+    const mine = ++this.run;
+    Object.assign(this, {type, line: null, at: 0, on: false});
+    $("lesson-title").textContent = nameOf(type); $("lesson-says").textContent = saysOf(type);
+    $("lesson-board").replaceChildren(); $("lesson-board").inert = true; $("lesson-move").textContent = "";
+    for (const id of ["step-back", "run", "step-on"]) $(id).disabled = true;
+    $("lesson-all").hidden = true;
     if (!$("lesson").open) $("lesson").showModal();
     try {
-      const p = await load(x.id);
+      await patiently(library());
+      if (mine !== this.run) return;
+      // A puzzle made here can have a type that no other one has: then there is nothing to show.
+      const x = Index.examples[type], n = number[type]?.n;
+      $("lesson-board").hidden = $("lesson-move").hidden = $("run").parentElement.hidden = !x;
+      $("lesson-all").hidden = !n; $("lesson-all").href = "#boards?" + ofType(type); $("lesson-all").textContent = T("All puzzles of this type ({n})", {n});
+      if (!x) return;
+      const p = await patiently(load(x.id));
       if (mine !== this.run) return;
       this.line = p.moves; this.fens = p.moves.reduce((all, move) => [...all, after(all.at(-1), move)], [p.fen]); this.key = x.at; this.board.now = null;
-      this.play();
-    } catch (error) { if (mine === this.run) $("lesson-move").textContent = failed(error); }
-  },
-  words() {
-    $("lesson-title").textContent = nameOf(this.type); $("lesson-says").textContent = saysOf(this.type);
-    $("lesson-all").textContent = T("All puzzles of this type ({n})", {n: number[this.type].n});
+      $("run").disabled = false; this.play();
+    } catch (error) {
+      if (mine !== this.run) return;
+      $("lesson-move").textContent = failed(error); $("run").textContent = T("Try again"); $("run").disabled = false;
+    }
   },
   show(k) {
     const {line, fens, key} = this;
@@ -646,7 +710,7 @@ const Lesson = {
   },
   stop(by = 0) { this.run++; this.on = false; if (this.line) this.show(Math.min(this.line.length, Math.max(0, this.at + by))); },
 };
-$("run").onclick = () => { if (Lesson.on) Lesson.stop(); else if (Lesson.line) Lesson.play(); };
+$("run").onclick = () => { if (Lesson.on) Lesson.stop(); else if (Lesson.line) Lesson.play(); else Lesson.open(Lesson.type); };
 $("step-back").onclick = () => Lesson.stop(-1);
 $("step-on").onclick = () => Lesson.stop(1);
 $("lesson").addEventListener("close", () => Lesson.stop());
@@ -713,13 +777,19 @@ document.addEventListener("click", async e => {
 // The menu of languages calls this: everything stays as it is, only the words change.
 function relabel() {
   for (const [id, text] of Object.entries(said)) $(id).textContent = text();
-  orders(); filters(); kinds();
-  if (puzzle) { dress(); place(); if (board.now) board.draw(); }
+  orders(); filters(); kinds(); redraw();
+  if (puzzle && board.now) board.draw();
+}
+function redraw() {
+  if (puzzle) { dress(); place(); }
   if (view === "library") shelve();
   if (view === "boards") gallery();
 }
+// Another tab has solved something, or marked a favourite.
+addEventListener("storage", e => { if (User.heard(e.key) && Index.n) { Index.remember(); number = shelves(); redraw(); } });
 function orders() { $("order").replaceChildren(...Object.entries(ORDERS).map(([key, name]) => new Option(T(name), key, false, key === wish.order))); }
 
 orders(); filters(); settle();
-library().then(() => { filters(); if (puzzle) { dress(); place(); } }).catch(error => inform(failed(error)));
+library().catch(error => inform(failed(error)));
+$("skip").onclick = () => $("grid").querySelector("a")?.focus();
 route();

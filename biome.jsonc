@@ -17,7 +17,7 @@
         // These are used by another script of the page, or by the server.
         "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
           "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "TYPES", "User", "WORDS", "Wish", "ask",
-          "film", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
+          "film", "labelOf", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
           "shelves", "still", "translate", "typesLike", "within", "writeCode", "writeGame"
         ]}}}
       },
@@ -45,12 +45,12 @@
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [
       "Board", "LOCALES", "START", "T", "after", "lang", "translate", "within", "writeGame"
     ]}},
-    {"includes": ["play/types.js"], "javascript": {"globals": ["T"]}},
-    {"includes": ["play/library.js"], "javascript": {"globals": ["T", "TYPES", "WORDS", "nameOf", "named", "pieces"]}},
+    {"includes": ["play/types.js"], "javascript": {"globals": ["T", "WORDS"]}},
+    {"includes": ["play/library.js"], "javascript": {"globals": ["T", "TYPES", "WORDS", "nameOf", "named", "pieces", "readPosition"]}},
     {"includes": ["play/puzzles.html", "play/puzzles.js"], "javascript": {"globals": [
       "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACE", "PLACES", "Store", "T", "TYPES",
-      "User", "Wish", "after", "ask", "bits", "count", "flat", "inNumbers", "levelName", "levelOf", "looks", "lowest", "mine",
-      "nameOf", "namesOf", "pieces", "readPosition", "saysOf", "search", "shelves", "squares", "translate", "typesLike"
+      "User", "WORDS", "Wish", "after", "ask", "bits", "count", "flat", "inNumbers", "labelOf", "levelName", "levelOf", "looks", "lowest", "mine",
+      "nameOf", "namesOf", "pieces", "readPosition", "saysOf", "search", "shelves", "squares", "translate", "typesLike", "within"
     ]}},
     {"includes": ["play/growth.html", "play/growth.js"], "javascript": {"globals": ["LOCALES", "T", "lang", "translate"]}}
   ]

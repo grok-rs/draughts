@@ -27,13 +27,16 @@ const Store = {
   list(key, other = []) { const all = this.get(key); return Array.isArray(all) ? all : other; },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
 };
+// Single entries may be damaged as well, and are left out.
+const readable = fen => { try { return typeof fen === "string" && !!readPosition(fen); } catch { return false; } };
+const whole = p => readable(p?.fen) && /^N\d+$/.test(p.id) && Array.isArray(p.moves) && !!p.moves.length && p.moves.every(move => typeof move === "string") && [p.ideas ?? [], p.types ?? []].every(Array.isArray);
 // Positions under a name. Another tab may have written meanwhile, so a change is made to what is stored now.
 class Kept {
   constructor(name) { this.name = name; this.all = new Map(); this.read(); }
-  read() { for (const fen of Store.list(this.name)) this.all.set(bits(fen).join(), fen); }
+  read() { const stored = Store.list(this.name, null); if (stored) this.all = new Map(stored.filter(readable).map(fen => [bits(fen).join(), fen])); }
   has(fen) { return this.all.has(bits(fen).join()); }
   put(fen, on) {
-    if (Store.list(this.name, null)) { this.all.clear(); this.read(); }
+    this.read();
     if (on) this.all.set(bits(fen).join(), fen); else this.all.delete(bits(fen).join());
     Store.set(this.name, [...this.all.values()]);
   }
@@ -42,18 +45,21 @@ const User = {
   solved: new Kept("solved"),
   helped: new Kept("helped"),  // needed a hint, had a wrong move, or was shown the solution
   liked: new Kept("favourites"),
-  made: Store.list("made").map(modern),
+  made: Store.list("made").filter(whole).map(modern),
   // 0 not solved, 1 solved with help, a man, 2 solved alone, a king
   state(fen) { return !this.solved.has(fen) ? 0 : this.helped.has(fen) ? 1 : 2; },
-  // A king stays a king, whatever happens later.
+  // Whether a change in the storage, made by another tab, is one of these.
+  heard(name) { const kept = [this.solved, this.helped, this.liked].find(kept => kept.name === name); kept?.read(); return !!kept; },
+  // A king stays a king, whatever happens later, and whichever tab it was earned in.
   finish(fen, solved, alone) {
+    this.solved.read(); this.helped.read();
     if (this.state(fen) === 2) return;
     if (solved) this.solved.put(fen, true);
     this.helped.put(fen, !alone);
   },
   // Gives it the next number of those made here.
   keep(p) {
-    this.made = Store.list("made", this.made).map(modern);
+    this.made = Store.list("made", this.made).filter(whole).map(modern);
     const one = modern({...p, id: "N" + (1 + Math.max(0, ...this.made.map(({id}) => +id.slice(1))))});
     this.made.push(one); Store.set("made", this.made);
     return one;
@@ -140,6 +146,9 @@ const FACETS = {
   end: {name: "How it ends", options: ENDS, label: o => ({taken: T("All black pieces taken"), locked: T("Black is locked in"), zugzwang: T("Every black move loses"), won: T("A won ending")})[o], of: i => Index.end[i]},
 };
 
+// What a choice is called where it stands alone.
+const labelOf = (name, value) => name === "type" ? nameOf(value) : name === "mine" ? T(MINE[value]) : (FACETS[name].chip ?? FACETS[name].label)(value);
+
 const Wish = {
   empty: () => ({type: [], best: [], level: [], moves: [], pieces: [], kings: [], end: [], mine: [], on: {}, order: "easy"}),
   read(query) {
@@ -157,8 +166,8 @@ const Wish = {
   },
   // The conditions one by one: a name to show, and the same wish without it.
   parts(wish) {
-    const one = (name, label) => wish[name].map(o => ({key: name === "type" || name === "mine" ? name + ":" + o : name, label: label(o), rest: {...wish, [name]: wish[name].filter(x => x !== o)}}));
-    return [...one("type", nameOf), ...Object.keys(FACETS).flatMap(name => one(name, FACETS[name].chip ?? FACETS[name].label)), ...one("mine", m => T(MINE[m])),
+    const one = name => wish[name].map(o => ({key: name === "type" || name === "mine" ? name + ":" + o : name, label: labelOf(name, o), rest: {...wish, [name]: wish[name].filter(x => x !== o)}}));
+    return [...["type", ...Object.keys(FACETS), "mine"].flatMap(one),
       ...Object.entries(wish.on).map(([square, kind]) => ({key: "on", label: `${T(KINDS[kind])}: ${square}`, rest: {...wish, on: Object.fromEntries(Object.entries(wish.on).filter(([s]) => s !== square))}}))];
   },
 };

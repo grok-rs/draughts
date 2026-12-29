@@ -90,7 +90,7 @@ favourites and new puzzles are kept in the browser, by position. Every view has 
 loads from `/library/`: `index.json` with everything that filters need, 24 KB for a thousand puzzles after compression, and the
 solutions in parts of fifty. `play.py` does it when the file has changed, and the website when it is built. With 20,000 puzzles
 that takes two seconds and a search 10 ms. [`library.js`](library.js) reads and searches the index, [`types.js`](types.js) has the
-types and what they mean, and `puzzles.js` is the page. The server is asked once for each move of White, and once after a wrong one.
+types and what they mean in all languages, and `puzzles.js` is the page. The server is asked once for each move of White, and once after a wrong one.
 
 *Make a new puzzle* runs the composer in the browser, in up to four
 workers: `wasm/composer` as WebAssembly, without a network or endgame tables. It takes ten seconds, and about half a minute
