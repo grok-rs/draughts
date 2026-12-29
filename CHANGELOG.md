@@ -6,6 +6,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Puzzles:** 3,616 instead of 53, each composed here and proved to have one solution. 709 end in zugzwang, 1,974 begin with a king
+  on the board, and 431 are hard: a rating of 2100 or more, at least 12 pieces, and even sides.
 - **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
   few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
   in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder

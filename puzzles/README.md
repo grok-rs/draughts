@@ -4,7 +4,7 @@ Composes puzzles for Russian draughts. They need not look like a game: men may s
 strike that takes or locks every black piece, or by quiet moves until every move that Black has left loses.
 
 `collection.jsonl` has the collection, one puzzle on each line, and `puzzles.json` the first 53 of them as the website
-reads them. Solve them [online](https://shashki-champion-4.vercel.app/puzzles), or with
+reads them. The other 3,563 come from one run of `farm.py` for 11 hours on Kaggle and from shorter trials. Solve them [online](https://shashki-champion-4.vercel.app/puzzles), or with
 `python3 play/play.py` and the page `/puzzles`. That page also composes new strikes in the browser.
 
 ## What every puzzle guarantees
@@ -136,7 +136,7 @@ target/release/puzzles harden collection.jsonl --minutes 10 --threads 16 --piece
 ```
 
 That number depends on the engine's settings. Over 20 settings the median was 800,000 positions for puzzle 53, the hardest
-found so far, 270,000 for puzzle 52, and between 300 and 15,000 for the others measured. It says nothing certain about
+of the first 53, 270,000 for puzzle 52, and between 300 and 15,000 for the others measured. It says nothing certain about
 people, and nobody can know whether a harder puzzle exists.
 
 `prove` asks the same question about any position, for both sides: a win or a loss from the tables or from a search that

@@ -97,7 +97,7 @@ Champion 6 with both networks, on one thread of a laptop (Intel Core Ultra 7 155
 | **Weighs** | 1.2 MB for the program, after `strip`, and 4.8 MB for each of its two networks |
 | **Is written in** | about 7,000 lines of Rust, without tests and comments |
 | **Knows the moves** | counts all 110,917,189 ways to play the first 11 half-moves in 0.5 s, with the generator that is proved |
-| **Solves puzzles** | finds the first move of 52 of [our 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
+| **Solves puzzles** | finds the first move of 52 of [our first 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
 
 How these numbers were taken, and how to repeat them: [shashki](shashki#measured).
 
