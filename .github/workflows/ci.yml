@@ -340,8 +340,7 @@ jobs:
           python-version: "3.12"
       - name: The versions that collect.yml installs
         run: |
-          grep -ohP '(?<=pip install -q ).+' .github/workflows/collect.yml | tr ' ' '\n' | sort -u | tee "$RUNNER_TEMP/versions.txt"
-          pip install -q -r "$RUNNER_TEMP/versions.txt"
+          pip install -q --require-hashes --only-binary :all: -r collect/requirements-colab.txt
           pip check
       - run: python collect/test_tools.py
       - run: cd collect && mkdir "$RUNNER_TEMP/colab" && python test_colab.py "$RUNNER_TEMP/colab"

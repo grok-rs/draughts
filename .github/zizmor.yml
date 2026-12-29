@@ -5,8 +5,6 @@ rules:
     ignore: [collect.yml]
   excessive-permissions:
     ignore: [collect.yml]
-  unpinned-uses:
-    ignore: [collect.yml]
   # `uses: ./...` and the new `uses: $/...` name the same files here: a job checks out the commit that its workflow is from.
   self-repository:
     disable: true
