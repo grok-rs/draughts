@@ -48,7 +48,7 @@ fn quiet_moves(line: &[Step]) -> usize {
 }
 
 /// How far men stand in the camp of the other side: nobody meets such a board in a game.
-fn strange(b: &Board) -> f64 {
+pub(crate) fn strange(b: &Board) -> f64 {
     let far = |men: u32, camp: fn(i32) -> i32| -> i32 {
         Bits(men & !b.kings).map(|s| camp(RANK_OF[s as usize] as i32).max(0).pow(2)).sum()
     };
@@ -69,7 +69,7 @@ fn is_worthy(line: &[Step]) -> bool {
 
 pub struct Composer {
     look: Look,
-    random: Random,
+    pub(crate) random: Random,
     checker: Checker,
     /// The move of each side that spoiled the last step back. More often than not it spoils the next one, too.
     spoiler: [usize; 2],
@@ -126,7 +126,7 @@ impl Composer {
     }
 
     /// Whether all moves of a side but one do not do what they should not: White's do not win, Black's do not hold.
-    fn others_fail(&mut self, b: &Board, side: Color, but: Move, long: bool) -> bool {
+    pub(crate) fn others_fail(&mut self, b: &Board, side: Color, but: Move, long: bool) -> bool {
         let wanted = if side == Color::White { Say::No } else { Say::Win };
         let p = position(b, side);
         let mut others: Vec<Move> = p.legal_moves().iter().copied().filter(|&m| m != but).collect();
@@ -141,7 +141,7 @@ impl Composer {
     }
 
     /// Whether a step stands: White's move is the only one that wins, and no answer is better than Black's.
-    fn stands(&mut self, s: &Step) -> bool {
+    pub(crate) fn stands(&mut self, s: &Step) -> bool {
         self.others_fail(&s.before, Color::White, s.white, true)
             && s.black.is_none_or(|b| self.others_fail(&s.middle(), Color::Black, b, true))
     }
@@ -162,7 +162,7 @@ impl Composer {
     }
 
     /// The lines that are one pair of moves longer.
-    fn longer(&mut self, line: &[Step], captures: bool) -> Vec<Vec<Step>> {
+    pub(crate) fn longer(&mut self, line: &[Step], captures: bool) -> Vec<Vec<Step>> {
         let mut out = Vec::new();
         for (middle, black) in self.back(&line[0].before, Color::Black, captures) {
             let replies = moves_of_black(&middle).len();
@@ -296,7 +296,7 @@ impl Composer {
     }
 
     /// The same moves on another board, where pieces may be missing that they took.
-    fn same_on(&self, board: &Board, line: &[Step]) -> Option<Vec<Step>> {
+    pub(crate) fn same_on(&self, board: &Board, line: &[Step]) -> Option<Vec<Step>> {
         let same = |list: &MoveList, m: Move, enemy: u32| {
             let is_same = |x: &&Move| {
                 x.from_to() == m.from_to() && x.is_capture() == m.is_capture() && x.captured() == m.captured() & enemy

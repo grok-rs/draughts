@@ -1,6 +1,7 @@
 //! The parts of the composer, for the program in `main.rs` and for the one that runs in a browser, `play/wasm/composer`.
 
 pub mod check;
+pub mod climb;
 pub mod collection;
 pub mod compose;
 pub mod fill;

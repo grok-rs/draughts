@@ -1,8 +1,8 @@
 //! Composes puzzles for Russian draughts, by type.
 //!
 //! ```text
-//! puzzles fill [--minutes 2] [--threads 4] [--seed 1] [--out new.jsonl] [--floor 50] [--quiet 0.5]
-//!              [--network FILE] [--tables DIR] [--types "lock, quiet move + king given"] [--shortest 3] [--pieces 0]
+//! puzzles fill [--minutes 2] [--threads 4] [--seed 1] [--out new.jsonl] [--floor 50] [--hard 0.5]
+//!              [--quiet 0.5] [--network FILE] [--tables DIR] [--types "lock, quiet move + king given"] [--shortest 3] [--pieces 0]
 //!              [--kings yes|no]
 //! puzzles join COLLECTION PART... [--floor 50] [--ceiling 500] [--threads 4] [--tables DIR]
 //! puzzles rate FILE --network FILE
@@ -98,10 +98,12 @@ fn fill(a: &Arguments) {
     // Quiet play has its share if everything is wanted, and takes all lives for what only it can make.
     let calm = goals.iter().filter(|g| g.0 & STOPPED.0 != 0).count();
     let mut quiet = a.number("quiet", if calm == goals.len() { 1.0 } else { 0.5 * calm.min(1) as f64 });
+    // What was named is wanted in any strength.
+    let mut hard = a.number("hard", if names.is_empty() { 0.5 } else { 0.0 });
     let tables = a.tables().filter(|t| t.max_pieces() >= 4);
-    if tables.is_none() && (quiet > 0.0 || calm > 0) {
-        eprintln!("without tables of four pieces: no quiet play, and no zugzwang");
-        quiet = 0.0;
+    if tables.is_none() && (hard > 0.0 || quiet > 0.0 || calm > 0) {
+        eprintln!("without tables of four pieces: no hard strikes, no quiet play, and no zugzwang");
+        (hard, quiet) = (0.0, 0.0);
         goals.retain(|g| g.0 & STOPPED.0 == 0);
         if goals.is_empty() {
             fail("nothing is left to compose");
@@ -117,7 +119,7 @@ fn fill(a: &Arguments) {
     let collection = Collection::open(&out).unwrap_or_else(|e| fail(&e));
     let before = collection.puzzles;
     let (threads, seed, floor) = (a.number("threads", 4), a.number("seed", 1), a.number("floor", 50));
-    let plan = Plan { end, threads, seed, order, goals, floor, quiet, tables, network: a.network() };
+    let plan = Plan { end, threads, seed, order, goals, floor, hard, quiet, tables, network: a.network() };
     let shelf = puzzles::fill::fill(collection, &plan);
     for (goal, lives) in plan.goals.iter().zip(&shelf.lives) {
         println!("{:>5}  {} ({lives})", shelf.collection.with(*goal), goal.names().collect::<Vec<_>>().join(" + "));
@@ -170,7 +172,7 @@ fn rate(a: &Arguments) {
     let [_, file] = &a.1[..] else { fail("rate needs a file") };
     // Not while another program writes to it.
     drop(Collection::open(file).unwrap_or_else(|e| fail(&e)));
-    let mut rater = Rater::new(a.network().unwrap_or_else(|| fail("rate needs --network")));
+    let mut rater = Rater::new(Some(a.network().unwrap_or_else(|| fail("rate needs --network"))));
     let mut out = String::new();
     for mut e in collection::read(file).unwrap_or_else(|e| fail(&e)) {
         e.rating = e.rating.or_else(|| Some(rater.rating(&e.puzzle.line, &e.puzzle.story)));
@@ -268,7 +270,7 @@ fn harden(a: &Arguments) {
     });
     let mut done = done.into_inner().unwrap();
     done.sort_by(|x, y| y.score.total_cmp(&x.score));
-    let mut rater = network.map(Rater::new);
+    let mut rater = network.map(|n| Rater::new(Some(n)));
     let before = collection.puzzles;
     for p in done {
         let rating = rater.as_mut().map(|r| r.rating(&p.line, &p.story));
@@ -293,7 +295,7 @@ fn solve(a: &Arguments) {
     let Some(p) = c.solved(first.board, LONGEST, 1_000_000) else { return println!("no single forced solution") };
     println!("{}\n{}", texts(&p).join(" "), p.story.types.names().collect::<Vec<_>>().join(", "));
     if let Some(network) = a.network() {
-        println!("about {} for people", Rater::new(network).rating(&p.line, &p.story));
+        println!("about {} for people", Rater::new(Some(network)).rating(&p.line, &p.story));
     }
     match c.prove(&p, ATTEMPTS.len()) {
         Some(n) => println!("the only solution, proved with {n} positions"),

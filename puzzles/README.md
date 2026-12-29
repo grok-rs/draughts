@@ -9,8 +9,8 @@ reads them. Solve them [online](https://shashki-champion-4.vercel.app/puzzles), 
 
 ## What every puzzle guarantees
 
-- **White wins** against every answer. Strikes are searched to the end, and for quiet play there is a proof: a tree in which
-  every answer of Black is met, and which ends in the endgame tables.
+- **White wins** against every answer. Simple strikes are searched to the end. For quiet play, and for the side answers in
+  hard strikes, there is a proof: a tree in which every answer of Black is met, and which ends in the endgame tables.
 - **One solution**: at each step of the main line exactly one white move wins. For each other move the program proves
   that White does not win, by such a tree, or by a set of positions which Black never has to leave and in which nothing is
   lost. Puzzles without such a proof are dropped.
@@ -21,9 +21,10 @@ reads them. Solve them [online](https://shashki-champion-4.vercel.app/puzzles), 
 `check.rs` proves all this from the board and the moves, for the composers and once more, with nothing remembered, before a
 puzzle joins the collection.
 
-Where Black has several answers, the main line has the one that holds out longest, or, in quiet play, the one that asks the
-most of White. After the others White wins too, but perhaps in more than one way. "Wins" and "does not win" are exact;
-which puzzle is *beautiful* is a formula, `beauty` in `src/compose.rs`.
+Where Black has several answers, the main line has the one that holds out longest, or, in quiet play, the one that asks
+the most of White. In a hard strike it is the one that lets the strike go on; after others White may just have a won
+ending. After the others White wins too, but perhaps in more than one way. "Wins" and "does not win" are exact; which
+puzzle is *beautiful* is a formula, `beauty` in `src/compose.rs`.
 
 ## A line of the collection
 
@@ -51,6 +52,14 @@ Strikes:
 4. Small random changes are tried too. The best of each kind (length, types, material) have children; a kind can only
    hold one puzzle, so one trick cannot take over. A strike that the collection has already costs points.
 
+Hard strikes:
+
+1. `compose.rs` makes simple ones for a few seconds, with another reward: the estimate of the rating, so many pieces that
+   take part, and even forces. Pieces given away count up to six, because with more it is easy to raise the estimate.
+2. `climb.rs` goes back from the best of them. It asks for less than `solve.rs` does: that every other answer of Black loses,
+   not that a strike follows it. It also moves single pieces, which opens other ways back, and takes special care of the first
+   move, which must not capture. `check.rs` proves the result.
+
 Quiet play:
 
 1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move.
@@ -75,9 +84,9 @@ the strike and the end. A puzzle has several, on average about eight. Two need a
 move, and come from quiet play alone: zugzwang finish and one against one. A zugzwang can also come in the middle of a strike:
 after a quiet move that leaves Black a choice.
 
-`fill.rs` shares out the time. A composer lives for about three seconds and works for the type that has the fewest puzzles.
-In a life for strikes one that shows the type, or what comes one step before it, is worth more and has more children. Then
-the composer begins again with nothing.
+`fill.rs` shares out the time. A part of it goes to hard strikes, see below. A composer lives for about three seconds
+and works for the type that has the fewest puzzles. In a life for strikes one that shows the type, or what comes one
+step before it, is worth more and has more children. Then the composer begins again with nothing.
 
 ## Run
 
@@ -86,19 +95,22 @@ cargo build --release
 target/release/puzzles fill --minutes 10 --threads 8 --floor 50 --out new.jsonl
 target/release/puzzles fill --types "lock, quiet move + king given" --kings no --minutes 2 --out some.jsonl
 target/release/puzzles fill --types "zugzwang" --minutes 10 --threads 8 --out zugzwang.jsonl
+target/release/puzzles fill --hard 1 --minutes 10 --threads 8 --network ../shashki/nets/champion.bin --out hard.jsonl
 target/release/puzzles rate new.jsonl --network ../shashki/nets/champion.bin
 target/release/puzzles join collection.jsonl new.jsonl --floor 50 --ceiling 500
 target/release/puzzles solve "W:Wb4,g5,f6,h6:Bb2,d2,d4,e5,b6,d6,f8"
 cargo test --release
 ```
 
-`fill` writes each puzzle as soon as it is proved, and goes on from a file that is there. `--floor` is how many
-families each type should have; a puzzle is kept if it shows the type that was asked for or one below the floor. Puzzles of
-three moves are held at 15%, also if their type was asked for. `--quiet` is the share of the time for quiet play: half
-without `--types`, and with it nothing, half or all, as some or all of the types need it. In `--types` a comma separates
-wishes, and a plus joins types that one puzzle has to have together. At the end it lists how many families each type has
-and, in brackets, how many lives were spent on it. The same seed with one thread composes the same puzzles in the same
-order, and only the clock decides where it stops.
+`fill` writes each puzzle as soon as it is proved, and goes on from a file that is there. `--floor` is how many families
+each type should have; a puzzle is kept if it shows the type that was asked for or one below the floor. Puzzles of three
+moves are held at 15%, also if their type was asked for. `--hard` is the share of the time for hard strikes: half
+without `--types`, and with it nothing. They are kept only with a rating of 2100, 12 pieces, and sides that differ by
+two at most. `--quiet` is the share of what is left for quiet play: half without `--types`, and with it nothing, half or
+all, as some or all of the types need it. In `--types` a comma separates wishes, and a plus joins types that one puzzle
+has to have together. At the end it lists how many families each type has and, in brackets, how many lives were spent on
+it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it
+stops.
 
 `join` takes from such files what the collection misses. First every type gets its floor of families, the rarest type
 first, then others follow until their types have reached the ceiling. The hard and beautiful ones choose first. Every
@@ -134,13 +146,16 @@ target/release/prove positions.txt --ms 10000 --network ../shashki/nets/champion
 ```
 
 Another `--seed` gives other puzzles. `--pieces` is the least number of pieces; crowded boards are harder to solve and
-to compose. Most puzzles that `fill` finds are easy ones. In four runs of 90 seconds with 6 threads 33 of 1,820 had a
-rating of 2100 or more, 28 of them from quiet play. Rare types come seldom in a run of minutes, or not at all: a Turkish
-strike, three men crowned, a fork, an arch and a long row of gifts.
+to compose. Most puzzles that `fill` finds are easy ones. In 3.15 processor minutes (seeds 101 to 103, `--quiet 0`) it
+found 405 strikes without `--hard`, none of them with a rating of 2100, 12 pieces and even forces at once. With
+`--hard 1` it found 7, and all 7 are such: about two a minute. In the default mix they were 2 of 97 (seed 104, 1.65 minutes), so
+for hard puzzles ask for a high share. Without `--network` the rating is estimated with the hand-written evaluation.
+Rare types come seldom in a run of minutes, or not at all: a Turkish strike, three men crowned, a fork, an arch and a
+long row of gifts.
 
 Endgame tables (see [shashki](../shashki)) are taken from `../shashki/db`. In the same time `fill` proved 581 strikes with
 tables of six pieces, 393 with four pieces and 77 without tables (6 threads, three runs of 20 seconds each, on a busy
-laptop). Quiet play needs tables of four pieces at least, and those of six give more.
+laptop). Quiet play and hard strikes need tables of four pieces at least, and those of six give more.
 
 `farm/farm.py` runs `fill` for hours as a private job on Kaggle. It goes on from what the session before has written, and
 `join` takes the puzzles into the collection.

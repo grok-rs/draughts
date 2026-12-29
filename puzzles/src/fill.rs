@@ -3,10 +3,11 @@
 use crate::check::Checker;
 use crate::collection::{Collection, is_short};
 use crate::compose::{Composer, Order, Puzzle, STOPPED, Strike, from_corner};
-use crate::quiet;
+use crate::random::Random;
 use crate::rating::Rater;
 use crate::refute::{Judge, SHORT};
 use crate::types::Types;
+use crate::{climb, quiet};
 use shashki::{Network, Tables};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -20,6 +21,17 @@ const ROOTS: usize = 6;
 /// Puzzles of one life that are proved, and boards for one proof before other attempts are made.
 const HARVEST: usize = 30;
 const PROOF: u64 = 20_000;
+/// The life of a composer of hard strikes: boards for a beginning, and then parents to go back from. It takes about as long
+/// as four others.
+const FIRST: u64 = 20_000;
+const CLIMB: usize = 8_000;
+const HEAVY: usize = 4;
+/// What it looks for: this rating, `FULL` pieces, and sides that differ by no more than this.
+const STEEP: u32 = 2_100;
+const UNEVEN: u32 = 2;
+/// Pieces that it wants on a board, and proofs that may fail before it gives up.
+const CROWD: u32 = 16;
+const FAILURES: usize = 4;
 /// Every third life wants boards with so many pieces, because small ones are found more easily.
 const FULL: u32 = 12;
 
@@ -33,7 +45,9 @@ pub struct Plan {
     pub goals: Vec<Types>,
     /// So many families each of them should have.
     pub floor: usize,
-    /// The share of the lives that go to quiet play. It needs tables of four pieces.
+    /// The share of the time that goes to hard strikes. It needs tables of four pieces.
+    pub hard: f64,
+    /// The share of the other lives that go to quiet play. It needs tables of four pieces.
     pub quiet: f64,
     pub tables: Option<Arc<Tables>>,
     pub network: Option<Arc<Network>>,
@@ -42,8 +56,9 @@ pub struct Plan {
 /// What the composers share.
 pub struct Shelf {
     pub collection: Collection,
-    /// Lives spent on each goal.
+    /// Lives spent on each goal, and how many of them on hard strikes.
     pub lives: Vec<usize>,
+    pub hard: usize,
     /// Boards tried by the composers of strikes.
     pub tried: u64,
 }
@@ -51,6 +66,7 @@ pub struct Shelf {
 /// What a life is for.
 struct Task {
     order: Order,
+    is_hard: bool,
     is_calm: bool,
     /// Main strikes that are in the collection.
     known: HashSet<Strike>,
@@ -60,18 +76,22 @@ impl Shelf {
     /// The goal with the fewest puzzles. A life without a find counts like a find, or the rarest type would take all the
     /// time.
     fn next(&mut self, plan: &Plan) -> Task {
-        let life = self.lives.iter().sum::<usize>();
+        let life = self.lives.iter().sum::<usize>() - self.hard;
+        let heavy = HEAVY * (self.hard + 1);
+        let is_hard = heavy as f64 <= plan.hard * (heavy + life) as f64;
         let share = |lives: usize| (plan.quiet * lives as f64) as usize;
-        let is_calm = share(life + 1) > share(life);
+        let is_calm = !is_hard && share(life + 1) > share(life);
         let rarest = |calm_only: bool| {
             let fits = |i: &usize| !calm_only || (plan.goals[*i].0 & STOPPED.0 != 0) == is_calm;
             (0..plan.goals.len()).filter(fits).min_by_key(|&i| self.collection.with(plan.goals[i]) + self.lives[i])
         };
         let i = rarest(true).or_else(|| rarest(false)).expect("a goal");
         self.lives[i] += 1;
+        self.hard += is_hard as usize;
         let (plenty, corner) = (self.collection.plenty(), self.collection.corners_full());
         Task {
             order: Order { wanted: plan.goals[i], plenty, corner, ..plan.order },
+            is_hard,
             is_calm,
             known: self.collection.strikes.keys().copied().collect(),
         }
@@ -106,9 +126,13 @@ impl Worker<'_> {
     fn work(&mut self) {
         while Instant::now() < self.plan.end {
             let task = self.shelf.lock().unwrap().next(self.plan);
-            match self.calm.take_if(|_| task.is_calm) {
+            match self.calm.take_if(|_| task.is_calm || task.is_hard) {
                 Some(mut composer) => {
-                    self.play_quietly(&mut composer, &task.order);
+                    if task.is_hard {
+                        self.strike_hard(&mut composer, task.order, task.known);
+                    } else {
+                        self.play_quietly(&mut composer, &task.order);
+                    }
                     self.calm = Some(composer);
                 }
                 None => self.strike(task.order, task.known),
@@ -172,6 +196,49 @@ impl Worker<'_> {
         }
     }
 
+    /// Whether it is hard, full and even, shows what was asked for, and finds a place.
+    fn is_steep(&mut self, p: &Puzzle) -> bool {
+        self.is_right(p)
+            && p.board.piece_count() >= FULL
+            && p.board.white.count_ones().abs_diff(p.board.black.count_ones()) <= UNEVEN
+            && self.plan.goals.iter().any(|g| p.story.types.has_all(*g))
+            && self.strikes.rater.rating(&p.line, &p.story) >= STEEP
+            && self.shelf.lock().unwrap().collection.place(p).is_some()
+    }
+
+    /// The life of a composer of hard strikes. It goes back with the means of quiet play.
+    fn strike_hard(&mut self, back: &mut quiet::Composer, order: Order, known: HashSet<Strike>) {
+        self.strikes.begin(self.seed, Order { steep: true, pieces: order.pieces.max(CROWD), ..order });
+        self.strikes.known = known;
+        back.random = Random(self.seed);
+        let (from, end) = (Instant::now(), self.plan.end);
+        let late = || end.saturating_duration_since(Instant::now()) < from.elapsed() / 10;
+        self.strikes.search(FIRST, late);
+        climb::climb(back, &mut self.strikes, CLIMB, &late);
+        self.shelf.lock().unwrap().tried += self.strikes.tried;
+        let mut failures = 0;
+        for p in self.strikes.best() {
+            if failures == FAILURES {
+                break;
+            }
+            if !self.is_steep(&p) {
+                continue;
+            }
+            let p = Puzzle::new(climb::polished(back, p.line));
+            if !self.is_steep(&p) {
+                continue;
+            }
+            let Some(proof) = self.checker.whole(&p.line) else {
+                failures += 1;
+                continue;
+            };
+            let p = self.checker.stripped(p.line, proof);
+            if self.is_steep(&p) {
+                self.keep(p);
+            }
+        }
+    }
+
     /// The life of a composer of quiet play: what leads to a few zugzwangs.
     fn play_quietly(&mut self, composer: &mut quiet::Composer, order: &Order) {
         let late = || Instant::now() >= self.plan.end;
@@ -186,16 +253,18 @@ impl Worker<'_> {
 
 /// Composes until the time is up. Every puzzle is in the file as soon as it is proved.
 pub fn fill(collection: Collection, plan: &Plan) -> Shelf {
-    let shelf = Mutex::new(Shelf { collection, lives: vec![0; plan.goals.len()], tried: 0 });
+    let shelf = Mutex::new(Shelf { collection, lives: vec![0; plan.goals.len()], hard: 0, tried: 0 });
     std::thread::scope(|scope| {
         for t in 0..plan.threads {
             let shelf = &shelf;
             scope.spawn(move || {
                 let checker = Checker::new(plan.tables.clone(), PROOF, &SHORT);
-                let calm = plan.tables.clone().filter(|_| plan.quiet > 0.0).map(quiet::Composer::new);
+                let calm = plan.tables.clone().filter(|_| plan.quiet > 0.0 || plan.hard > 0.0).map(quiet::Composer::new);
                 let seed = plan.seed.wrapping_mul(1_000_003) + (t << 32);
-                let strikes = Composer::new(seed, Judge::new(plan.tables.clone()), plan.order);
-                Worker { plan, shelf, strikes, checker, calm, rater: plan.network.clone().map(Rater::new), seed }.work();
+                let mut strikes = Composer::new(seed, Judge::new(plan.tables.clone()), plan.order);
+                strikes.rater = Rater::new(plan.network.clone());
+                Worker { plan, shelf, strikes, checker, calm, rater: plan.network.clone().map(|n| Rater::new(Some(n))), seed }
+                    .work();
             });
         }
     });

@@ -1,6 +1,8 @@
 //! The composer: begins with a finale, goes backwards move by move, and lets the best of each kind have children.
 
+use crate::quiet::strange;
 use crate::random::Random;
+use crate::rating::Rater;
 use crate::refute::{Effort, Judge, others};
 use crate::solve::{Boards, ByBoard, Quick, Solver, Step, moves_of_black, moves_of_white};
 use crate::types::{ALL, Story, Type, Types, tell};
@@ -36,6 +38,8 @@ const GLANCE: u64 = 1_500;
 const CLEAR: i32 = 400;
 /// The same for hard puzzles, which have more time for their proofs.
 const CLEAR_HARD: i32 = 80;
+/// And for strikes that are to be hard for people, where wrong moves should tempt.
+const CLEAR_STEEP: i32 = 200;
 
 /// What the types are worth. Mostly guesses, guided by which of them stand out in combinations that people found hard or
 /// judges liked.
@@ -75,6 +79,10 @@ const WORTH: [(Type, f64); 32] = [
     (Type::Recall, 0.5),
 ];
 const KEYS: usize = 15;
+/// Fewer of them for hard strikes, which are told apart by their size as well.
+const KEYS_STEEP: usize = 6;
+/// What a first move without a capture is worth in a hard strike. By far the most of them begin with one.
+pub const OPENING: f64 = 8.0;
 
 /// Some types are one step from another: a second man crowns where one does already.
 const STONES: [(Type, Type); 10] = [
@@ -147,6 +155,8 @@ pub struct Order {
     pub kings: bool,
     /// Difficulty counts instead of beauty.
     pub hard: bool,
+    /// How hard it is for people counts, by the estimate of `rating`, and beauty only a little.
+    pub steep: bool,
     /// Every other white move has to leave Black clearly ahead. Without endgame tables little else can be proved.
     pub clear: bool,
 }
@@ -161,6 +171,7 @@ impl Default for Order {
             pieces: 0,
             kings: true,
             hard: false,
+            steep: false,
             clear: false,
         }
     }
@@ -221,7 +232,7 @@ pub struct Kind {
     types: Types,
     /// 0 to 3: how far Black is ahead in pieces.
     ahead: u8,
-    /// Pieces, in fives.
+    /// Pieces, in fives, or in threes for hard strikes.
     size: u8,
     /// It begins as a puzzle has to. Others are kept because they can have such children.
     opens: bool,
@@ -254,6 +265,12 @@ pub fn from_corner(line: &[Step]) -> bool {
     main_strike(line).is_some() && line[strike(line)].white.from() == shashki::bitboard::square(7, 5)
 }
 
+/// Free moves of Black after the last strike: a chase of the last piece is no combination.
+fn chase(line: &[Step]) -> f64 {
+    let strike = line.iter().rposition(|s| s.white.captured().count_ones() >= 2).unwrap_or(line.len());
+    line[strike..].iter().filter(|s| s.black.is_some_and(|m| !m.is_capture())).count() as f64
+}
+
 /// How much a puzzle has to show. The first part is what a solver enjoys, the second what the rules of composition ask
 /// for: even forces, no king without a duty, few captures that are ready at the start, no idle piece.
 pub fn beauty(p: &Puzzle) -> f64 {
@@ -261,9 +278,6 @@ pub fn beauty(p: &Puzzle) -> f64 {
     let moves = p.line.len() as f64;
     let options: usize = p.line.iter().map(|s| moves_of_white(&s.before).len() - 1).sum();
     let choices = p.line.iter().filter(|s| moves_of_white(&s.before).len() > 1).count() as f64;
-    // After the last strike a chase of the last piece is no combination.
-    let strike = p.line.iter().rposition(|s| s.white.captured().count_ones() >= 2).unwrap_or(p.line.len());
-    let chase = p.line[strike.min(p.line.len())..].iter().filter(|s| s.black.is_some_and(|m| !m.is_capture())).count() as f64;
     let busy = s.busy.count_ones() as f64;
     let count = |set: u32| set.count_ones() as f64;
     let ready = moves_of_black(b).iter().filter(|m| m.is_capture()).fold(0u32, |set, m| set | m.from_bit());
@@ -279,7 +293,7 @@ pub fn beauty(p: &Puzzle) -> f64 {
         // The same white piece giving itself again and again is dull.
         + 2.0 * count(s.actors) / moves
         + 1.5 * busy.min(16.0)
-        - 1.5 * chase
+        - 1.5 * chase(&p.line)
         - 1.2 * (count(b.occupied()) - busy)
         - 2.0 * ((count(b.black) - count(b.white)).abs() - 2.0).max(0.0)
         - 3.0 * count(b.white & b.kings)
@@ -292,6 +306,8 @@ pub struct Composer {
     pub random: Random,
     solver: Solver,
     pub judge: Judge,
+    /// For hard strikes. It has no network unless it is given one.
+    pub rater: Rater,
     /// Boards known to be sound, so that a longer puzzle need not check its end again.
     sound: ByBoard<bool>,
     pub kinds: HashMap<Kind, Puzzle, BuildHasherDefault<Quick>>,
@@ -314,6 +330,7 @@ impl Composer {
             random: Random(seed),
             solver: Solver::new(free(&order)),
             judge,
+            rater: Rater::new(None),
             sound: ByBoard::default(),
             kinds: HashMap::default(),
             refuted: Boards::default(),
@@ -365,9 +382,12 @@ impl Composer {
         Some(p)
     }
 
-    fn score(&self, p: &Puzzle) -> f64 {
+    fn score(&mut self, p: &Puzzle) -> f64 {
         if self.order.hard {
             return self.hardness(p);
+        }
+        if self.order.steep {
+            return self.steepness(p);
         }
         let o = &self.order;
         let (b, kings) = (&p.board, p.board.kings);
@@ -384,6 +404,33 @@ impl Composer {
             - 3.0 * (p.story.types.0 & o.plenty.0 & !o.wanted.0).count_ones() as f64
             - if o.corner && from_corner(&p.line) { 4.0 } else { 0.0 }
             - if main_strike(&p.line).is_some_and(|s| self.known.contains(&s)) { 8.0 } else { 0.0 }
+    }
+
+    /// Mostly what `rating` counts, and then what keeps a puzzle natural. Gifts count up to six, as many as hard puzzles of
+    /// people have: with more it is easy to raise the rating and hard to please.
+    pub fn steepness(&mut self, p: &Puzzle) -> f64 {
+        let surprise = self.rater.surprises(&p.line);
+        let (b, s, o) = (&p.board, &p.story, &self.order);
+        let busy = s.busy.count_ones();
+        let idle = b.piece_count() - busy;
+        let kings = b.kings & !(b.white & RANK_8 | b.black & RANK_1);
+        let uneven = b.black.count_ones().abs_diff(b.white.count_ones()).saturating_sub(2);
+        let types: f64 = WORTH.iter().filter(|x| s.types.has(x.0)).map(|x| x.1).sum();
+        let end = p.line[p.line.len() - 1].middle();
+        1.3 * surprise
+            + 1.7 * (s.given as f64).min(6.0)
+            + 0.5 * (s.branches as f64).min(12.0)
+            + 1.0 * busy.min(o.pieces) as f64
+            + if opens(p) { OPENING } else { 0.0 }
+            + 0.3 * types
+            + 4.0 * share(s.types, o.wanted)
+            - 0.8 * idle as f64
+            - 2.0 * uneven as f64
+            - 0.1 * strange(b)
+            - 1.5 * kings.count_ones() as f64
+            - 1.5 * chase(&p.line)
+            - 1.0 * spare(&end) as f64
+            - if main_strike(&p.line).is_some_and(|s| self.known.contains(&s)) { 6.0 } else { 0.0 }
     }
 
     /// How hard it is for the engine.
@@ -417,6 +464,7 @@ impl Composer {
         }
         // On a crowded board only a clear advantage can be proved. Near the end a draw is enough.
         let margin = match step.before.piece_count() {
+            10.. if self.order.steep => CLEAR_STEEP,
             10.. if !self.order.hard => CLEAR,
             10.. => CLEAR_HARD,
             _ if self.order.clear => CLEAR_HARD,
@@ -435,7 +483,7 @@ impl Composer {
         self.solved(board, self.longest(), BUDGET_LATE).filter(same)
     }
 
-    fn held(&self, p: &Puzzle) -> bool {
+    pub(crate) fn held(&self, p: &Puzzle) -> bool {
         self.kinds.get(&self.kind(p)).is_some_and(|old| old.score >= p.score)
     }
 
@@ -447,6 +495,15 @@ impl Composer {
 
     fn kind(&self, p: &Puzzle) -> Kind {
         let ahead = p.board.black.count_ones() as i32 - p.board.white.count_ones() as i32;
+        if self.order.steep {
+            return Kind {
+                moves: p.line.len() as u8,
+                types: Types(p.story.types.0 & (valued(KEYS_STEEP).0 | self.order.wanted.0)),
+                ahead: (ahead.clamp(-3, 5) + 3) as u8 / 2,
+                size: p.board.piece_count() as u8 / 3,
+                opens: opens(p),
+            };
+        }
         Kind {
             moves: p.line.len() as u8,
             types: Types(p.story.types.0 & (valued(KEYS).0 | self.order.wanted.0 | self.stones.0)),
@@ -669,7 +726,7 @@ impl Composer {
     }
 
     /// A small change somewhere on the board.
-    fn changed(&mut self, b: &Board) -> Board {
+    pub(crate) fn changed(&mut self, b: &Board) -> Board {
         let crown = self.crown();
         let r = &mut self.random;
         let mut b = *b;
