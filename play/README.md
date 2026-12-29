@@ -34,6 +34,10 @@ counting the move itself: it takes at most that many. A win known only from the 
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
 the line that the search expects after it. *Delete from here* removes a move and all that follows it.
 
+Loading the page again keeps the game in its tab: the moves and notes, the place in it, the side below and who plays, and the
+computer goes on if it was its turn. *New game* forgets it. Exploring is off then, and of several games in a file only the
+open one stays.
+
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
 the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
 same for every move not already shown as a win or a loss, for up to 3 seconds each, until the position is left: ✓ marks

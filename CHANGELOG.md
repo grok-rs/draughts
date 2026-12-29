@@ -6,7 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Board:** loading the page again keeps the game, with its variations and notes, and the computer goes on if it was its turn. It
+  stays in its tab until *New game*.
+- **Board:** *Take back*, *‹*, the left arrow and *Delete from here* no longer lead one decision too far back while a move is on its
+  way. After a moment the page says that it is sending the move.
 
 ## 30 December 2026
 

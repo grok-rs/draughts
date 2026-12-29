@@ -116,6 +116,44 @@ try {
     await press("#film summary"); await press("#shoot"); await until("a GIF", 'document.querySelector("#gif").naturalWidth > 0');
     await run(twoWays); await move("b6:a5"); await text("#status", "Several captures end on a5");
   });
+  // While a move is on its way, every way back leads to the position before it. After the answer "Take back" leads to the last decision.
+  const played = '[...document.querySelectorAll("#list .mv")].map(b => b.textContent).join(" ")', here = '(document.querySelector("#list [aria-current]")?.textContent ?? "the start")';
+  await page("/", async ({press, choose, move, text, until, run, disturb}) => {
+    const send = async () => { const one = await run("board.now.legal.find(m => !node.children.some(c => c.move === m))"); await move(one); return one; };
+    await text("#status", "Standard starting position"); await choose("#ms", "25000"); await press("#vary"); await press("#capture"); await press("#start"); await text("#status", "Your move");
+    disturb("/state", 4000); await send(); await press("#undo"); await until("the start", "!board.now.last && board.now.fen === root"); assert.ok(await run('document.querySelector("#undo").disabled')); assert.equal(await run(played), "");
+    disturb(); await move("c3-b4"); await until("the answer of the computer", `${played}.includes(" ")`); await text("#status", "Your move");
+    const line = await run(played), answer = await run(here), back = () => until("the position before the move", `board.now.last === ${JSON.stringify(answer)} && ${here} === board.now.last && board.now.legal.length > 0`);
+    disturb("/state", 4000);
+    for (const way of ["#undo", "#back", "#cut", "ArrowLeft"]) {
+      const sent = await send(); assert.equal(await run("board.now.last"), sent); if (way === "#undo") await text("#status", "^Sending your move…$");
+      await (way[0] === "#" ? press(way) : run(`document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "${way}", bubbles: true}))`)); await back(); assert.equal(await run(played), line, way);
+    }
+    disturb(); await send(); await until("the second answer", `${played}.split(" ").length === 4`); await text("#status", "Your move"); await press("#undo"); await back();
+    disturb("/state", "fail"); await send(); await text("#status", "^The server cannot be reached"); await press("#undo"); await until("the start", `${here} === "the start"`);
+  });
+  // The game stays when the page is loaded again: the moves with a variation, the note, the place, the side below and the choices.
+  await page("/", async ({press, choose, move, text, until, run, disturb}) => {
+    const again = async () => { await run("window.stale = true; location.reload()"); await until("the page again", '!window.stale && document.readyState === "complete"'); };
+    const setup = async () => { await text("#status", "^Standard starting position"); assert.ok(await run('document.querySelector("#game").hidden && document.querySelector("#board [data-sq]").dataset.sq === "b8"')); };
+    const all = `JSON.stringify([${played}, ${here}, board.now, document.querySelector("#status").textContent, document.querySelector("#board [data-sq]").dataset.sq,
+      [...document.querySelectorAll("#list .noted")].map(b => b.title), ...["note", "players", "side", "ms", "vary", "capture"].map(id => [$(id).value, $(id).checked])])`;
+    await setup(); await choose("#players", "pp"); await choose("#ms", "25000"); await press("#vary"); await press("#start"); await text("#status", "White to move");
+    await move("c3-b4"); await text("#status", "Black to move"); await run('$("note").value = "a note"; $("note").oninput()'); await move("f6-g5"); await text("#status", "White to move");
+    await press("#back"); await text("#status", "Black to move"); await move("b6-a5"); await text("#status", "White to move"); await press("#back"); await text("#status", "Black to move"); await press("#rotate");
+    const before = await run(all); assert.ok(/a note.*a note/.test(before)); await again(); assert.equal(await run(all), before);
+    assert.equal(await run('performance.getEntriesByType("resource").filter(r => /state|go$/.test(r.name)).length'), 0, "the server is asked about a game that is known");
+    await press("#ahead"); await until("the variation that was played last", `${here} === "b6-a5"`); await press("#back"); await text("#status", "Black to move");
+    // The computer goes on where it was its turn.
+    disturb("/go", 4000); await choose("#players", "pc"); await text("#status", "The computer is thinking"); disturb(); await again(); await text("#status", "Your move"); assert.notEqual(await run(here), "c3-b4");
+    // A game in the address comes before the one that was kept. There may be no room, or something else in the place of the game.
+    await run('location.hash = "#game=" + encodeURIComponent("1. a3-b4")'); await again(); await until("the other game", `${played} === "a3-b4"`); await again(); await until("the other game", `${played} === "a3-b4"`);
+    await run('Storage.prototype.setItem = () => { throw new Error("full"); }'); await again(); await setup();
+    for (const other of ["{", "7", '{"top": {}}', '{"root": "W:Wa1:Bh8", "top": {"state": {}, "children": []}, "place": [], "choices": []}']) {
+      await run(`addEventListener("pagehide", () => sessionStorage.setItem("game", ${JSON.stringify(other)}))`); await again(); await setup();
+    }
+    await press("#start"); await text("#status", "move"); await again(); assert.ok(await run('!document.querySelector("#game").hidden')); await press("#new"); await again(); await setup();
+  });
   // The first visit shows an easy puzzle at once. It is solved with a wrong move and a hint, then alone, and found again in the library.
   const [[id, first]] = Object.entries(JSON.parse(readFileSync("public/library/first.json", "utf8"))), count = JSON.parse(readFileSync("public/library/index.json", "utf8")).runs.reduce((sum, [from, to]) => sum + to - from + 1, 0);
   const solve = async ({move, until}, from = 0) => {
