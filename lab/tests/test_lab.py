@@ -56,6 +56,29 @@ def test_verdicts():
     assert stats.verdict([0, 0, 0, 0, 25], (0, 8), 1000) == "better"  # no spread at all
 
 
+def test_no_turn_of_a_match_repeats_openings(tmp_path, monkeypatch):
+    """With a fixed number of nodes they would give the same games again. Every turn is an arena of its own."""
+    from types import SimpleNamespace
+
+    import netmatch
+
+    asked = []
+
+    class Programs:
+        shashki = "shashki"
+
+        def _run(self, command):
+            asked.append(dict(zip(command[2::2], command[3::2])))
+            return "final: pairs [0, 0, 500, 0, 0]"
+
+    monkeypatch.setattr(netmatch, "build", lambda work: Programs())
+    for name in ("centre-deep-s1", "student-2"):
+        (tmp_path / f"{name}.bin").touch()
+    netmatch.run(SimpleNamespace(plan="site", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1))
+    turns = {limit: [(a["--seed"], a["--skip"]) for a in asked if a["--nodes"] == limit] for limit in (25_000, 100_000)}
+    assert turns == {25_000: [(1000, 0), (1000, 500), (1000, 1000)], 100_000: [(1001, 0), (1001, 500)]}
+
+
 # Storage.
 
 
