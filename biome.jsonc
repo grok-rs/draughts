@@ -39,7 +39,7 @@
     {"includes": ["play/rvb.js"], "javascript": {"globals": ["T", "fault", "field"]}},
     {"includes": ["play/gif.js"], "javascript": {"globals": ["T", "lang", "pieces", "squares"]}},
     {"includes": ["play/index.html"], "javascript": {"globals": [
-      "Board", "LONGEST", "START", "T", "WORDS", "ask", "caption", "fault", "film", "lang", "pieces", "readFile", "readText", "sheet",
+      "Board", "LONGEST", "START", "T", "WORDS", "ask", "caption", "fault", "film", "lang", "pieces", "readFile", "readPosition", "readText", "sheet",
       "still", "translate", "within", "writeCode", "writeGame"
     ]}},
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [

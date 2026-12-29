@@ -50,7 +50,9 @@ search, when it has only one move.
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
 without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is
 possible. Every move is checked by the engine; a game with an impossible move is read up to that move.
-`node play/test_notation.mjs` tests the reading and writing.
+A position may have its squares in letters or in numbers with ranges, as in `W:W21-32:B1-12`, small letters, spaces, and either side
+first: in Import, in the header of a game, in the editor and in the search of the puzzles alike. Long dashes and Cyrillic letters
+that look like Latin ones count as what they look like, except in comments. `node play/test_notation.mjs` tests the reading and writing.
 
 *Copy image* copies the position as a picture. *Share moves* takes the current line from one move to another, seen from the
 side that is at the bottom of the board; *From move* begins with the move after the position on the board. *Copy GIF link*

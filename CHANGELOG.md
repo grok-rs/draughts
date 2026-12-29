@@ -6,7 +6,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Board:** *Import* and the position editor read positions as other programs write them: squares in numbers and ranges, as in
+  `W:W21-32:B1-12`, small letters, spaces, and either side first. Moves, results and positions may have long dashes, and Cyrillic
+  letters that look like Latin ones.
 
 ## 30 December 2026
 

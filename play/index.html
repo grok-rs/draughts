@@ -798,7 +798,8 @@ $("clear").onclick=()=>{layout={};preview();};
 $("fill").onclick=()=>{layout=pieces(initial);preview();};
 $("tools").onclick=e=>{const b=e.target.closest("button");if(b){choose(b.dataset.tool);preview();}};
 $("load").onclick=()=>task(async()=>{
-  const s=await ask("/state",{fen:$("input").value.trim(),moves:[]});
+  // The server knows only the form that readPosition() makes, and says so about everything else.
+  const text=$("input").value.trim(), s=await ask("/state",{fen:readPosition(text)??text,moves:[]});
   layout=pieces(s.fen);$("first").value=s.fen[0];preview();
 });
 choose(tool);

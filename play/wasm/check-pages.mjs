@@ -106,6 +106,11 @@ try {
   await page("/", async ({press, choose, text}) => {
     await text("#status", "Standard starting position"); await choose("#side", "B"); await press("#start"); await text("#status", "Your move"); await text("#score", "Opening book");
   });
+  // The editor reads a position as Import does: here in numbers, Black first and with a long dash.
+  await page("/", async ({press, choose, run, text, until}) => {
+    await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await press("#clear"); await run('document.querySelector("#input").value = "b: b1–12: w 21–32"');
+    await press("#load"); await until("the position", 'looks(root) === looks(START) && root[0] === "B"');
+  });
   // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
   const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
   await page("/", async ({press, choose, move, text, until, run}) => {
