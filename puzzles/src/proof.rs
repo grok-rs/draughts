@@ -289,9 +289,9 @@ pub mod tests {
     use super::*;
     use crate::random::Random;
 
-    /// The tables, if they have so many pieces.
+    /// The tables of up to so many pieces, and no more of those that are there: a search with more finds other puzzles.
     pub fn tables(pieces: u32) -> Option<Arc<Tables>> {
-        let tables = Tables::open("../shashki/db").ok().filter(|t| t.max_pieces() >= pieces);
+        let tables = Tables::open_to("../shashki/db", pieces as usize).ok().filter(|t| t.max_pieces() >= pieces);
         if tables.is_none() {
             eprintln!("skipped: no endgame tables of {pieces} pieces");
         }

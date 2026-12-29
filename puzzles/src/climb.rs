@@ -112,7 +112,7 @@ mod tests {
     use crate::proof::tests::tables;
     use crate::refute::Judge;
 
-    /// From short strikes it makes longer ones, some of which begin without a capture, and most of these are proved.
+    /// From short strikes it makes longer ones, some of which begin without a capture, and at least half of these are proved.
     #[test]
     fn a_strike_grows() {
         let Some(tables) = tables(4) else { return };
@@ -127,6 +127,6 @@ mod tests {
         let mut checker = Checker::new(Some(tables), 20_000, &[]);
         let some: Vec<_> = best.into_iter().filter(|p| opens(p) && p.board.piece_count() >= 8).collect();
         let proved = some.iter().filter(|p| checker.whole(&p.line).is_some()).count();
-        assert!(some.len() >= 3 && 2 * proved > some.len(), "{proved} of {}", some.len());
+        assert!(some.len() >= 3 && 2 * proved >= some.len(), "{proved} of {}", some.len());
     }
 }

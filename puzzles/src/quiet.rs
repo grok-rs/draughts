@@ -560,9 +560,7 @@ mod tests {
     fn puzzles_keep_what_they_promise() {
         let Some(tables) = tables(4) else { return };
         let mut c = Composer::new(tables.clone(), None);
-        let ends = [
-            "B:Wc3,g3,h6:Ba3,e5,h8", "B:Wc1,c3,f4:Ba3,h4,a5", "B:We3,a7:Be5,b8", "B:Wb2,e3,d4:Ba5,b6,b8", "B:Wa1,d4,f4:Ba3,d6,f6",
-        ];
+        let ends = ["B:Wa1,c3,f4:Ba3,c5,f6", "B:Wg1,h2:Bh4,f6", "B:Wg1,a7:Bh2,b8", "B:We3,a7:Be5,b8"];
         c.roots = ends.map(|end| end.parse::<Position>().unwrap().board).into();
         let mut puzzles = Vec::new();
         let mut offer = |p: &Puzzle| {
