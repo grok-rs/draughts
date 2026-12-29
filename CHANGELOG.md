@@ -6,7 +6,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Website:** three men against a king are played by the network for endings, too, as all other endings of up to five pieces. Such
+  an ending reads as won when it is, and at 25,000 positions a move 9 of 12,000 hard choices give a win or a draw away, before
+  114 (#94).
 
 ## 30 December 2026
 
@@ -20,6 +22,8 @@ Nothing at the moment.
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
   On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
+- **Engine:** the network for endings is asked in every ending of up to five pieces, also when both sides weigh the same, as three
+  men and a king do (#94).
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
 

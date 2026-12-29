@@ -101,8 +101,8 @@ pub struct Options {
     /// With `end_network`: it is asked only in searches of the weaker side of an
     /// ending of at most 6 pieces.
     pub end_weaker: bool,
-    /// With `end_weaker`: the stronger side asks it too, once at most
-    /// `end_pieces` pieces are left.
+    /// With `end_weaker`: the stronger side asks it too, and both of equal ones,
+    /// once at most `end_pieces` pieces are left.
     pub end_stronger: bool,
     /// Numbers of the search.
     pub params: Params,

@@ -30,7 +30,7 @@ impl Net {
 }
 
 static NET: Net = Net::new(include_bytes!("../../../shashki/nets/web-champion.bin"));
-/// For endings that one side should win: it says how long that takes.
+/// For endings: it says whether one side wins, and how long that takes.
 static ENDINGS: Net = Net::new(include_bytes!("../../../shashki/nets/web-endings.bin"));
 /// Champions 1 to 5.
 static OLDER: [Net; 5] = [
@@ -164,9 +164,9 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
         let choice = p.legal_moves().len() > 1;
         params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
-        // Only an ending with a weaker side asks it, so the others need not wait
-        // for it.
-        if weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
+        // Only endings of up to five pieces ask it, and of six with a weaker
+        // side, so the others need not wait for it.
+        if p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
             end_network = Some(ENDINGS.get()?);
         }
     }
