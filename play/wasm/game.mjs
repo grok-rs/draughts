@@ -105,9 +105,10 @@ export function game(action, {fen, moves, nodes, vary}) {
 }
 
 // The free plan has four hours of processor time a month for the whole site. One address gets ten minutes of them in an hour,
-// as far as this process knows: enough for some long games of the computer against itself.
-const SHARE = 10 * 60 * 1000, HOUR = 60 * 60 * 1000, taken = new Map();
-function share(req) {
+// as far as this process knows: enough for some long games of the computer against itself. gif.mjs counts its GIFs in the same way.
+export const SHARE = 10 * 60 * 1000;
+const HOUR = 60 * 60 * 1000, taken = new Map();
+export function share(req) {
   const at = Date.now(), whole = String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim();
   if (!whole) return {ms: 0};
   const address = whole.includes(":") ? whole.split(":").slice(0, 4).join(":") : whole;  // one home has one /64 in IPv6

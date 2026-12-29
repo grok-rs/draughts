@@ -120,6 +120,22 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
   assert.ok(alone.every((gif,i) => alone.every((other,k) => i===k || !gif.equals(other))));
   (await Promise.all(codes.map(make))).forEach((gif,i) => assert.ok(alone[i].equals(Buffer.from(gif))));
 }
+// Only the one address of a GIF is answered, and whoever has had many waits. Others do not.
+{
+  const {default:answer} = await import('./target/site/api/gif.mjs'), {SHARE} = await import('./target/site/api/game.mjs');
+  const name = writeCode([{fen:initial},{move:'c3-b4'}],'W') + '.gif', ask = async (url,code=name,from='192.0.2.1') => {
+    const res = {headers:{},setHeader(k,v) { this.headers[k] = v; },status(s) { this.code = s; return this; },json() { return this; },send() { return this; }};
+    await answer({url,query:{code},headers:{'x-forwarded-for':from}},res); return [res.code,/s-maxage/.test(res.headers['Cache-Control'])];
+  };
+  for (const url of [`/gif/${name}`,`/gif/${name}?code=${name}`,`/api/gif?code=${name}`]) assert.deepEqual(await ask(url),[200,true],url);
+  for (const url of [`/gif/${name}?1`,`/gif/${name}?code=${name}&1`,`/gif/${name}?`+`code=${name}&`.repeat(2),`/gif/x.gif?code=${name}`,`/gif/%32${name.slice(1)}`]) assert.deepEqual(await ask(url),[404,false],url);
+  assert.deepEqual(await ask(`/gif/${name.slice(0,-4)}`,name.slice(0,-4)),[404,false]);
+  const usage = process.cpuUsage;
+  process.cpuUsage = before => before ? {user:SHARE*1000 + 1000,system:0} : {user:0,system:0};
+  try { assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.2'),[200,true]); } finally { process.cpuUsage = usage; }
+  assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.2'),[429,false]);
+  assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.3'),[200,true]);
+}
 console.log('Passed GIFs from links.');
 
 // Every puzzle of the collection, and one composed here, is won by its solution: Black has no move left, or loses with each. The

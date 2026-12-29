@@ -59,7 +59,7 @@ the name in finished games to "Deleted player".
 * Codes: 6 of `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, random. Public open rooms end after 30 minutes, or when the creator has been away for 2 minutes; private ones after 24 hours, three at once. Running games
   of two people and finished ones are kept 7 days; after a day without a move the side to move loses.
 * Limits by player and by address (hashed, kept for minutes): 10 new rooms in 10 minutes (30 for an address; a rematch is one), one open public room and three running games each, 150 changes a minute (300 for an address, counted by each function for itself; a quick game with a bot is two changes a move). Body at most 4 KB.
-* What one address may cost: 24,000 commands an hour and half of a day's share, 900 questions a minute, 10 minutes of processor time an hour for the computer of the front page (`/go`). Then 429 or 503 in words.
+* What one address may cost: 24,000 commands an hour and half of a day's share, 900 questions a minute, 10 minutes of processor time an hour for the computer of the front page (`/go`), and 10 for GIFs behind links. Then 429 or 503 in words.
 * **A day's share.** `REDIS_COMMANDS` (450,000) a month; a day may use what is left of it divided by the days left, at most by 8. From 80 % on no new game begins (409), at 100 % everything answers 503
   `{error, rests:true}` without asking Redis, until midnight UTC. Each function notes what it used every 50 commands or 5 minutes, so a day may end a little over.
 * Bots: the processor milliseconds of every bot search are added up by month. From 2.5 hours on (setting `BOT_HOURS`) bots rest until the next month and the page says so. One exhibition at a time;

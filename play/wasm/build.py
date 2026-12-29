@@ -84,7 +84,7 @@ def build(stand_ins=False):
     (OUT/'public/index.html').write_text(linked(page))
     for asset in ('gif.mjs','online.mjs'):
         shutil.copyfile(HERE/asset, OUT/'api'/asset)
-    for asset in ('pen.mjs','letters.json','rooms.mjs','store.mjs','bots.mjs'):
+    for asset in ('pen.mjs','letters.json','rooms.mjs','store.mjs','bots.mjs','plain.mjs'):
         shutil.copyfile(HERE/asset, OUT/'private'/asset)
     (OUT/'private/words.mjs').write_text((PLAY/'words.js').read_text() + 'export {WORDS};\n')
     languages = (PLAY/'i18n.js').read_text().partition('// From here on only for pages')[0]
