@@ -17,6 +17,11 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
 
+## 29 December 2026
+
+- **Prove:** more positions are proved, and sooner: with tables of six pieces 368 of 399 positions from games within ten seconds,
+  321 before. The two proofs of a draw run side by side (#33, #77).
+
 ## 28 December 2026
 
 - **Kaggle:** the three public notebooks are written anew, with boards that move, charts to point at, and one structure: the answer
@@ -32,8 +37,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
 - **Endgame tables:** `shashki tables pack` makes a table file less than a third of its size, and the engine reads it as it is:
   six pieces in 0.75 GB instead of 2.6. Tables of seven pieces can be built too, with 38 GB of memory (#22).
-- **Prove:** more positions are proved, and sooner: of 2,000 positions from games 1,959 within a second, 1,685 before. Draws
-  that end in the endgame tables are found, and the two proofs of a draw run side by side (#33).
 
 ## 27 December 2026
 

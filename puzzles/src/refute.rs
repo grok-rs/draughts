@@ -82,7 +82,7 @@ pub struct Judge {
     /// It also keeps the boards with Black to move on which White is proved not to win, and knows when to give up.
     pub prover: Prover,
     engine: Engine,
-    /// The same with a network, if there is one. Each finds proofs that the other does not.
+    /// The same with a network, if there is one, for the attempts that use it.
     second: Option<Engine>,
     /// Engines that try to solve the puzzles: with the hand-written evaluation, and with a network if there is one.
     solvers: Vec<Engine>,
@@ -181,10 +181,10 @@ impl Judge {
     }
 
     /// Proves that White does not win. Returns how many boards it took, or `None` if it did not succeed. What is proved
-    /// once is remembered.
+    /// once is remembered, also by an attempt that failed, and counts no more: the next proof may end there.
     ///
-    /// A proof is either short or never ends, so many short attempts in different styles do better than a long one.
-    /// `attempts` is how many of them.
+    /// Many short attempts in different styles do better than a long one, so the long ones come last. `attempts` is how
+    /// many of them there are, in each round if there is a deadline.
     pub fn holds(&mut self, p: &Position, attempts: usize) -> Option<usize> {
         let b = &p.board;
         if p.side == Color::White {
@@ -401,5 +401,52 @@ impl Judge {
                 .count();
             score + how.tightness * new as i32
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proof::tests::tables;
+    use crate::random::Random;
+    use std::time::{Duration, Instant};
+
+    /// Attempts this short often fail with tables of three pieces. What they keep for the next ones is true all the same, as
+    /// the tables of four pieces know. With a deadline they are made again with higher caps, and then they succeed.
+    #[test]
+    fn what_a_failed_attempt_leaves_is_true() {
+        static SHORTEST: [Attempt; 2] = [attempt(10, 300, 10, false), attempt(40, 600, 30, false)];
+        let Some(full) = tables(4) else { return };
+        let mut judge = Judge::new(Some(Arc::new(Tables::open_to("../shashki/db", 3).unwrap())));
+        (judge.first, judge.ways) = (0, &SHORTEST);
+        let white_wins = |b: &Board| b.black == 0 || table_win(Some(&full), &position(b, Color::Black)).unwrap();
+        let (mut r, mut boards, mut kept, mut open) = (Random(5), 0, 0, Vec::new());
+        while boards < 300 {
+            let mut b = Board { white: 0, black: 0, kings: 0 };
+            for i in 0..4 {
+                let s = r.pick(!b.occupied()).unwrap();
+                *(if i < 2 { &mut b.white } else { &mut b.black }) |= 1 << s;
+                b.kings |= (r.chance(0.2) as u32) << s;
+            }
+            if b.is_valid() {
+                let before = judge.proved().len();
+                let is_proved = judge.holds(&position(&b, Color::Black), SHORTEST.len()).is_some();
+                assert!(!is_proved || !white_wins(&b), "{b:?}");
+                if !is_proved {
+                    kept += judge.proved().len() - before;
+                    open.extend((!white_wins(&b)).then_some(b));
+                }
+                boards += 1;
+            }
+        }
+        println!("{} of {boards} are open; {kept} kept, {} lost", open.len(), judge.lost.len());
+        assert!(kept > 0 && !judge.proved().iter().any(white_wins));
+        assert!(!judge.lost.is_empty() && judge.lost.iter().all(white_wins));
+        assert!(open.len() < boards / 6);
+        for b in &open[..3] {
+            judge.forget();
+            judge.prover.deadline = Some(Instant::now() + Duration::from_secs(60));
+            assert!(judge.holds(&position(b, Color::Black), SHORTEST.len()).is_some(), "{b:?}");
+        }
     }
 }

@@ -317,7 +317,7 @@ mod tests {
         }
     }
 
-    /// A draw of which one proof takes some hundred times the time it gets first.
+    /// A draw of which one proof takes many times the time it gets first.
     #[test]
     fn a_proof_cut_short_is_none_and_more_time_finds_it() {
         let (small, _) = tables();
