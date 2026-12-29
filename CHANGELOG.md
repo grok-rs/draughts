@@ -6,6 +6,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
+  few: `puzzles fill`, which takes the place of `puzzles compose`. Half of its time goes to a new kind, quiet play that ends
+  in zugzwang. Each puzzle has an estimate of how hard it is for people.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
 

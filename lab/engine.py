@@ -26,7 +26,9 @@ def describe_cpu():
 
 
 class Programs:
-    def __init__(self, work):
+    """The engine, and other crates that are built with it."""
+
+    def __init__(self, work, crates=(LAB / "selfplay",)):
         self.work = Path(work)
         self.work.mkdir(parents=True, exist_ok=True)
         self.tables = None
@@ -37,7 +39,7 @@ class Programs:
         environment = {**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": flags}
         environment["PATH"] = f"{Path.home()}/.cargo/bin:{environment['PATH']}"
         self._install_rust(environment)
-        for crate in (LAB.parent / "shashki", LAB / "selfplay"):
+        for crate in (LAB.parent / "shashki", *crates):
             subprocess.run(["cargo", "build", "--release", "--quiet"], cwd=crate, env=environment, check=True)
 
     def _install_rust(self, environment):

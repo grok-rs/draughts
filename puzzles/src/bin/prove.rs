@@ -11,28 +11,17 @@
 //!
 //! `--truth DIR` adds what other tables say, to test proofs found with smaller ones.
 
+use puzzles::position;
 use puzzles::refute::{ATTEMPTS, Judge};
-use puzzles::solve::{moves_of_black, moves_of_white};
+use puzzles::solve::{Boards, moves_of_black, moves_of_white};
 use shashki::board::{Black, White};
 use shashki::egdb::Outcome;
 use shashki::score::is_decisive;
 use shashki::{Board, Color, Engine, Limits, Network, Options, Position, Tables};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// That White does not win on `b`. Returns the decisions of Black that the proof took.
-fn white_cannot_win(judge: &mut Judge, b: &Board, white_to_move: bool) -> Option<usize> {
-    if !white_to_move {
-        return judge.holds(b, ATTEMPTS.len());
-    }
-    let mut decisions = 0;
-    for &m in moves_of_white(b).iter() {
-        decisions += judge.holds(&b.make::<White>(m), ATTEMPTS.len())?;
-    }
-    Some(decisions)
-}
 
 /// Whether the tables say that White wins; `None` if they do not have the board.
 fn table_win(tables: &Tables, b: &Board, side: Color) -> Option<bool> {
@@ -43,7 +32,7 @@ fn table_win(tables: &Tables, b: &Board, side: Color) -> Option<bool> {
 /// Checks a proof without the engine and without the code that found it: on every board of `set`, Black to move,
 /// either the tables deny a win of White, or Black has a move after which they deny it or every move of White
 /// leads back into the set. Then White can never leave the set, and nothing in it is lost.
-fn closed(tables: &Tables, set: &HashSet<Board>) -> bool {
+fn closed(tables: &Tables, set: &Boards) -> bool {
     let inside = |b: &Board| set.contains(b) || table_win(tables, b, Color::Black) == Some(false);
     set.iter().all(|b| match table_win(tables, b, Color::Black) {
         Some(win) => !win,
@@ -58,7 +47,7 @@ fn closed(tables: &Tables, set: &HashSet<Board>) -> bool {
 }
 
 /// The same for a whole position: the boards that the proof starts from are inside too.
-fn checked(tables: &Tables, set: &HashSet<Board>, b: &Board, white_to_move: bool) -> bool {
+fn checked(tables: &Tables, set: &Boards, b: &Board, white_to_move: bool) -> bool {
     let inside = |b: &Board| set.contains(b) || table_win(tables, b, Color::Black) == Some(false);
     closed(tables, set) && if white_to_move { moves_of_white(b).iter().all(|&m| inside(&b.make::<White>(m))) } else { inside(b) }
 }
@@ -88,8 +77,8 @@ fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option
     Engine::new(&search).expect("memory for the search")
 }
 
-/// The two proofs of a draw, the second only after the first: the decisions of each, and whether the two pass the
-/// check. Without both there is no claim to check.
+/// The two proofs of a draw, the second only after the first: the boards of each, and whether the two pass the check.
+/// Without both there is no claim to check.
 fn neither_wins(
     judge: &mut Judge,
     tables: &Tables,
@@ -98,10 +87,11 @@ fn neither_wins(
     half: Instant,
     end: Instant,
 ) -> (Option<usize>, Option<usize>, Option<bool>) {
-    judge.deadline = Some(half);
-    let first = white_cannot_win(judge, b, white);
-    judge.deadline = Some(end);
-    let second = first.and_then(|_| white_cannot_win(judge, &b.flipped(), !white));
+    let side = |white| if white { Color::White } else { Color::Black };
+    judge.prover.deadline = Some(half);
+    let first = judge.holds(&position(b, side(white)), ATTEMPTS.len());
+    judge.prover.deadline = Some(end);
+    let second = first.and_then(|_| judge.holds(&position(&b.flipped(), side(!white)), ATTEMPTS.len()));
     let passes =
         second.map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
     (first, second, passes)
@@ -133,7 +123,7 @@ fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, 
     // The search cannot end on a draw and the draw proof cannot end on a win, so they run side by side and the one
     // that settles the position stops the other.
     let stop = Arc::new(AtomicBool::new(false));
-    judge.stop = stop.clone();
+    judge.prover.stop = stop.clone();
     let (settled, (first, second, passes)) = std::thread::scope(|pair| {
         let search = pair.spawn(|| {
             // Here and not before the proofs start, so that clearing the table takes no time from them.
@@ -261,7 +251,7 @@ mod tests {
         let (_, tables) = tables();
         let p: Position = "W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7".parse().unwrap();
         let mut judge = Judge::new(Some(tables.clone()));
-        assert!(white_cannot_win(&mut judge, &p.board, true).is_some());
+        assert!(judge.holds(&p, ATTEMPTS.len()).is_some());
         let set = judge.proved().clone();
         assert!(checked(&tables, &set, &p.board, true));
         let needed: Vec<Board> = set.iter().copied().filter(|b| table_win(&tables, b, Color::Black).is_none()).collect();

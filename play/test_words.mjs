@@ -72,7 +72,7 @@ delete WORDS["{n} {n|game|games} by {who}"];
 
 // Words that nothing uses any more. A few texts are put together by the servers, and some come from the browser or the engine.
 const everything = [...pages, ...scripts, "composer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
-  "../collect/publish.py", "../puzzles/src/lib.rs", "../puzzles/src/ideas.rs"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
+  "../collect/publish.py", "../puzzles/src/lib.rs", "../puzzles/src/types.rs"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
 const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^(Failed to fetch|Load failed|NetworkError|info string)/;
 for (const key of Object.keys(WORDS)) if (!used.has(key) && !MADE.test(key) && !everything.includes(key) && !everything.includes(key.replace(/##.*/, "").replaceAll('"', '\\"'))) wrong(key, "Not used");
 
