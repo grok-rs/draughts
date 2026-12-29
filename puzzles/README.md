@@ -64,7 +64,11 @@ Quiet play:
 
 1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move.
 2. `quiet.rs` goes back from there over quiet moves, captures and crownings, as long as no other white move wins and every
-   other answer of Black loses.
+   other answer of Black loses. The most promising line goes back next, and each step is proved before the steps that
+   come before it are tried. A line that is a puzzle on a full board gets much more time for its proof.
+3. A puzzle does not begin with a capture, but most steps back on a full board are captures. So of those the ones come
+   first before which White can have made a quiet move that gives something away, which the rules alone tell.
+4. The composer looks for lines that are hard to find, and leaves those below 1,800 alone. `--network` tells that better.
 
 Both:
 
@@ -74,7 +78,8 @@ Both:
 3. `collection.rs` puts what is proved into families, by the strike, the moves and the boards at the start and at a quiet
    end, so that a hundred variations of one idea do not count as a hundred puzzles. A family has three at most, and one that
    comes to it has to show a type that those before it do not. Three at most have the same main strike, and the same white
-   moves with other pieces around them are the same puzzle. (Family 6 is older than this rule and has four.)
+   moves with other pieces around them are the same puzzle. No more than ten end on the same board, and none goes on for
+   more than two moves against the last piece. (Family 6 is older than this rule and has four.)
 
 ## Types
 
@@ -84,9 +89,9 @@ the strike and the end. A puzzle has several, on average about eight. Two need a
 move, and come from quiet play alone: zugzwang finish and one against one. A zugzwang can also come in the middle of a strike:
 after a quiet move that leaves Black a choice.
 
-`fill.rs` shares out the time. A part of it goes to hard strikes, see below. A composer lives for about three seconds
-and works for the type that has the fewest puzzles. In a life for strikes one that shows the type, or what comes one
-step before it, is worth more and has more children. Then the composer begins again with nothing.
+`fill.rs` shares out the time. A part of it goes to hard strikes, see below. A composer lives for a few seconds and works
+for the type that has the fewest puzzles. In a life for strikes one that shows the type, or what comes one step before it,
+is worth more and has more children. Then the composer begins again with nothing.
 
 ## Run
 
@@ -94,8 +99,8 @@ step before it, is worth more and has more children. Then the composer begins ag
 cargo build --release
 target/release/puzzles fill --minutes 10 --threads 8 --floor 50 --out new.jsonl
 target/release/puzzles fill --types "lock, quiet move + king given" --kings no --minutes 2 --out some.jsonl
-target/release/puzzles fill --types "zugzwang" --minutes 10 --threads 8 --out zugzwang.jsonl
-target/release/puzzles fill --hard 1 --minutes 10 --threads 8 --network ../shashki/nets/champion.bin --out hard.jsonl
+target/release/puzzles fill --types "zugzwang" --network ../shashki/nets/champion.bin --minutes 10 --threads 8 --out zugzwang.jsonl
+target/release/puzzles fill --hard 0.1 --quiet 0.9 --floor 10 --network ../shashki/nets/champion.bin --minutes 10 --threads 8 --out hard.jsonl
 target/release/puzzles rate new.jsonl --network ../shashki/nets/champion.bin
 target/release/puzzles join collection.jsonl new.jsonl --floor 50 --ceiling 500
 target/release/puzzles solve "W:Wb4,g5,f6,h6:Bb2,d2,d4,e5,b6,d6,f8"
@@ -104,18 +109,19 @@ cargo test --release
 
 `fill` writes each puzzle as soon as it is proved, and goes on from a file that is there. `--floor` is how many families
 each type should have; a puzzle is kept if it shows the type that was asked for or one below the floor. Puzzles of three
-moves are held at 15%, also if their type was asked for. `--hard` is the share of the time for hard strikes: half
-without `--types`, and with it nothing. They are kept only with a rating of 2100, 12 pieces, and sides that differ by
-two at most. `--quiet` is the share of what is left for quiet play: half without `--types`, and with it nothing, half or
-all, as some or all of the types need it. In `--types` a comma separates wishes, and a plus joins types that one puzzle
+moves are held at 15%, also if their type was asked for. A *hard* puzzle has a rating of 2100, 12 pieces, and sides that
+differ by two at most. It is kept also if there is enough of its types, so a low floor leaves out easy ones only. `--hard`
+is the share of the lives of composers for hard strikes: a fifth without `--types`, and with it nothing. These keep hard
+puzzles only. `--quiet` is the share of the other lives for quiet play: half without `--types`, and with it nothing, half
+or all, as some or all of the types need it. In `--types` a comma separates wishes, and a plus joins types that one puzzle
 has to have together. At the end it lists how many families each type has and, in brackets, how many lives were spent on
-it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it
-stops.
+it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it stops.
 
-`join` takes from such files what the collection misses. First every type gets its floor of families, the rarest type
-first, then others follow until their types have reached the ceiling. The hard and beautiful ones choose first. Every
-puzzle that is taken is proved again, and one without a proof is named and left out. All need a rating. The collection
-only grows, and what is in it stays as it is. One program at a time can write to a file.
+`join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type
+gets its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
+difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof is named
+and left out. All need a rating. The collection only grows, and what is in it stays as it is. One program at a time can
+write to a file.
 
 The `rating` comes from the first look of champion 6 at every move, the pieces given and the answers that Black has
 (`rating.rs`). On 170 puzzles that people had rated by solving them it was wrong by 260 points on average, so take it as
@@ -145,13 +151,13 @@ printf 'W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7\n' > positions.txt
 target/release/prove positions.txt --ms 10000 --network ../shashki/nets/champion.bin
 ```
 
-Another `--seed` gives other puzzles. `--pieces` is the least number of pieces; crowded boards are harder to solve and
-to compose. Most puzzles that `fill` finds are easy ones. In 3.15 processor minutes (seeds 101 to 103, `--quiet 0`) it
-found 405 strikes without `--hard`, none of them with a rating of 2100, 12 pieces and even forces at once. With
-`--hard 1` it found 7, and all 7 are such: about two a minute. In the default mix they were 2 of 97 (seed 104, 1.65 minutes), so
-for hard puzzles ask for a high share. Without `--network` the rating is estimated with the hand-written evaluation.
-Rare types come seldom in a run of minutes, or not at all: a Turkish strike, three men crowned, a fork, an arch and a
-long row of gifts.
+Another `--seed` gives other puzzles. `--pieces` is the least number of pieces; crowded boards are harder to solve and to
+compose. Most puzzles that `fill` finds are easy ones, but far fewer than before: with nearly all time for quiet play and
+a floor of 10, 27 of 316 were hard (seeds 201 to 204, 17 processor minutes), and `join` took 26 of them. Without these two
+ways of composing it was 8 of 1,228. All but one of the 26 end in zugzwang. Hard strikes are rare and come in groups:
+three runs of a minute gave seven with one build and one with another that differs only in the order of its random
+choices. Without `--network` the rating is estimated with the hand-written evaluation. Rare types come seldom in a run of
+minutes, or not at all: a Turkish strike, three men crowned, a fork, an arch and a long row of gifts.
 
 Endgame tables (see [shashki](../shashki)) are taken from `../shashki/db`. In the same time `fill` proved 581 strikes with
 tables of six pieces, 393 with four pieces and 77 without tables (6 threads, three runs of 20 seconds each, on a busy

@@ -39,6 +39,12 @@ impl Checker {
         Checker { wins: Prover::new(tables, true), judge, solver: Solver::new(3), boards, attempts: ways.len() }
     }
 
+    /// Boards for one proof from now on. With more of them it tries again what it gave up.
+    pub fn set_boards(&mut self, boards: u64) {
+        self.judge.set_first(boards);
+        self.boards = boards;
+    }
+
     /// For what others have written: with much more time than it took to find the proof.
     pub fn patient(tables: Option<Arc<Tables>>) -> Checker {
         Checker::new(tables, 400_000, &ATTEMPTS)
@@ -63,12 +69,19 @@ impl Checker {
             places.push((middle, s));
             p = s.black.map_or(middle, |b| middle.make(b));
         }
-        let step = |(middle, s): (Position, &Step)| {
-            let answers: Vec<Move> = middle.legal_moves().iter().copied().filter(|b| Some(*b) != s.black).collect();
-            let wins = answers.iter().map(|&b| self.wins(&middle.make(b))).sum::<Option<usize>>()?;
-            Some(wins + self.judge.is_only_way(s, self.attempts)?)
-        };
-        places.into_iter().rev().map_while(step).collect()
+        places.into_iter().rev().map_while(|(middle, s)| self.stands(&middle, s)).collect()
+    }
+
+    /// Proves one step, as far as it does not rest on those after it. Gives the boards in the proofs.
+    pub fn step(&mut self, s: &Step) -> Option<usize> {
+        self.stands(&position(&s.before, Color::White).make(s.white), s)
+    }
+
+    /// The same, with the board after White's move, which knows how long nothing has been taken.
+    fn stands(&mut self, middle: &Position, s: &Step) -> Option<usize> {
+        let answers: Vec<Move> = middle.legal_moves().iter().copied().filter(|b| Some(*b) != s.black).collect();
+        let wins = answers.iter().map(|&b| self.wins(&middle.make(b))).sum::<Option<usize>>()?;
+        Some(wins + self.judge.is_only_way(s, self.attempts)?)
     }
 
     /// The number of boards in the proofs that it is zugzwang: Black need not capture, whatever he does loses, and White,

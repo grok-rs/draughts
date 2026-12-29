@@ -6,14 +6,17 @@
 //! far as a look can tell. `check` has the last word.
 
 use crate::compose::{Composer, OPENING, Puzzle, opens};
+use crate::quiet::Back;
 use crate::random::Random;
 use crate::solve::{Boards, Step, moves_of_black};
-use crate::{quiet, undo, without};
-use shashki::bitboard::Bits;
+use crate::{quiet, undo};
 use shashki::{Board, Color};
 
 /// Parents that are chosen from one look at the puzzles so far.
 const ROUND: usize = 30;
+/// How far Black may be behind after a wrong move on a full board. Quiet play asks for more, to lose fewer proofs. Here
+/// that left fewer hard strikes in a few short runs.
+const BEHIND: i32 = 50;
 /// A piece moved somewhere else gives other steps back. With so many pieces and this rating a board is worth a try even if
 /// there is a better one of its kind.
 const NEARLY_FULL: u32 = 10;
@@ -25,6 +28,7 @@ fn has_places(b: &Board) -> bool {
 
 /// Goes on from the puzzles that the composer holds, and leaves there what it finds. `tries` counts the parents.
 pub fn climb(back: &mut quiet::Composer, c: &mut Composer, tries: usize, late: &dyn Fn() -> bool) {
+    back.look.set_clear(-BEHIND);
     let mut seen = Boards::from_iter(c.kinds.values().map(|p| p.board));
     let mut grown = Boards::default();
     let mut done = 0;
@@ -44,7 +48,7 @@ pub fn climb(back: &mut quiet::Composer, c: &mut Composer, tries: usize, late: &
             let p = &pool[(x * x * pool.len() as f64) as usize];
             let mut longer = Vec::new();
             if grown.insert(p.board) {
-                longer = back.longer(&p.line, true);
+                longer = back.longer(&p.line, Back::Any);
                 if !opens(p) {
                     longer.extend(openings(back, &p.line, &mut c.random));
                 }
@@ -100,21 +104,6 @@ fn openings(back: &mut quiet::Composer, line: &[Step], r: &mut Random) -> Vec<Ve
     out
 }
 
-/// The same moves without the pieces that they do not need, and with men for kings, as far as a look can tell.
-pub fn polished(back: &mut quiet::Composer, mut line: Vec<Step>) -> Vec<Step> {
-    loop {
-        let board = line[0].before;
-        let less = Bits(board.occupied()).map(|s| without(&board, s));
-        let men = Bits(board.kings).map(|s| Board { kings: board.kings & !(1 << s), ..board });
-        let better = less.chain(men).filter(Board::is_valid).find_map(|b| {
-            let line = back.same_on(&b, &line)?;
-            (line[line.len() - 1].replies == 0 && line.iter().rev().all(|s| back.stands(s))).then_some(line)
-        });
-        let Some(better) = better else { return line };
-        line = better;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,7 +120,7 @@ mod tests {
         let mut c = Composer::new(5, Judge::new(Some(tables.clone())), order);
         c.search(3_000, || false);
         let longest = c.best().iter().map(|p| p.line.len()).max().unwrap();
-        let mut back = quiet::Composer::new(tables.clone());
+        let mut back = quiet::Composer::new(tables.clone(), None);
         climb(&mut back, &mut c, 600, &|| false);
         let best = c.best();
         assert!(best.iter().map(|p| p.line.len()).max().unwrap() > longest);

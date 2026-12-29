@@ -7,13 +7,19 @@
 use crate::solve::{ByBoard, Step, moves_of_black, moves_of_white};
 use crate::types::Story;
 use shashki::board::White;
-use shashki::{Color, Engine, Limits, Network, Options, Position};
+use shashki::{Color, Engine, Limits, Move, Network, Options, Position};
 use std::sync::Arc;
+
+/// The rating from the surprise of White's moves in bits, the pieces he gives and the other answers that Black has.
+pub fn formula(surprise: f64, given: u32, answers: u32) -> f64 {
+    1260.0 + 50.0 * surprise + 85.0 * given.min(12) as f64 + 25.0 * answers.min(12) as f64
+}
 
 pub struct Rater {
     engine: Engine,
-    /// Surprises by the board before the move. A longer solution shares all but one with the one that it comes from.
-    known: ByBoard<f64>,
+    /// Surprises by the board before the move, with the move. A longer solution shares all but one with the one that it
+    /// comes from.
+    known: ByBoard<(Move, f64)>,
 }
 
 /// Boards to remember.
@@ -28,9 +34,7 @@ impl Rater {
     }
 
     pub fn rating(&mut self, line: &[Step], story: &Story) -> u32 {
-        let surprise = self.surprises(line);
-        let (given, answers) = (story.given.min(12) as f64, story.branches.min(12) as f64);
-        (1260.0 + 50.0 * surprise + 85.0 * given + 25.0 * answers).round() as u32
+        formula(self.surprises(line), story.given, story.branches).round() as u32
     }
 
     /// How little the moves of White stand out, all together.
@@ -41,10 +45,10 @@ impl Rater {
         let mut sum = 0.0;
         for step in line {
             sum += match self.known.get(&step.before) {
-                Some(&known) => known,
-                None => {
+                Some(&(white, known)) if white == step.white => known,
+                _ => {
                     let new = self.surprise(step);
-                    self.known.insert(step.before, new);
+                    self.known.insert(step.before, (step.white, new));
                     new
                 }
             };

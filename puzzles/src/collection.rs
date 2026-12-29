@@ -16,6 +16,14 @@ use std::io::{Read, Write};
 
 /// So many variations of one idea, and so many puzzles with one strike.
 const VARIATIONS: usize = 3;
+/// So many puzzles may end on the same board. Without a limit 115 of 1,281 ended with one and the same.
+const ENDINGS: usize = 10;
+/// So many moves may begin when Black has a single piece left. More of them are technique, which every such end repeats.
+const CHASE: usize = 2;
+/// A puzzle on a full board that is hard for people: this rating, so many pieces, and sides that differ by no more than this.
+const HARD: u32 = 2_100;
+pub const FULL: u32 = 12;
+const UNEVEN: u32 = 2;
 /// More than this share of the collection should not have the type, although it is what the composer likes to make.
 const CEILINGS: [(Type, f64); 5] =
     [(Type::Lock, 0.25), (Type::InFlight, 0.4), (Type::LastStep, 0.4), (Type::BigStrike, 0.4), (Type::Loop, 0.25)];
@@ -114,6 +122,22 @@ pub fn is_short(line: &[Step]) -> bool {
     line.len() < 4 && line[line.len() - 1].replies == 0
 }
 
+/// Whether it is hard, full and even.
+pub fn is_hard(p: &Puzzle, rating: u32) -> bool {
+    let (white, black) = (p.board.white.count_ones(), p.board.black.count_ones());
+    rating >= HARD && white + black >= FULL && white.abs_diff(black) <= UNEVEN
+}
+
+/// Whether it drags on against the last piece.
+fn is_chase(line: &[Step]) -> bool {
+    line.iter().filter(|s| s.before.black.count_ones() == 1).count() > CHASE
+}
+
+/// The last board.
+fn ending(line: &[Step]) -> Board {
+    line[line.len() - 1].middle()
+}
+
 /// White moves by origin and destination, with what they take.
 type Moves = Vec<(usize, u32)>;
 
@@ -138,7 +162,7 @@ impl Idea {
             moves: moves(&p.line[..=strike(&p.line)]),
             last: moves(&p.line[p.line.len().saturating_sub(3)..]),
             strike: main_strike(&p.line),
-            end: (last.replies > 0).then(|| last.middle()),
+            end: (last.replies > 0).then(|| ending(&p.line)),
         }
     }
 
@@ -178,6 +202,8 @@ pub struct Collection {
     pub puzzles: usize,
     /// How many have each main strike.
     pub strikes: HashMap<Strike, usize>,
+    /// How many have each last board.
+    endings: HashMap<Board, usize>,
     corners: usize,
     short: usize,
 }
@@ -209,6 +235,7 @@ impl Collection {
             counts: [0; ALL.len()],
             puzzles: 0,
             strikes: HashMap::new(),
+            endings: HashMap::new(),
             corners: 0,
             short: 0,
         };
@@ -223,6 +250,7 @@ impl Collection {
         self.puzzles += 1;
         self.corners += from_corner(&p.line) as usize;
         self.short += is_short(&p.line) as usize;
+        *self.endings.entry(ending(&p.line)).or_default() += 1;
         let (f, idea) = (self.families.entry(e.family).or_default(), Idea::of(p));
         for (t, _) in ALL {
             self.counts[*t as usize] += (p.story.types.has(*t) && !f.types.has(*t)) as usize;
@@ -261,6 +289,9 @@ impl Collection {
     /// The family that a puzzle belongs to, if there is a place in it: the first of a family has one, and a variation if
     /// it shows something new, also next to other families that are like it. Whether it is the first comes with it.
     pub fn place(&self, p: &Puzzle) -> Option<(u32, bool)> {
+        if is_chase(&p.line) || self.endings.get(&ending(&p.line)).is_some_and(|n| *n >= ENDINGS) {
+            return None;
+        }
         let idea = Idea::of(p);
         if idea.strike.is_some_and(|s| self.strikes.get(&s).is_some_and(|n| *n >= VARIATIONS)) {
             return None;
@@ -302,7 +333,8 @@ impl Collection {
         (6..=16).map(|n| &digits[..n]).find(is_free).unwrap_or(&digits).into()
     }
 
-    /// Chooses from what a farm has found, and counts it as if it were there. First every type gets its floor of families,
+    /// Chooses from what a farm has found, and counts it as if it were there. First come the hard ones on full boards, all
+    /// that find a place: an easy relative would take it from them. Then every type gets its floor of families,
     /// those types first that have the fewest puzzles to choose from; then up to the ceiling, unless a puzzle has a type of
     /// which there is too much. So nothing is taken for the sake of a type that has reached the ceiling, but such a type
     /// comes along with others.
@@ -316,6 +348,9 @@ impl Collection {
         let mut types: Vec<Type> = ALL.iter().map(|x| x.0).collect();
         types.sort_by_cached_key(|t| left.iter().filter(|e| has(e, *t)).count());
         let mut chosen = Vec::new();
+        for place in left.iter_mut().filter(|e| e.is_some_and(|e| is_hard(&e.puzzle, e.rating.unwrap_or(0)))) {
+            self.choice(place, &mut chosen);
+        }
         for most in [floor, ceiling] {
             for &t in &types {
                 for place in left.iter_mut().filter(|e| has(e, t)) {
@@ -326,16 +361,20 @@ impl Collection {
                     if most > floor && (p.story.types.0 & self.plenty().0 != 0 || is_short(&p.line) && self.short_full()) {
                         continue;
                     }
-                    // Whether it finds a place or not, it has had its chance: families only fill up.
-                    let e = place.take().expect("it has the type");
-                    if let Some(e) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
-                        self.count(&e);
-                        chosen.push(e);
-                    }
+                    self.choice(place, &mut chosen);
                 }
             }
         }
         chosen
+    }
+
+    /// Takes one of those that are left. Whether it finds a place or not, it has had its chance: families only fill up.
+    fn choice(&mut self, place: &mut Option<&Entry>, chosen: &mut Vec<Entry>) {
+        let e = place.take().expect("it is left");
+        if let Some(e) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
+            self.count(&e);
+            chosen.push(e);
+        }
     }
 }
 
@@ -486,6 +525,21 @@ mod tests {
         assert_eq!(c.place(&first().puzzle), Some((1, false)));
         c.count(&Entry { family: 2, ..first() });
         assert_eq!(c.place(&first().puzzle), None);
+    }
+
+    /// A hunt for the last piece finds no place, and neither does one more puzzle with an end that many have.
+    #[test]
+    fn ends_do_not_repeat_for_ever() {
+        let path = Scratch::new("ends");
+        let mut c = Collection::open(&path.0).unwrap();
+        let board = "W:Wa1,c1:Bh8".parse::<Position>().unwrap().board;
+        let puzzle = |moves: &str| Puzzle::new(replay(&board, moves.split(' ')).unwrap());
+        let (long, short) = (puzzle("a1-b2 h8-g7 b2-a3 g7-h6 c1-d2"), puzzle("a1-b2 h8-g7 b2-a3"));
+        assert!(c.place(&long).is_none() && c.place(&short).is_some());
+        c.endings.insert(ending(&short.line), ENDINGS - 1);
+        assert!(c.place(&short).is_some());
+        c.endings.insert(ending(&short.line), ENDINGS);
+        assert!(c.place(&short).is_none());
     }
 
     #[test]

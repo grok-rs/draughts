@@ -101,6 +101,14 @@ impl Judge {
         }
     }
 
+    /// How many positions `proof` may look at from now on. What failed with fewer gets another chance.
+    pub fn set_first(&mut self, boards: u64) {
+        if boards > self.first {
+            self.failed.clear();
+        }
+        self.first = boards;
+    }
+
     /// Prepares `effort`, with `hash_kb` of memory for each engine.
     pub fn with_solvers(mut self, network: Option<Arc<Network>>, hash_kb: usize) -> Judge {
         let plain = Options { hash_kb, ..Default::default() };

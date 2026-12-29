@@ -1,7 +1,7 @@
 //! Composes puzzles for Russian draughts, by type.
 //!
 //! ```text
-//! puzzles fill [--minutes 2] [--threads 4] [--seed 1] [--out new.jsonl] [--floor 50] [--hard 0.5]
+//! puzzles fill [--minutes 2] [--threads 4] [--seed 1] [--out new.jsonl] [--floor 50] [--hard 0.2]
 //!              [--quiet 0.5] [--network FILE] [--tables DIR] [--types "lock, quiet move + king given"] [--shortest 3] [--pieces 0]
 //!              [--kings yes|no]
 //! puzzles join COLLECTION PART... [--floor 50] [--ceiling 500] [--threads 4] [--tables DIR]
@@ -99,7 +99,7 @@ fn fill(a: &Arguments) {
     let calm = goals.iter().filter(|g| g.0 & STOPPED.0 != 0).count();
     let mut quiet = a.number("quiet", if calm == goals.len() { 1.0 } else { 0.5 * calm.min(1) as f64 });
     // What was named is wanted in any strength.
-    let mut hard = a.number("hard", if names.is_empty() { 0.5 } else { 0.0 });
+    let mut hard = a.number("hard", if names.is_empty() { 0.2 } else { 0.0 });
     let tables = a.tables().filter(|t| t.max_pieces() >= 4);
     if tables.is_none() && (hard > 0.0 || quiet > 0.0 || calm > 0) {
         eprintln!("without tables of four pieces: no hard strikes, no quiet play, and no zugzwang");
@@ -124,7 +124,8 @@ fn fill(a: &Arguments) {
     for (goal, lives) in plan.goals.iter().zip(&shelf.lives) {
         println!("{:>5}  {} ({lives})", shelf.collection.with(*goal), goal.names().collect::<Vec<_>>().join(" + "));
     }
-    eprintln!("{} new puzzles in {out}; {} boards tried", shelf.collection.puzzles - before, shelf.tried);
+    let (new, lives) = (shelf.collection.puzzles - before, shelf.lives.iter().sum::<usize>());
+    eprintln!("{new} new puzzles in {out}; {lives} lives, {} for hard strikes; {} boards tried", shelf.hard, shelf.tried);
 }
 
 /// Takes what is new and wanted from the parts of a farm into the collection, after a proof of its own.

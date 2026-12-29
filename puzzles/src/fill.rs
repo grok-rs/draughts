@@ -1,7 +1,7 @@
 //! Fills up a collection: several composers at work, always for that of which there is too little.
 
 use crate::check::Checker;
-use crate::collection::{Collection, is_short};
+use crate::collection::{Collection, FULL, is_hard, is_short};
 use crate::compose::{Composer, Order, Puzzle, STOPPED, Strike, from_corner};
 use crate::random::Random;
 use crate::rating::Rater;
@@ -17,23 +17,17 @@ use std::time::Instant;
 /// and twice as long a life gives hardly more of them.
 const LIFE: u64 = 50_000;
 /// Zugzwangs that a composer of quiet play goes back from in one life, which takes as long.
-const ROOTS: usize = 6;
+const ROOTS: usize = 3;
 /// Puzzles of one life that are proved, and boards for one proof before other attempts are made.
 const HARVEST: usize = 30;
 const PROOF: u64 = 20_000;
-/// The life of a composer of hard strikes: boards for a beginning, and then parents to go back from. It takes about as long
-/// as four others.
+/// The life of a composer of hard strikes, which takes about as long: boards for a beginning, and then parents to go back
+/// from.
 const FIRST: u64 = 20_000;
 const CLIMB: usize = 8_000;
-const HEAVY: usize = 4;
-/// What it looks for: this rating, `FULL` pieces, and sides that differ by no more than this.
-const STEEP: u32 = 2_100;
-const UNEVEN: u32 = 2;
 /// Pieces that it wants on a board, and proofs that may fail before it gives up.
 const CROWD: u32 = 16;
 const FAILURES: usize = 4;
-/// Every third life wants boards with so many pieces, because small ones are found more easily.
-const FULL: u32 = 12;
 
 pub struct Plan {
     pub end: Instant,
@@ -45,7 +39,7 @@ pub struct Plan {
     pub goals: Vec<Types>,
     /// So many families each of them should have.
     pub floor: usize,
-    /// The share of the time that goes to hard strikes. It needs tables of four pieces.
+    /// The share of the lives that go to hard strikes. It needs tables of four pieces.
     pub hard: f64,
     /// The share of the other lives that go to quiet play. It needs tables of four pieces.
     pub quiet: f64,
@@ -76,11 +70,11 @@ impl Shelf {
     /// The goal with the fewest puzzles. A life without a find counts like a find, or the rarest type would take all the
     /// time.
     fn next(&mut self, plan: &Plan) -> Task {
-        let life = self.lives.iter().sum::<usize>() - self.hard;
-        let heavy = HEAVY * (self.hard + 1);
-        let is_hard = heavy as f64 <= plan.hard * (heavy + life) as f64;
-        let share = |lives: usize| (plan.quiet * lives as f64) as usize;
-        let is_calm = !is_hard && share(life + 1) > share(life);
+        // Whether the next life after so many is one of this share of them.
+        let is_due = |share: f64, lives: usize| (share * (lives + 1) as f64) as usize > (share * lives as f64) as usize;
+        let lives = self.lives.iter().sum::<usize>();
+        let is_hard = is_due(plan.hard, lives);
+        let is_calm = !is_hard && is_due(plan.quiet, lives - self.hard);
         let rarest = |calm_only: bool| {
             let fits = |i: &usize| !calm_only || (plan.goals[*i].0 & STOPPED.0 != 0) == is_calm;
             (0..plan.goals.len()).filter(fits).min_by_key(|&i| self.collection.with(plan.goals[i]) + self.lives[i])
@@ -117,7 +111,6 @@ struct Worker<'a> {
     strikes: Composer,
     checker: Checker,
     calm: Option<quiet::Composer>,
-    rater: Option<Rater>,
     /// The next life has it, and no other has the same.
     seed: u64,
 }
@@ -152,12 +145,13 @@ impl Worker<'_> {
     }
 
     fn keep(&mut self, p: Puzzle) -> bool {
-        let rating = self.rater.as_mut().map(|r| r.rating(&p.line, &p.story));
+        let rating = self.plan.network.is_some().then(|| self.strikes.rater.rating(&p.line, &p.story));
         self.shelf.lock().unwrap().collection.add(p, rating).expect("the puzzle can be written")
     }
 
     /// The life of a composer of strikes.
     fn strike(&mut self, mut order: Order, known: HashSet<Strike>) {
+        // Small boards are found more easily.
         if self.seed % 3 == 2 {
             order.pieces = order.pieces.max(FULL);
         }
@@ -199,10 +193,8 @@ impl Worker<'_> {
     /// Whether it is hard, full and even, shows what was asked for, and finds a place.
     fn is_steep(&mut self, p: &Puzzle) -> bool {
         self.is_right(p)
-            && p.board.piece_count() >= FULL
-            && p.board.white.count_ones().abs_diff(p.board.black.count_ones()) <= UNEVEN
             && self.plan.goals.iter().any(|g| p.story.types.has_all(*g))
-            && self.strikes.rater.rating(&p.line, &p.story) >= STEEP
+            && is_hard(p, self.strikes.rater.rating(&p.line, &p.story))
             && self.shelf.lock().unwrap().collection.place(p).is_some()
     }
 
@@ -224,7 +216,7 @@ impl Worker<'_> {
             if !self.is_steep(&p) {
                 continue;
             }
-            let p = Puzzle::new(climb::polished(back, p.line));
+            let p = Puzzle::new(back.polished(p.line));
             if !self.is_steep(&p) {
                 continue;
             }
@@ -243,7 +235,8 @@ impl Worker<'_> {
     fn play_quietly(&mut self, composer: &mut quiet::Composer, order: &Order) {
         let late = || Instant::now() >= self.plan.end;
         for _ in 0..ROOTS {
-            let offer = &mut |p: &Puzzle| self.wants(p, order) && (p.proof == 0 || self.keep(p.clone()));
+            // A hard one is welcome also if there is enough of all that it shows.
+            let offer = &mut |p: &Puzzle| (self.wants(p, order) || self.is_steep(p)) && (p.proof == 0 || self.keep(p.clone()));
             if !composer.next(&late, offer) {
                 return composer.begin(self.seed, &late);
             }
@@ -259,12 +252,12 @@ pub fn fill(collection: Collection, plan: &Plan) -> Shelf {
             let shelf = &shelf;
             scope.spawn(move || {
                 let checker = Checker::new(plan.tables.clone(), PROOF, &SHORT);
-                let calm = plan.tables.clone().filter(|_| plan.quiet > 0.0 || plan.hard > 0.0).map(quiet::Composer::new);
+                let calm = (plan.tables.clone().filter(|_| plan.quiet > 0.0 || plan.hard > 0.0))
+                    .map(|t| quiet::Composer::new(t, plan.network.clone()));
                 let seed = plan.seed.wrapping_mul(1_000_003) + (t << 32);
                 let mut strikes = Composer::new(seed, Judge::new(plan.tables.clone()), plan.order);
                 strikes.rater = Rater::new(plan.network.clone());
-                Worker { plan, shelf, strikes, checker, calm, rater: plan.network.clone().map(|n| Rater::new(Some(n))), seed }
-                    .work();
+                Worker { plan, shelf, strikes, checker, calm, seed }.work();
             });
         }
     });

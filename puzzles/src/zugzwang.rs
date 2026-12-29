@@ -28,18 +28,32 @@ pub enum Say {
 const QUICK: [(u64, i32, i32); 2] = [(200, 600, -250), (1_500, 180, 50)];
 const LONG: [(u64, i32, i32); 2] = [(1_500, 700, -400), (8_000, 180, 50)];
 
+/// How far Black has to be ahead on a board with more than nine pieces, or it could hardly be proved that White does not
+/// win.
+pub const CLEAR: i32 = 50;
+
 pub struct Look {
     engine: Engine,
     tables: Arc<Tables>,
     /// What was said before, with Black to move and with White, and whether after a long look.
     said: [ByBoard<(bool, Say)>; 2],
+    /// `CLEAR`, or less.
+    clear: i32,
 }
 
 impl Look {
     /// The engine has no network: with one the same time gives less than half as many puzzles.
     pub fn new(tables: Arc<Tables>) -> Look {
         let options = Options { hash_kb: 8 << 10, tables: Some(tables.clone()), ..Default::default() };
-        Look { engine: Engine::new(&options).expect("memory for the search"), tables, said: Default::default() }
+        Look { engine: Engine::new(&options).expect("memory for the search"), tables, said: Default::default(), clear: CLEAR }
+    }
+
+    /// Asks for another lead of Black on full boards. What was said before does not count then.
+    pub fn set_clear(&mut self, clear: i32) {
+        if clear != self.clear {
+            self.said = Default::default();
+            self.clear = clear;
+        }
     }
 
     pub fn say(&mut self, b: &Board, side: Color, long: bool) -> Say {
@@ -65,7 +79,7 @@ impl Look {
         {
             return said;
         }
-        let mut said = Say::Unsure;
+        let (mut said, crowded) = (Say::Unsure, p.board.piece_count() > 9);
         for (nodes, high, low) in if long { LONG } else { QUICK } {
             self.engine.set_position(p, &[]);
             let info = self.engine.go(&Limits::nodes(nodes), |_| ());
@@ -74,7 +88,7 @@ impl Look {
                 said = Say::Win;
                 break;
             }
-            if score <= low {
+            if score <= if crowded { low.min(-self.clear) } else { low } {
                 said = Say::No;
                 break;
             }
