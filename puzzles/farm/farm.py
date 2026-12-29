@@ -42,6 +42,13 @@ FULL = dict(hours=11.0, shift=30, pieces=6)
 SMOKE = dict(hours=0.03, shift=0.4, pieces=4)
 # Every puzzle is written while a type has fewer families than this. The choice comes later, with `join`.
 FLOOR = 3000
+# Hard puzzles are rare and come from other shares of the time. With a low floor only they are kept once there are enough of a type.
+HARD = ['--hard', 0.1, '--quiet', 0.9, '--floor', 10]
+
+
+def options(seed):
+    """Five shifts in a row look for hard puzzles, the sixth for puzzles of every type."""
+    return HARD if seed % 6 else ['--floor', FLOOR]
 
 
 def begin(out, given):
@@ -79,7 +86,7 @@ def run(out, given, plan):
             with shifts.open('a') as log:
                 log.write(json.dumps(dict(seed=seed, puzzles=before, at=round(time.time()))) + '\n')
             command = [programs.shashki.with_name('puzzles'), 'fill', '--out', new, '--seed', seed, '--threads', engine.cpus(),
-                       '--minutes', min(plan['shift'], left), '--floor', FLOOR, '--tables', programs.tables, '--network', network]
+                       '--minutes', min(plan['shift'], left), *options(seed), '--tables', programs.tables, '--network', network]
             status = subprocess.run([str(c) for c in command]).returncode
             failures = failures + 1 if status else 0
             print(f'shift {seed}: {count(new) - before} new, {count(new)} in all, status {status}', flush=True)

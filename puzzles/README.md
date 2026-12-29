@@ -151,17 +151,18 @@ printf 'W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7\n' > positions.txt
 target/release/prove positions.txt --ms 10000 --network ../shashki/nets/champion.bin
 ```
 
-Another `--seed` gives other puzzles. `--pieces` is the least number of pieces; crowded boards are harder to solve and to
-compose. Most puzzles that `fill` finds are easy ones, but far fewer than before: with nearly all time for quiet play and
-a floor of 10, 27 of 316 were hard (seeds 201 to 204, 17 processor minutes), and `join` took 26 of them. Without these two
-ways of composing it was 8 of 1,228. All but one of the 26 end in zugzwang. Hard strikes are rare and come in groups:
-three runs of a minute gave seven with one build and one with another that differs only in the order of its random
-choices. Without `--network` the rating is estimated with the hand-written evaluation. Rare types come seldom in a run of
-minutes, or not at all: a Turkish strike, three men crowned, a fork, an arch and a long row of gifts.
+Another `--seed` gives other puzzles. `--pieces` is the least number of pieces; crowded boards are harder to solve and
+to compose. Most puzzles that `fill` finds are easy ones. With the options for hard ones above, `--hard 0.1 --quiet 0.9
+--floor 10`, 37 of 287 were hard (seeds 301 and 302, 8 processor minutes in all, 13 and 24 of them), and `join` took 35
+of 241. Without these options it was 8 of 1,228. Of the 35, 28 end in zugzwang and 7 are strikes. The rating says more
+than an engine confirms: at 1,000 positions the engine misses the first move in about a quarter of them, and in more
+than half of the players' puzzles with such ratings. Without `--network` the rating is estimated with the hand-written
+evaluation. Rare types come seldom in a run of minutes, or not at all: a Turkish strike, three men crowned, a fork, an
+arch and a long row of gifts.
 
 Endgame tables (see [shashki](../shashki)) are taken from `../shashki/db`. In the same time `fill` proved 581 strikes with
 tables of six pieces, 393 with four pieces and 77 without tables (6 threads, three runs of 20 seconds each, on a busy
 laptop). Quiet play and hard strikes need tables of four pieces at least, and those of six give more.
 
 `farm/farm.py` runs `fill` for hours as a private job on Kaggle. It goes on from what the session before has written, and
-`join` takes the puzzles into the collection.
+`join` takes the puzzles into the collection. Five of six shifts look for hard puzzles, the sixth for all types.

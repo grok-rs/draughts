@@ -37,3 +37,8 @@ def test_a_session_goes_on_from_the_one_before(tmp_path):
     third.mkdir()
     new, shifts = farm.begin(third, given)
     assert (farm.count(new), farm.count(shifts)) == (1, 0)
+
+
+def test_most_shifts_look_for_hard_puzzles_and_some_for_every_type():
+    hard = [farm.options(seed) == farm.HARD for seed in range(1, 13)]
+    assert hard == [True] * 5 + [False] + [True] * 5 + [False]
