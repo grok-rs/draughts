@@ -180,9 +180,17 @@ try {
   });
   // A small phone: "Next" is seen without scrolling. "Back" closes the filters, or a type that is explained, and leaves the view as
   // it is, with what was chosen meanwhile. However they are closed, the next "back" leaves the view.
+  const seen = async run => {
+    const [scrolled, height, bottom, top, words] = await run('[scrollY, innerHeight, ...["bottom", "top"].map(side => document.querySelector("#next").getBoundingClientRect()[side]), document.querySelector("#status").getBoundingClientRect().bottom]');
+    assert.ok(scrolled === 0 && bottom <= height && words <= top, `Next is not seen: it stands from ${top} to ${bottom}, the words end at ${words}, the screen at ${height}, scrolled by ${scrolled}`);
+  };
+  for (const lang of ["en", "ru"]) await page("/puzzles?lang=" + lang, async ({run, until, phone}) => {
+    await phone(320, 568); await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    await seen(run); await run('document.body.style.fontFamily = "DejaVu Sans"'); await seen(run);  // wide letters, where there are any
+  });
   await page("/puzzles?lang=uk", async ({run, text, press, until, disturb, phone}) => {
     await phone(320, 568); await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
-    assert.ok(await run('scrollY === 0 && document.querySelector("#next").getBoundingClientRect().bottom <= innerHeight && document.querySelector("#status").getBoundingClientRect().bottom <= document.querySelector("#next").getBoundingClientRect().top'), "Next is not seen");
+    await seen(run);
     const steps = await run("history.length"), shut = 'location.hash.startsWith("#boards") && !document.querySelector("dialog[open]") && !covered';
     await press("#from"); await press("#open-filters"); await press("#sheet [name=level]:enabled, #sheet [name=end]:enabled"); await until("a filter", "location.hash !== '#boards' && true");
     const chosen = await run("location.hash"); await run("history.back()"); await until("the filters are closed", shut); assert.equal(await run("location.hash"), chosen);

@@ -194,7 +194,8 @@ dialog > header {display:flex; align-items:center; justify-content:space-between
   #chapter .how {display:flex; align-items:center; gap:12px; max-width:none; white-space:nowrap} #chapter .how .plank {flex:1} #chapter, #chapter .acts {row-gap:6px} #bar {margin-top:4px}
   #chips {flex-wrap:nowrap; overflow-x:auto; margin-inline:-16px; padding:8px 16px 0; scrollbar-width:none} #chips button {flex:none}
 }
-@media (max-width:360px) {#words {min-height:144px} #bar {position:static}}
+/* Here the names of the pages may take two lines, in some languages and with wide letters. */
+@media (max-width:360px) {#stage {width:min(92vw,max(272px,100vh - 296px))} #words {min-height:144px} #bar {position:static}}
 @media (min-width:900px), (min-width:640px) and (max-height:560px) {
   .match {--size:min(680px,calc(100vw - 420px),calc(100vh - 80px)); --top:clamp(24px,calc((100vh - var(--size))/2 - 44px),96px)}
   .match #solve {grid-template:auto 1fr/var(--size) 335px; justify-content:center; column-gap:40px; justify-items:stretch; padding-top:var(--top)}
