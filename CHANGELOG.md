@@ -1,15 +1,29 @@
 # Changelog
 
 What players, and people who use the engine, the networks or the positions, notice. Newest first. There are no version numbers:
-the engine is known by its champion and by the commit. "Waiting" is on `main`, but not on the
-[website](https://shashki-champion-4.vercel.app) yet.
+the engine is known by its champion and by the commit. What is on `main`, but not on the
+[website](https://shashki-champion-4.vercel.app) yet, stands under "Waiting for the website".
 
 ## Waiting for the website
 
-- **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
+- **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
+  positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
 
 ## 28 December 2026
 
+- **Kaggle:** the three public notebooks are written anew, with boards that move, charts to point at, and one structure: the answer
+  first, then data, method, results and limits.
+- **Website:** champion 6 wins won endings of up to five pieces sooner. At 100,000 positions and more it takes the shortest way in
+  135 of 143 hard ones, before in 112. A move in such an ending takes about a fifth longer than before, 0.6 seconds on average.
+- **Engine:** won endings of up to five pieces are won sooner: with 100,000 positions a move 0.9 half-moves later than the shortest
+  way instead of 3.7, against a perfect opponent. For that the engine has to be kept for the whole game, and by hand it needs
+  `EndStronger` true and `EndTriangle` false; `Champion` sets both.
+- **README:** how a won ending is won faster, an ending solved backwards, and the mathematics of the board, with three new pictures.
+- **Engine:** the same moves in less time, 22 to 25% less for champion 6 as the website uses it, measured on Kaggle (#25).
+- **Explore:** a small number beside each estimate says what the move gives away against the best one. Each move has a row of
+  its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
+- **Endgame tables:** `shashki tables pack` makes a table file less than a third of its size, and the engine reads it as it is:
+  six pieces in 0.75 GB instead of 2.6. Tables of seven pieces can be built too, with 38 GB of memory (#22).
 - **Prove:** more positions are proved, and sooner: of 2,000 positions from games 1,959 within a second, 1,685 before. Draws
   that end in the endgame tables are found, and the two proofs of a draw run side by side (#33).
 

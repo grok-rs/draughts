@@ -22,7 +22,9 @@ PROOFS_FROM = "// ---- The recursions above end ----"
 TOKEN = re.compile(
     r"\s+|//[^\n]*|(?P<t>&&&|\|\|\||==>|<==>|&&|\|\||==|!=|<=|>=|<<|>>|->|=>|::|0x[0-9A-Fa-f_]+(?:u32)?|\d+(?:int|nat|u32)?|\w+|[^\w\s])"
 )
-TYPES = {"int": "Int", "nat": "Nat", "u32": "U32", "bool": "Prop", "Option<int>": "Option Int"}
+TYPES = {"int": "Int", "nat": "Nat", "u32": "U32", "bool": "Prop", "Option<int>": "Option Int", "Seq<int>": "List Int"}
+# What the rules ask of a sequence: Verus name, Lean name, type.
+OF_SEQUENCES = {"len": ("List.length", "nat"), "first": ("first", "int"), "drop_first": ("dropFirst", "Seq<int>")}
 KEYWORDS = {"end", "from", "at", "where", "open", "then", "fun", "have", "show"}
 
 # Binary operators by strength, weakest first.
@@ -205,6 +207,11 @@ class Parser:
         while True:
             if self.has("."):
                 field = self.take()
+                if kind == "Seq<int>":
+                    self.take("("), self.take(")")
+                    function, kind = OF_SEQUENCES[field]
+                    text = f"({function} {text})"
+                    continue
                 kind = self.structs[kind][field]
                 text = f"{text}.{name(field)}"
             elif self.peek() == "->" and kind == "Option<int>":
@@ -476,7 +483,8 @@ theorem one_less {n : Nat} (h : n > 0) : nat ((n : Int) - 1) < n := by
 macro "recursion_ends" : tactic => `(tactic| first
   | (apply room_shrinks <;> assumption)
   | (apply Prod.Lex.left; apply one_less; assumption)
-  | (apply Prod.Lex.right; decide))"""
+  | (apply Prod.Lex.right; decide)
+  | (apply dropFirst_shorter; assumption))"""
 
 
 def between(text, file):
