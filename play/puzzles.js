@@ -107,7 +107,7 @@ if (typeof bookmark?.id !== "string" || typeof bookmark.query !== "string") book
 const scrolled = {library: 0};
 // Goes to an address: a new step for the button "back" of the browser, or in the place of this one.
 async function go(hash, {replace = false, from = null} = {}) {
-  if (leaving) await leaving;  // the step of a dialog that has just been closed
+  leave(); if (leaving) await leaving;  // the step of a dialog that has just been closed
   const mine = ++going, act = async () => { history[replace || covered ? "replaceState" : "pushState"](null, "", hash); covered = false; await route(); };
   if (!from || !document.startViewTransition || calm.matches) return act();
   // The browser draws nothing while the views change places, so the puzzle has to be there before.
@@ -125,15 +125,22 @@ let covered = false, leaving = null;
 function cover(box) {
   if (box.open) return;
   box.showModal();
-  if (covered) return;
-  history.replaceState({under: true}, ""); history.pushState({over: true}, ""); covered = true;
+  if (!covered) stepOver();
+}
+function stepOver() { history.replaceState({under: true}, ""); history.pushState({over: true}, ""); covered = true; }
+// Takes away the step of a dialog that is closed, however that happened, unless a new view has taken its place.
+function leave() {
+  if (!covered || leaving || document.querySelector("dialog[open]")) return;
+  leaving = new Promise(done => addEventListener("popstate", done, {once: true})); history.back();
 }
 addEventListener("popstate", () => {
-  const closes = covered && history.state?.under;
+  const closes = covered && history.state?.under, closed = leaving;
   covered = false; leaving = null; going++;
   if (!closes) return route();
-  for (const box of document.querySelectorAll("dialog[open]")) box.close();
+  // If this is the step of a dialog closed before, one that is open now came after it and stays.
+  if (!closed) for (const box of document.querySelectorAll("dialog[open]")) box.close();
   history.replaceState(null, "", seen ?? location.hash);  // the filters may have changed the address
+  if (document.querySelector("dialog[open]")) stepOver();
 });
 document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]');
@@ -159,7 +166,7 @@ async function route() {
   for (const a of $("views").children) if (a.hash === "#" + now) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
   if (now === "solve") {
     if (before !== "solve") scrollTo(0, 0);
-    return open(id || (bookmark?.id ?? ""), id ? query : bookmark?.query ?? "", {focus: !!before && before !== "solve"});
+    return openPuzzle(id || (bookmark?.id ?? ""), id ? query : bookmark?.query ?? "", {focus: !!before && before !== "solve"});
   }
   run++;  // a puzzle that is still being shown stops
   if (now === "library") return shelve(new URLSearchParams(query).get("part"), before !== now);
@@ -208,7 +215,7 @@ const position = (k = moves.length) => moves.slice(0, k).reduce(after, puzzle.fe
 const brief = move => { const way = squares(move); return way.length > 3 ? way[0] + ":" + way.at(-1) : move; };
 const HOW = {taken: () => T("Every black piece is taken."), locked: () => T("Black has pieces left but no move."), zugzwang: () => T("Black must move, and every move loses.")};
 
-async function open(id, query, {focus = false, helped = false} = {}) {
+async function openPuzzle(id, query, {focus = false, helped = false} = {}) {
   const mine = ++run;
   if (board.now) board.now.legal = [];  // the board before this one takes no more moves
   if (set?.query !== query) set = {query, wish: Wish.read(query), list: null, at: -1};
@@ -427,7 +434,7 @@ $("hint").onclick = () => {
     next.includes(":") ? T("White captures.") : gives ? T("White gives something away.") : T("A quiet move: White captures nothing and gives nothing.")));
 };
 // Help counts until the puzzle is over. Who begins anew then can earn the king.
-$("again").onclick = () => { if (puzzle) open(puzzle.id, set.query, {helped: !alone && !over && !given}); };
+$("again").onclick = () => { if (puzzle) openPuzzle(puzzle.id, set.query, {helped: !alone && !over && !given}); };
 $("solution").onclick = e => { if (puzzle && e.detail < 2) solution(); };  // a double click does not start and stop it
 $("before").onclick = () => step(-1);
 $("next").onclick = () => step(1);
@@ -630,11 +637,7 @@ broad.addEventListener("change", settle);
 $("open-filters").onclick = () => cover($("sheet"));
 $("clear").onclick = () => { clear(); $("show").focus(); };
 for (const box of document.querySelectorAll("dialog")) box.addEventListener("click", e => { if (e.target === box || e.target.closest("[data-close]")) box.close(); });
-// However it was closed, its step goes too, unless a new view has taken its place.
-for (const box of document.querySelectorAll("dialog")) box.addEventListener("close", () => {
-  if (!covered || document.querySelector("dialog[open]")) return;
-  leaving = new Promise(done => addEventListener("popstate", done, {once: true})); history.back();
-});
+for (const box of document.querySelectorAll("dialog")) box.addEventListener("close", leave);
 
 /* ---- The search field ---- */
 let offers = [], chosen = -1;

@@ -123,7 +123,8 @@ const Index = {
   // All puzzles in an order. "easy" begins as library.py chooses the first one.
   order(name) {
     const {rating, length, score, pieces} = this, easy = (a, b) => (rating[a] || 9999) - (rating[b] || 9999) || length[a] - length[b] || pieces[a] - pieces[b];
-    const by = {easy, hard: (a, b) => rating[b] - rating[a], short: (a, b) => length[a] - length[b] || easy(a, b), long: (a, b) => length[b] - length[a] || easy(a, b), best: (a, b) => score[b] - score[a], number: () => 0}[name];
+    const ways = new Map(Object.entries({hard: (a, b) => rating[b] - rating[a], short: (a, b) => length[a] - length[b] || easy(a, b), long: (a, b) => length[b] - length[a] || easy(a, b), best: (a, b) => score[b] - score[a], number: () => 0}));
+    const by = ways.has(name) ? ways.get(name) : easy;
     return this.orders[name] ??= Int32Array.from({length: this.n}, (_, i) => i).sort((a, b) => by(a, b) || a - b);
   },
 };

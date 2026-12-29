@@ -131,7 +131,13 @@ try {
     await press("#from"); await text("#total", `^${count.toLocaleString("en")} puzzles`); await press("#filters [name=mine][value=solved]"); await text("#total", "^1 puzzle$"); await until("the king", 'document.querySelector("#grid .medal .k") && true');
     await press("#chips button"); await press("#find"); await run(`document.querySelector("#find").value = "lock"; document.querySelector("#find").oninput()`); await press("#found div"); await text("#chapter", "^Lock");
     const locks = await run("found.list.length"); assert.ok(locks > 0 && await run('location.hash') === "#boards?type=lock"); await press("[data-lesson]"); await text("#lesson-move", "1\\. "); await press("#lesson [data-close]");
-    await press("#grid a"); await text("#where", `1 of ${locks}`); await run("history.back()"); await text("#total", String(locks));
+    // A click right after a sheet was closed, before the browser has taken its step back.
+    // Neither the next sheet nor the next puzzle is lost then.
+    await run('document.querySelector("[data-lesson]").click()'); await until("the step of the sheet", "covered && !leaving");
+    await run('leave(document.querySelector("#lesson").close()); document.querySelector("[data-lesson]").click()'); await until("the end of the step back", "!leaving"); assert.ok(await run('covered && document.querySelector("#lesson").open'));
+    await run('document.querySelector("#lesson").close(); document.querySelector("#grid a").click()');
+    await until("the puzzle", 'view === "solve"'); await text("#where", `1 of ${locks}`); await run("history.back()"); await until("the gallery", 'view === "boards"');
+    await press("#grid a"); await until("the puzzle", 'view === "solve"'); await text("#where", `1 of ${locks}`); await run("history.back()"); await until("the gallery", 'view === "boards"');
     await press("#views a"); await until("the shelves", 'document.querySelectorAll(".shelf li").length > 70');
   });
   // What the page of before had: links to a number, progress, and puzzles made in this browser.
@@ -140,7 +146,7 @@ try {
     await run(`localStorage.setItem("made", JSON.stringify([{id: "N1", fen: "W:Wa1,c3:Bh8", moves: ["c3-d4"], ideas: ["pull"], length: 1, locked: 0, score: 1}])); localStorage.setItem("solved", JSON.stringify([${JSON.stringify(first.fen)}])); location.hash = "#N1"; location.reload()`);
     await text("#title", "Puzzle N1"); await text("#status", "in 1 move"); await text("#count", "1");
     await press("[data-make]"); await press("#compose"); await text("#making", "[1-9][\\d,]* positions tried"); await press("#compose"); await press("#maker [data-close]");
-    await run('location.hash = "#N99"'); await until("another puzzle", `location.hash === "#${id}"`); await text("#told", "There is no puzzle N99");
+    await until("the sheet has gone", "!covered"); await run('location.hash = "#N99"'); await until("another puzzle", `location.hash === "#${id}"`); await text("#told", "There is no puzzle N99");
   });
   // The solution, and once more: stopped, it can be played on. Then ways that lead nowhere.
   await page("/puzzles#N1?mine=own", async tools => {
