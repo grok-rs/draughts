@@ -63,7 +63,7 @@ def build(stand_ins=False):
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
     shutil.copyfile(HERE/'composer/target/wasm32-unknown-unknown/release/composer.wasm', OUT/'public/composer.wasm')
     (OUT/'public/library').mkdir()
-    for name, content in library.files(library.source()).items():
+    for name, content in library.files(library.sources()).items():
         (OUT/f'public/library/{name}.json').write_text(json.dumps(content, separators=(',',':')))
     (OUT/'public/puzzles.html').write_text(linked((PLAY/'puzzles.html').read_text()))
     for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):

@@ -1,6 +1,6 @@
 // What puzzles.js knows of all puzzles: the index that library.py makes, what this browser remembers, and the search. One pass
 // over the columns finds what fits, counts what every other choice would give, and what one condition less would give.
-const LEVELS = ["First steps", "Easy", "Medium", "Hard", "Very hard"], ENDS = ["taken", "locked", "zugzwang", "won"];
+const LEVELS = ["First steps", "Easy", "Medium", "Hard", "Very hard"], ENDS = ["taken", "locked", "zugzwang"];
 const levelOf = rating => !rating ? 0 : rating < 1500 ? 1 : rating < 1800 ? 2 : rating < 2100 ? 3 : rating < 2400 ? 4 : 5;  // 0: not known
 const levelName = level => T(LEVELS[level - 1]);
 const PART = 50;  // as in library.py
@@ -143,7 +143,7 @@ const FACETS = {
     chip: o => o === "7" ? T("up to 7 pieces") : o === "14" ? T("14 pieces or more") : T("{range} pieces", {range: o.replace("-", "–")}), of: i => Math.min(4, Math.max(0, (Index.pieces[i] >> 1) - 3))},
   kings: {name: "Kings at the start", options: ["none", "white", "black", "both"], label: o => ({none: T("none##kings"), white: T("White only"), black: T("Black only"), both: T("both sides")})[o],
     chip: o => ({none: T("no kings"), white: T("kings: White only"), black: T("kings: Black only"), both: T("kings on both sides")})[o], of: i => (Index.kings[i] & Index.white[i] ? 1 : 0) + (Index.kings[i] & Index.black[i] ? 2 : 0)},
-  end: {name: "How it ends", options: ENDS, label: o => ({taken: T("All black pieces taken"), locked: T("Black is locked in"), zugzwang: T("Every black move loses"), won: T("A won ending")})[o], of: i => Index.end[i]},
+  end: {name: "How it ends", options: ENDS, label: o => ({taken: T("All black pieces taken"), locked: T("Black is locked in"), zugzwang: T("Every black move loses")})[o], of: i => Index.end[i]},
 };
 
 // What a choice is called where it stands alone.

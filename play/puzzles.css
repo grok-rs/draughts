@@ -184,6 +184,12 @@ dialog > header {display:flex; align-items:center; justify-content:space-between
   #words {min-height:118px} #solve h1 {font-size:24px} #chapter .acts > .btn {flex:1} #chapter .acts span {flex-basis:100%; margin:0; gap:0 16px} #chapter .link {font-size:14.5px}
   /* The end of a puzzle needs less room for words, and "Next" comes up to where it is seen. */
   #panel.end #words {order:-2; min-height:0} #panel.end .row:has(#next) {order:-1}
+  /* Where the screen ends before "Next", it stands at the lower edge, over what is behind it. The board leaves room for
+     two lines of words above it. */
+  #stage {width:min(92vw,max(280px,100vh - 256px),680px)}
+  .match #solve {gap:8px} #about {gap:2px}
+  #panel .row:has(#next) {position:sticky; bottom:0; z-index:6; margin:-4px -4vw; padding:4px 4vw; background:var(--page); box-shadow:0 -5px 6px -1px var(--page)}
+  html:has(#solve:not([hidden])) {scroll-padding-bottom:60px} #told {bottom:68px}
   /* So that the first boards of a gallery are seen at once. */
   #chapter .how {display:flex; align-items:center; gap:12px; max-width:none; white-space:nowrap} #chapter .how .plank {flex:1} #chapter, #chapter .acts {row-gap:6px} #bar {margin-top:4px}
   #chips {flex-wrap:nowrap; overflow-x:auto; margin-inline:-16px; padding:8px 16px 0; scrollbar-width:none} #chips button {flex:none}

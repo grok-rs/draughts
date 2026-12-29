@@ -240,16 +240,16 @@ def clip(gif):
 
 
 class Puzzles:
-    """What library.py makes of the collection, made again when the file has changed, and the stars that somebody gave."""
+    """What library.py makes of the collection, made again when a file has changed, and the stars that somebody gave."""
 
     def __init__(self):
         self.lock, self.made, self.files = threading.Lock(), None, {}
 
     def read(self):
-        source = library.source()
-        now = source, source.stat().st_mtime_ns
+        sources = library.sources()
+        now = [(file, file.stat().st_mtime_ns) for file in sources]
         if now != self.made:
-            self.files, self.made = library.files(source), now
+            self.files, self.made = library.files(sources), now
         return self.files
 
     def get(self, name):

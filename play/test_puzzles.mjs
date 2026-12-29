@@ -2,7 +2,7 @@
 // compared with a plain count over the puzzles. And the clicks of a capture on the board.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {runInNewContext} from "node:vm";
@@ -10,8 +10,8 @@ import {languages} from "./test_words.mjs";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), same = (a, b, what) => assert.equal(JSON.stringify(a), JSON.stringify(b), what);
 const folder = mkdtempSync(join(tmpdir(), "puzzles-"));
-const files = file => JSON.parse(execFileSync("python3", ["-c", "import json, sys, library; from pathlib import Path; print(json.dumps(library.files(Path(sys.argv[1]) if sys.argv[1:] else library.source())))", ...file ? [file] : []],
-  {cwd: new URL(".", import.meta.url), maxBuffer: 1e9, env: {...process.env, PYTHONDONTWRITEBYTECODE: "1"}}));
+const files = from => JSON.parse(execFileSync("python3", ["-c", "import json, sys, library; from pathlib import Path; print(json.dumps(library.files(library.sources(*map(Path, sys.argv[1:])))))", ...from ? [from] : []],
+  {cwd: new URL(".", import.meta.url), maxBuffer: 1e9, stdio: ["ignore", "pipe", "pipe"], env: {...process.env, PYTHONDONTWRITEBYTECODE: "1"}}));
 // The scripts of the page in a world of their own, with what a browser remembers.
 const page = (stored = {}) => runInNewContext(languages + ["words.js", "board.js", "types.js", "library.js"].map(source).join("\n") +
   "\n;({Board, Index, User, Wish, FACETS, KINDS, PLACES, PART, TYPES, WORDS, pieces, search, shelves, typesLike, levelOf, speak: code => { lang = code; }})",
@@ -26,11 +26,34 @@ for (let number = 1; puzzles.length < 700; number += roll(9) ? 1 : 3) {
   const white = take(2 + roll(7)), black = take(2 + roll(7)), start = white[0].slice(-2), end = String.fromCharCode(start.charCodeAt(0) + (start[0] === "h" ? -1 : 1)) + (+start[1] + 1);
   if ([...white, ...black].some(p => p.endsWith(end))) continue;
   // Only the first move is a real one: the index does not play the others.
-  puzzles.push({id: String(number), fen: `W:W${white}:B${black}`, moves: [`${start}-${end}`], length: moves.length + 1 >> 1, end: ends[roll(4)], types: kinds.filter(() => !roll(9)), ...roll(5) && {rating: 1200 + roll(1500)}, score: roll(900) / 10, ...!roll(6) && {best: true}});
+  puzzles.push({id: String(number), fen: `W:W${white}:B${black}`, moves: [`${start}-${end}`], length: moves.length + 1 >> 1, end: ends[roll(3)], types: kinds.filter(() => !roll(9)), ...roll(5) && {rating: 1200 + roll(1500)}, score: roll(900) / 10, ...!roll(6) && {best: true}});
 }
 const file = join(folder, "collection.jsonl");
 writeFileSync(file, puzzles.toReversed().map(p => JSON.stringify(p) + "\n").join(""));
-const made = files(file), byNumber = new Map(puzzles.map(p => [p.id, p]));
+const made = files(folder), byNumber = new Map(puzzles.map(p => [p.id, p]));
+
+// The same in parts, of which the tenth comes after the second: it makes no difference how the collection is cut, but no number
+// may be there twice, and a part whose name has no number is not passed over.
+const cut = mkdtempSync(join(tmpdir(), "puzzles-")), part = (name, list) => writeFileSync(join(cut, name), list.map(p => JSON.stringify(p) + "\n").join(""));
+part("collection.jsonl", puzzles.slice(0, 300)); part("collection-2.jsonl", puzzles.slice(300, 500)); part("collection-10.jsonl", puzzles.slice(500));
+same(files(cut), made, "a collection in parts");
+same(JSON.parse(execFileSync("python3", ["-c", "import json, sys, library; from pathlib import Path; print(json.dumps([f.name for f in library.sources(Path(sys.argv[1]))]))", cut], {cwd: new URL(".", import.meta.url), env: {...process.env, PYTHONDONTWRITEBYTECODE: "1"}})),
+  ["collection.jsonl", "collection-2.jsonl", "collection-10.jsonl"]);
+part("collection-11.jsonl", puzzles.slice(7, 8)); assert.throws(() => files(cut), new RegExp("two puzzles have the number " + puzzles[7].id));
+rmSync(join(cut, "collection-11.jsonl")); part("collection-new.jsonl", []); assert.throws(() => files(cut), /ValueError/);
+rmSync(cut, {recursive: true});
+
+// Every type and every end that the crate can write has a name and a meaning here; test_words.mjs sees to the three languages.
+// CRATE names another folder of the crate. Before there were types it had ideas, which library.py calls by the names of today.
+const crate = process.env.CRATE ? new URL(`file://${process.env.CRATE}/src/`) : new URL("../puzzles/src/", import.meta.url), typed = existsSync(new URL("types.rs", crate));
+const written = [...readFileSync(new URL(typed ? "types.rs" : "ideas.rs", crate), "utf8").matchAll(typed ? /^ {4}\w+ = "([^"]+)",$/gm : /^ {4}\(Idea::\w+, "([^"]+)"\),$/gm)].map(([, name]) => ({pull: "lure", "quiet wait": "quiet move", "big final strike": "big strike"})[name] ?? name);
+assert.ok(written.length > (typed ? 70 : 10), "the names of the types are not found in the crate");
+same(written.filter(t => !TYPES.has(t)), [], "types of the crate without a name on the page");
+if (typed) {
+  same(kinds.filter(t => !written.includes(t)), [], "types of the page that the crate does not know");
+  const [, list] = /const ENDS: [^=]+= \[(.*?)\];/s.exec(readFileSync(new URL("collection.rs", crate), "utf8"));
+  same([...list.matchAll(/"([^"]+)"/g)].map(([, name]) => name), ends, "ends");
+}
 
 // Solved, solved with help, and made here: the last two as the page of 2026 kept them, before there were types.
 const [alone, helped, ...rest] = puzzles.map(p => p.fen), turned = alone.replace(/W:W(.*):B/, (_, w) => `W:W${w.split(",").reverse()}:B`);
@@ -126,7 +149,7 @@ for (const {id, fen, at, move} of Object.values(real.index.examples)) { assert.o
 // 20,000 puzzles: a search is over before anybody notices.
 const many = Array.from({length: 20000}, (_, k) => ({...puzzles[k % puzzles.length], id: String(k + 1)}));
 writeFileSync(file, many.map(p => JSON.stringify(p) + "\n").join(""));
-const big = page(), index = files(file).index; big.Index.load(index);
+const big = page(), index = files(folder).index; big.Index.load(index);
 const begin = performance.now(); for (let k = 0; k < 10; k++) big.search(big.Wish.read("level=2,3&type=lure"));
 const each = (performance.now() - begin) / 10;
 assert.ok(each < 100, `a search takes ${each} ms`);

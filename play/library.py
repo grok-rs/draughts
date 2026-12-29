@@ -1,4 +1,4 @@
-"""The puzzles as the page /puzzles reads them, from puzzles/collection.jsonl: `index` has in short columns what the filters
+"""The puzzles as the page /puzzles reads them, from puzzles/collection.jsonl and its parts: `index` has in short columns what the filters
 and the small boards need of all of them, and each part has the solutions of PART puzzles, for when one is opened.
 play.py serves what `files` gives, and wasm/build.py writes it down."""
 
@@ -10,26 +10,34 @@ import sys
 
 PUZZLES = Path(__file__).resolve().parent.parent / "puzzles"
 PART = 50  # library.js divides by it, too
-ENDS = ["taken", "locked", "zugzwang", "won"]
+ENDS = ["taken", "locked", "zugzwang"]
 SQUARES = ["abcdefgh"[x] + str(y + 1) for y in range(8) for x in range(8) if (x + y) % 2 == 0]
 BIT = {square: 1 << i for i, square in enumerate(SQUARES)}
 # What the first collection calls differently.
 OLD = {"pull": "lure", "quiet wait": "quiet move", "big final strike": "big strike"}
 
 
-def source():
-    file = PUZZLES / "collection.jsonl"
-    return file if file.exists() else PUZZLES / "puzzles.json"
+def sources(folder=PUZZLES):
+    """collection.jsonl, then collection-2.jsonl, collection-3.jsonl and so on by their numbers: no file in git may have more than
+    2 MB. While there is none of them, puzzles.json."""
+    whole, parts = folder / "collection.jsonl", sorted(folder.glob("collection-*.jsonl"), key=lambda file: int(file.stem.partition("-")[2]))
+    return [whole] * whole.exists() + parts or [folder / "puzzles.json"]
 
 
-def read(file):
+def read(files):
     """The puzzles in the order of their numbers."""
-    text = file.read_text()
-    if file.suffix == ".jsonl":
-        found = [json.loads(line) for line in text.splitlines()]
-    else:
-        found = [p | {"id": str(p["id"]), "end": "locked" if p["locked"] else "taken", "types": [OLD.get(i, i) for i in p["ideas"]]} for p in json.loads(text)]
-    return sorted(found, key=lambda p: int(p["id"]))
+    found = []
+    for file in files:
+        text = file.read_text()
+        if file.suffix == ".jsonl":
+            found += [json.loads(line) for line in text.splitlines()]
+        else:
+            found += [p | {"id": str(p["id"]), "end": "locked" if p["locked"] else "taken", "types": [OLD.get(i, i) for i in p["ideas"]]} for p in json.loads(text)]
+    found.sort(key=lambda p: int(p["id"]))
+    for a, b in zip(found, found[1:]):
+        if int(a["id"]) == int(b["id"]):
+            raise ValueError(f"two puzzles have the number {a['id']}")
+    return found
 
 
 def pieces(fen):
@@ -62,7 +70,7 @@ class Ply:
         path = move.replace("-", ":").split(":")
         side, self.king = board[path[0]]
         over = [s for a, b in zip(path, path[1:]) for s in between(a, b) if s in board and s != path[0]] if ":" in move else []
-        self.takes = len(over)
+        self.takes, self.over, self.to = len(over), over, path[-1]
         self.crowned = not self.king and any(s[1] == ("8" if side == "W" else "1") for s in path)
         self.after = {s: p for s, p in board.items() if s != path[0] and s not in over} | {path[-1]: (side, self.king or self.crowned)}
 
@@ -76,13 +84,19 @@ def moment(kind, line):
     lost = [p for p in black if p.takes and p.at < strike.at]  # what Black takes before the strike
     if kind in ("lock", "own jailer", "walled-in king", "zugzwang", "zugzwang finish", "one against one"):
         return None
-    if kind in ("quiet move", "quiet threat", "two quiet moves", "chase", "line shut", "fork (lyubki)", "counter-combination"):
+    if kind in ("quiet move", "quiet threat", "two quiet moves", "chase", "line shut", "fork (lyubki)"):
         return next(p for p in calm if p.at + 1 < len(line) and not line[p.at + 1].takes)
-    if kind in ("free tempo", "tempo kept", "two tempi", "choice removed", "counter-blow", "arch"):
+    if kind == "counter-combination":  # the quiet move of Black that offers a piece
+        return next(p for p in black if not p.takes and [q.takes > 0 for q in line[p.at + 1:p.at + 3]] == [True, True])
+    if kind == "free tempo":  # Black could make his capture before White's move, too
+        return next(p for p in calm if p.at + 1 < len(line) and (then := line[p.at + 1]).takes and Ply(1, then.move, p.before).takes == then.takes and threatens(p.before, "B"))
+    if kind in ("staircase of kings", "barrier"):  # the capture of the king that is taken at once
+        return next(p for p in black if p.king and p.takes and p.at + 1 < len(line) and p.to in line[p.at + 1].over)
+    if kind in ("tempo kept", "two tempi", "choice removed", "counter-blow", "arch"):
         return next(p for p in calm if threatens(p.before, "B"))
     if kind in ("new king", "phoenix", "two men crowned", "three men crowned", "crown delayed"):
         return [p for p in white if p.crowned][-1]
-    if kind in ("king on a leash", "barrier", "Turkish strike", "line opened to a king"):
+    if kind in ("king on a leash", "Turkish strike", "line opened to a king"):
         return [p for p in lost if p.king][-1]
     if kind in ("lure", "take away", "bridge", "recall", "there and back", "walk", "open hatch", "heel strike", "hole left by a gift", "two takers", "either way"):
         return lost[-1]
@@ -116,7 +130,8 @@ def example(kind, puzzles):
             line.append(Ply(at, move, board))
             board = line[-1].after
         try:
-            x = moment(kind, line)
+            # A zugzwang in the middle of a solution comes after a quiet move.
+            x = moment("quiet move" if kind == "zugzwang" and p["end"] != "zugzwang" else kind, line)
         except (StopIteration, IndexError):
             continue
         return {"id": p["id"], "at": x.at, "fen": write(x.before), "move": x.move} if x else {"id": p["id"], "at": len(line), "fen": write(board)}
@@ -163,9 +178,9 @@ def index(puzzles):
     }
 
 
-def files(file):
+def files(sources):
     """{name: content}: "index", "first" with the easiest puzzle, for who comes for the first time, and the parts "0", "1", ..."""
-    puzzles, parts = read(file), {}
+    puzzles, parts = read(sources), {}
     for p in puzzles:
         parts.setdefault(str(int(p["id"]) // PART), {})[p["id"]] = {k: p[k] for k in ("fen", "moves", "end", "answers", "rating") if k in p}
     # The order "easiest first" of library.js begins with the same one.

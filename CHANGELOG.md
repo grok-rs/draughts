@@ -8,6 +8,7 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 - **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
+  On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.

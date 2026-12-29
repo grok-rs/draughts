@@ -11,9 +11,10 @@ const plain = text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)}
 const said = {};
 const tell = (id, text) => { said[id] = text; $(id).textContent = text(); };
 const say = (text, kind = "") => { tell("status", text); $("status").className = kind; $("retry").hidden = true; };
-// The reason stands before a full stop, and some have their own. An answer may be too late, or no JSON.
-const why = error => T(/^(Abort|Syntax)Error$/.test(error.name) ? "The server does not answer." : error.message).replace(/\.$/, "");
-const failed = error => T("Problem: {why}", {why: why(error)});
+// The reason stands before a full stop, and some have their own. An answer may be too late. A lost connection is said without more.
+const why = error => T(error.name === "AbortError" ? "The server does not answer." : error.message).replace(/\.$/, "");
+const lost = error => /^The server cannot be reached/.test(error.message);
+const failed = error => lost(error) ? T(error.message) : T("Problem: {why}", {why: why(error)});
 let informing = 0;
 function inform(text, ms = 4000) { $("told").textContent = text; clearTimeout(informing); informing = setTimeout(() => { $("told").textContent = ""; }, ms); }
 // This failure stays to be read, with a button that does the same once more.
@@ -34,8 +35,8 @@ async function patiently(work) {
 const files = new Map();
 function file(name, cache = "default") {
   if (!files.has(name) || cache === "reload") {
-    files.set(name, fetch(`/library/${name}.json`, {cache, signal: within(LATE)}).then(r => {
-      if (r.ok) return r.json();
+    files.set(name, reached(fetch(`/library/${name}.json`, {cache, signal: within(LATE)})).then(r => {
+      if (r.ok) return reached(r.json());
       if (r.status === 404 && name > 0) return {};  // no puzzle has such a number
       throw new Error("The server does not answer.");
     }));
@@ -106,7 +107,8 @@ if (typeof bookmark?.id !== "string" || typeof bookmark.query !== "string") book
 const scrolled = {library: 0};
 // Goes to an address: a new step for the button "back" of the browser, or in the place of this one.
 async function go(hash, {replace = false, from = null} = {}) {
-  const mine = ++going, act = async () => { history[replace ? "replaceState" : "pushState"](null, "", hash); await route(); };
+  if (leaving) await leaving;  // the step of a dialog that has just been closed
+  const mine = ++going, act = async () => { history[replace || covered ? "replaceState" : "pushState"](null, "", hash); covered = false; await route(); };
   if (!from || !document.startViewTransition || calm.matches) return act();
   // The browser draws nothing while the views change places, so the puzzle has to be there before.
   let there = true;
@@ -118,7 +120,21 @@ async function go(hash, {replace = false, from = null} = {}) {
   const turn = document.startViewTransition(async () => { from.style.viewTransitionName = $("stage").style.viewTransitionName = ""; await act(); });
   turn.ready.catch(() => {}); turn.finished.catch(() => {});
 }
-addEventListener("popstate", () => { going++; route(); });
+// A dialog is a step of its own, so that "back" closes it and the view stays. `covered` as long as that step is the last one.
+let covered = false, leaving = null;
+function cover(box) {
+  if (box.open) return;
+  box.showModal();
+  if (covered) return;
+  history.replaceState({under: true}, ""); history.pushState({over: true}, ""); covered = true;
+}
+addEventListener("popstate", () => {
+  const closes = covered && history.state?.under;
+  covered = false; leaving = null; going++;
+  if (!closes) return route();
+  for (const box of document.querySelectorAll("dialog[open]")) box.close();
+  history.replaceState(null, "", seen ?? location.hash);  // the filters may have changed the address
+});
 document.addEventListener("click", e => {
   const a = e.target.closest('a[href^="#"]');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
@@ -190,7 +206,7 @@ $("board").addEventListener("keydown", e => { if (e.key === "Escape" && board.pi
 let puzzle = null, moves = [], run = 0, hints = 0, alone = true, over = false, given = false, running = false, tried = {}, set = null;
 const position = (k = moves.length) => moves.slice(0, k).reduce(after, puzzle.fen);
 const brief = move => { const way = squares(move); return way.length > 3 ? way[0] + ":" + way.at(-1) : move; };
-const HOW = {taken: () => T("Every black piece is taken."), locked: () => T("Black has pieces left but no move."), zugzwang: () => T("Black must move, and every move loses."), won: () => T("What is left is won, whatever Black plays.")};
+const HOW = {taken: () => T("Every black piece is taken."), locked: () => T("Black has pieces left but no move."), zugzwang: () => T("Black must move, and every move loses.")};
 
 async function open(id, query, {focus = false, helped = false} = {}) {
   const mine = ++run;
@@ -321,7 +337,7 @@ async function play(text) {
     if (mine === run) say(() => T("Right. Black answers {move}. What next?", {move: brief(reply)}), "good");
   } catch (error) {
     if (mine !== run) return;
-    moves.length = k; say(() => T("Problem: {why}. Try again.", {why: why(error)}), "bad");
+    moves.length = k; say(() => lost(error) ? failed(error) : T("Problem: {why}. Try again.", {why: why(error)}), "bad");
     show(true, mine).catch(() => {});
   }
 }
@@ -611,9 +627,14 @@ $("filters").addEventListener("click", e => {
 const broad = matchMedia("(min-width:1000px)");
 function settle() { if (broad.matches) $("sheet").close(); $(broad.matches ? "filters-here" : "filters-there").append($("filters")); $("contents").open = broad.matches; }
 broad.addEventListener("change", settle);
-$("open-filters").onclick = () => $("sheet").showModal();
+$("open-filters").onclick = () => cover($("sheet"));
 $("clear").onclick = () => { clear(); $("show").focus(); };
 for (const box of document.querySelectorAll("dialog")) box.addEventListener("click", e => { if (e.target === box || e.target.closest("[data-close]")) box.close(); });
+// However it was closed, its step goes too, unless a new view has taken its place.
+for (const box of document.querySelectorAll("dialog")) box.addEventListener("close", () => {
+  if (!covered || document.querySelector("dialog[open]")) return;
+  leaving = new Promise(done => addEventListener("popstate", done, {once: true})); history.back();
+});
 
 /* ---- The search field ---- */
 let offers = [], chosen = -1;
@@ -673,7 +694,7 @@ const Lesson = {
     $("lesson-board").replaceChildren(); $("lesson-board").inert = true; $("lesson-move").textContent = "";
     for (const id of ["step-back", "run", "step-on"]) $(id).disabled = true;
     $("lesson-all").hidden = true;
-    if (!$("lesson").open) $("lesson").showModal();
+    cover($("lesson"));
     try {
       await patiently(library());
       if (mine !== this.run) return;
@@ -759,7 +780,7 @@ function kinds() {
 }
 $("make-type").onchange = e => { wanted = e.target.value; };
 function maker(type) {
-  wanted = type; kinds(); $("maker").showModal();
+  wanted = type; kinds(); cover($("maker"));
   if (able) return;
   const w = new Worker("/composer.js");
   w.onmessage = ({data: {types = []}}) => { able = types; w.terminate(); kinds(); };

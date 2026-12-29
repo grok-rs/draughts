@@ -87,7 +87,8 @@ async function page(path, test) {
   const text = (selector, some = ".") => until(`${selector} says ${some}`, `(text => ${new RegExp(some)}.test(text) && text)(document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`);
   try {
     await ask("Page.navigate", {url: base + path});
-    await test({run, until, press, choose, move, text, disturb: (...what) => { trouble = what.length ? what : null; }});
+    const phone = (width, height) => ask("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: true});
+    await test({run, until, press, choose, move, text, phone, disturb: (...what) => { trouble = what.length ? what : null; }});
     assert.deepEqual(wrong, [], "the browser complains");
   } catch (error) { error.message = `${path}: ${error.message}${wrong.length ? "\n" + wrong.join("\n") : ""}`; throw error; }
   await tell("Target.disposeBrowserContext", {browserContextId});
@@ -161,15 +162,30 @@ try {
     await run('go("#boards")'); disturb("/state", 2500); const grid = await until("a board", 'document.querySelector("#grid li:nth-child(2) a")?.hash');
     await press("#grid li:nth-child(2) a"); const began = Date.now(); await until("the puzzle", `document.querySelector("#title").textContent.endsWith(" ${grid.slice(1)}") && document.querySelector("#board .p") && new Promise(done => requestAnimationFrame(() => done(true)))`);
     assert.ok(Date.now() - began < 2000, "the page waits for the server before it shows the board"); await text("#told", "Loading"); await until("a turn", 'document.querySelector("#board .can") && true'); await until("no message", '!document.querySelector("#told").textContent');
-    disturb("/state", "fail"); await press("#next"); await text("#status", "Problem: Failed to fetch"); disturb(); await press("#retry"); await text("#status", "Find the first one"); await until("a turn", 'document.querySelector("#board .can") && true');
-    const other = await run("puzzle.id"); await run("files.clear()"); disturb("/library/", "fail"); await run(`go("#${other}?mine=new")`); await text("#status", "Problem: Failed to fetch"); await text("#title", other); disturb(); await press("#retry"); await text("#status", "Find the first one");
+    disturb("/state", "fail"); await press("#next"); await text("#status", "^The server cannot be reached. Please try again.$"); disturb(); await press("#retry"); await text("#status", "Find the first one"); await until("a turn", 'document.querySelector("#board .can") && true');
+    const other = await run("puzzle.id"); await run("files.clear()"); disturb("/library/", "fail"); await run(`go("#${other}?mine=new")`); await text("#status", "^The server cannot be reached"); await text("#title", other); disturb(); await press("#retry"); await text("#status", "Find the first one");
     await run('go("#library")'); await until("the shelves", 'document.querySelector(".shelf li") && true'); await run('go("#boards?type=lock")'); await run('document.querySelector("#sheet").showModal(); history.back()');
     await until("the shelves without the sheet", 'location.hash === "#library" && !document.querySelector("dialog[open]")');
     const solved = await run("Index.state.filter(Boolean).length");
     await run(`{ const tab = document.createElement("iframe"); document.body.append(tab); tab.contentWindow.localStorage.setItem("solved", ${JSON.stringify(JSON.stringify([first.fen]))}); }`); await until("what the other tab solved", `Index.state.filter(Boolean).length === ${solved + 1}`);
   });
   await page("/puzzles", async ({run, text, press, until, disturb}) => {
-    disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "Problem: Failed to fetch"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
+    disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "^The server cannot be reached"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
+  });
+  // A small phone: "Next" is seen without scrolling. "Back" closes the filters, or a type that is explained, and leaves the view as
+  // it is, with what was chosen meanwhile. However they are closed, the next "back" leaves the view.
+  await page("/puzzles?lang=uk", async ({run, text, press, until, disturb, phone}) => {
+    await phone(320, 568); await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    assert.ok(await run('scrollY === 0 && document.querySelector("#next").getBoundingClientRect().bottom <= innerHeight && document.querySelector("#status").getBoundingClientRect().bottom <= document.querySelector("#next").getBoundingClientRect().top'), "Next is not seen");
+    const steps = await run("history.length"), shut = 'location.hash.startsWith("#boards") && !document.querySelector("dialog[open]") && !covered';
+    await press("#from"); await press("#open-filters"); await press("#sheet [name=level]:enabled, #sheet [name=end]:enabled"); await until("a filter", "location.hash !== '#boards' && true");
+    const chosen = await run("location.hash"); await run("history.back()"); await until("the filters are closed", shut); assert.equal(await run("location.hash"), chosen);
+    await press("#open-filters"); await press("#show"); await until("the filters are closed", shut); assert.equal(await run("location.hash"), chosen);
+    assert.equal(await run("history.length"), steps + 2, "steps are left behind");
+    await run('Lesson.open("lock")'); await until("a type", 'document.querySelector("#lesson[open]") && covered'); await run("history.back()"); await until("the type is closed", shut); assert.equal(await run("location.hash"), chosen);
+    await run('Lesson.open("lock")'); await until("the way to its puzzles", '!document.querySelector("#lesson-all").hidden'); await press("#lesson-all"); await until("its puzzles", 'location.hash === "#boards?type=lock" && !covered && !document.querySelector("dialog[open]")');
+    await run("history.back()"); await until("the view before", `location.hash === ${JSON.stringify(chosen)}`); await run("history.back()"); await until("the puzzle", '!document.querySelector("#solve").hidden && document.querySelector("#board .can") && true');
+    await run("files.clear()"); disturb("/library/", "fail"); await run('go("#53")'); await text("#status", "^Не вдається зв’язатися із сервером. Спробуйте ще раз.$"); await text("#retry", "Спробувати ще раз"); disturb(); await press("#retry"); await text("#title", "Задача 53");
   });
   await page("/online", async ({press, choose, move, text, until, run}) => {
     await press("#bot summary"); await until("a list of bots", 'document.querySelectorAll("#bot [name=bot] option").length > 8');

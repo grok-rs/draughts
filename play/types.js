@@ -11,7 +11,7 @@ const GROUPS = [
     ["perforating strike", "A first capture removes a black piece that would stop the strike."],
   ]],
   ["time", "Winning time", [
-    ["free tempo", "Black has to capture anyway, so White makes a useful move first."],
+    ["free tempo", "Black has to capture already. White makes a useful move first, and then Black makes the same capture."],
     ["tempo kept", "Black attacks a piece, White offers another one, and the first is still attacked afterwards."],
     ["two tempi", "White wins a free move twice or more."],
     ["choice removed", "A free move of White leaves Black fewer captures to choose from."],
@@ -27,7 +27,7 @@ const GROUPS = [
     ["line shut", "A white piece steps into the line of a black king, which then has nothing to take."],
     ["fork (lyubki)", "A white piece steps between two black ones and attacks both."],
     ["chase", "An attacked black man runs away and is caught later by a bigger capture."],
-    ["counter-combination", "Black offers a piece and strikes back, and White wins all the same."],
+    ["counter-combination", "Black quietly offers a piece that White could not take before. White takes it, Black strikes back, and White still wins."],
     ["crown refused", "A man could become a king at once, but another move is right."],
     ["crown delayed", "A man could become a king at once, waits, and does it later."],
   ]],
@@ -36,8 +36,8 @@ const GROUPS = [
     ["free crowning", "White lets a black man walk to the last row and become a king."],
     ["king on a leash", "A black king has to capture again and again until it is taken."],
     ["two kings caught", "White takes two black kings or more."],
-    ["staircase of kings", "A capture takes a king, another king takes back, and that one is taken too."],
-    ["barrier", "A black man leaves its own king only one square to land on, and there it is taken."],
+    ["staircase of kings", "White takes a king, another king takes the piece that did it, and White’s next capture takes that king too."],
+    ["barrier", "A black man leaves its own king only one square to land on, and there the king is taken at once."],
     ["Turkish strike", "Pieces already taken stay on the board until the move ends, and they stop the black king."],
     ["arch", "While a black king has to go on capturing, White makes a free move."],
     ["stopped at the last step", "The strike takes a man that was one step away from becoming a king."],
@@ -130,9 +130,9 @@ if (typeof WORDS !== "undefined") Object.assign(WORDS, {
      "Первое взятие убирает чёрную шашку, которая остановила бы удар."],
   "Winning time": ["Виграш темпу", "Выигрыш темпа"],
   "Free tempo": ["Вільний темп", "Свободный темп"],
-  "Black has to capture anyway, so White makes a useful move first.":
-    ["Чорні однаково мусять бити, тож білі спершу роблять корисний хід.",
-     "Чёрные всё равно обязаны бить, поэтому белые сначала делают полезный ход."],
+  "Black has to capture already. White makes a useful move first, and then Black makes the same capture.":
+    ["Чорні вже мусять бити. Білі спершу роблять корисний хід, а потім чорні б’ють так само.",
+     "Чёрные уже обязаны бить. Белые сначала делают полезный ход, а потом чёрные бьют так же."],
   "Tempo kept": ["Збережений темп", "Сохранённый темп"],
   "Black attacks a piece, White offers another one, and the first is still attacked afterwards.":
     ["Чорні нападають на шашку, білі віддають іншу, а перша й далі під ударом.",
@@ -187,9 +187,9 @@ if (typeof WORDS !== "undefined") Object.assign(WORDS, {
     ["Чорна шашка тікає від нападу, але згодом її бере більший удар.",
      "Чёрная шашка убегает от нападения, но позже её берёт больший удар."],
   "Counter-combination": ["Контркомбінація", "Контркомбинация"],
-  "Black offers a piece and strikes back, and White wins all the same.":
-    ["Чорні самі віддають шашку й б’ють у відповідь, та білі все одно виграють.",
-     "Чёрные сами отдают шашку и бьют в ответ, но белые всё равно выигрывают."],
+  "Black quietly offers a piece that White could not take before. White takes it, Black strikes back, and White still wins.":
+    ["Чорні тихим ходом віддають шашку, якої білі досі не могли побити. Білі її беруть, чорні б’ють у відповідь, та білі все одно виграють.",
+     "Чёрные тихим ходом отдают шашку, которую белые раньше не могли побить. Белые её берут, чёрные бьют в ответ, но белые всё равно выигрывают."],
   "Crown refused": ["Відмова від дамки", "Отказ от дамки"],
   "A man could become a king at once, but another move is right.":
     ["Проста могла б одразу стати дамкою, але правильний інший хід.",
@@ -216,13 +216,13 @@ if (typeof WORDS !== "undefined") Object.assign(WORDS, {
     ["Білі беруть дві чорні дамки або більше.",
      "Белые берут две чёрные дамки или больше."],
   "Staircase of kings": ["Сходи з дамок", "Лестница из дамок"],
-  "A capture takes a king, another king takes back, and that one is taken too.":
-    ["Удар бере дамку, інша дамка б’є у відповідь, і її теж беруть.",
-     "Удар берёт дамку, другая дамка бьёт в ответ, и её тоже берут."],
+  "White takes a king, another king takes the piece that did it, and White’s next capture takes that king too.":
+    ["Білі беруть дамку, інша дамка б’є шашку, яка це зробила, і наступним взяттям білі беруть і цю дамку.",
+     "Белые берут дамку, другая дамка бьёт шашку, которая это сделала, и следующим взятием белые берут и эту дамку."],
   "Barrier": ["Шлагбаум", "Шлагбаум"],
-  "A black man leaves its own king only one square to land on, and there it is taken.":
-    ["Чорна проста залишає своїй дамці лише одне поле для зупинки, і там її беруть.",
-     "Чёрная простая оставляет своей дамке только одно поле для остановки, и там её берут."],
+  "A black man leaves its own king only one square to land on, and there the king is taken at once.":
+    ["Чорна проста залишає своїй дамці лише одне поле для зупинки, і там дамку одразу беруть.",
+     "Чёрная простая оставляет своей дамке только одно поле для остановки, и там дамку сразу берут."],
   "Turkish strike": ["Турецький удар", "Турецкий удар"],
   "Pieces already taken stay on the board until the move ends, and they stop the black king.":
     ["Побиті шашки стоять на дошці до кінця ходу й зупиняють чорну дамку.",

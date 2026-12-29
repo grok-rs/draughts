@@ -50,7 +50,7 @@
     {"includes": ["play/puzzles.html", "play/puzzles.js"], "javascript": {"globals": [
       "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACE", "PLACES", "Store", "T", "TYPES",
       "User", "WORDS", "Wish", "after", "ask", "bits", "count", "flat", "inNumbers", "labelOf", "levelName", "levelOf", "looks", "lowest", "mine",
-      "nameOf", "namesOf", "pieces", "readPosition", "saysOf", "search", "shelves", "squares", "translate", "typesLike", "within"
+      "nameOf", "namesOf", "pieces", "reached", "readPosition", "saysOf", "search", "shelves", "squares", "translate", "typesLike", "within"
     ]}},
     {"includes": ["play/growth.html", "play/growth.js"], "javascript": {"globals": ["LOCALES", "T", "lang", "translate"]}}
   ]

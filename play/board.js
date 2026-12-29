@@ -171,10 +171,15 @@ class Board {
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
 const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 
+// Every browser has its own words for a lost connection, but all of them throw a TypeError. What stands before the server says
+// that it is late or down, and not in JSON.
+const reached = answer => answer.catch(error => {
+  throw error instanceof TypeError ? new Error("The server cannot be reached. Please try again.") : error instanceof SyntaxError ? new Error("The server does not answer.") : error;
+});
+
 async function ask(path, body, signal) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
-  // What stands before the server says that it is late or down, and not in JSON.
-  const answer = await r.json().catch(error => { throw error instanceof SyntaxError ? new Error("The server does not answer.") : error; });
+  const r = await reached(fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal}));
+  const answer = await reached(r.json());
   if (!r.ok) throw new Error(answer.error);
   return answer;
 }
