@@ -288,7 +288,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - name: Texts, notation, GIFs and estimates of the pages
-        run: for test in words notation moves gif; do node "play/test_$test.mjs"; done
+        run: for test in words notation moves gif puzzles; do node "play/test_$test.mjs"; done
       - uses: ./.github/actions/networks
       - name: The real website cannot be built from stand-ins
         run: |

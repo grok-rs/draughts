@@ -540,6 +540,7 @@ function positions() {
 function openRoom(first) {
   step = pending = null; asking = false; shown = listed = nudged = below = heard = aloud = ""; patient = flagged = over = dealt = 0;
   table = new Table($("board"), play);
+  table.unsure = square => tell(T("Several captures end on {square}. Show the way square by square.", {square}));
   table.show({fen: ":W:B"});
   const button = (id, task) => { $(id).onclick = task; };
   const address = () => location.origin + "/r/" + code;

@@ -63,6 +63,24 @@ class PlayTests(unittest.TestCase):
         # The tables count to the next capture or man move, so the line is shorter than the count.
         self.assertEqual((answer['kind'], answer['score'], answer['pv']), ('win', -2, ['h8-g7']))
 
+    def test_puzzles(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(play, 'RATINGS', Path(folder)/'ratings.json'):
+            puzzles = play.Puzzles()
+            index, first = puzzles.get('index'), puzzles.get('first')
+            self.assertEqual(index['ratings'], {})
+            [(number, puzzle)] = first.items()
+            self.assertEqual(puzzles.get(str(int(number)//play.library.PART))[number], puzzle)
+            self.assertIsNone(puzzles.get('../play'))
+            # Also when the server has begun anew and the page asks for nothing else.
+            puzzles = play.Puzzles()
+            self.assertEqual(puzzles.rate(puzzle['fen'], 9), {puzzle['fen']: 5})
+            self.assertEqual(puzzles.get('index')['ratings'], {puzzle['fen']: 5})
+            self.assertNotIn('ratings', puzzles.files['index'])
+            self.assertRaises(ValueError, puzzles.rate, 'W:Wa1:Bc3', 3)
+            for part in puzzles.files:
+                for one in puzzles.get(part).values() if part.isdigit() else ():
+                    self.assertEqual(self.engine.state(one['moves'], one['fen'])['result'], 'White wins')
+
     def test_short_win_and_loss(self):
         fen='W:Wa1:Bc3'
         self.assertEqual(solve(fen,'W')[0],'Proven loss')

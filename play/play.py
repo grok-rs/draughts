@@ -7,6 +7,7 @@ The engine knows the rules: the page only shows the moves it lists. /puzzles has
 
 import argparse
 import base64
+import library
 import os
 import random
 import survival
@@ -23,15 +24,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SHASHKI = HERE.parent / "shashki"
-PUZZLES = HERE.parent / "puzzles" / "puzzles.json"
 PROVE = HERE.parent / "puzzles/target/release/prove"
-RATINGS = PUZZLES.with_name("ratings.json")
+RATINGS = library.PUZZLES / "ratings.json"
 COPIED = HERE / "draughts.gif"
 FILES = {
     "/openings.json": ("openings.json", "application/json"),
     "/women.json": ("women.json", "application/json"),
     "/": ("index.html", "text/html"),
     "/puzzles": ("puzzles.html", "text/html"),
+    "/puzzles.js": ("puzzles.js", "text/javascript"),
+    "/puzzles.css": ("puzzles.css", "text/css"),
+    "/library.js": ("library.js", "text/javascript"),
+    "/types.js": ("types.js", "text/javascript"),
     "/composer.js": ("composer.js", "text/javascript"),
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
     "/i18n.js": ("i18n.js", "text/javascript"),
@@ -235,6 +239,36 @@ def clip(gif):
     raise ValueError("needs wl-copy or xclip")
 
 
+class Puzzles:
+    """What library.py makes of the collection, made again when a file has changed, and the stars that somebody gave."""
+
+    def __init__(self):
+        self.lock, self.made, self.files = threading.Lock(), None, {}
+
+    def read(self):
+        sources = library.sources()
+        now = [(file, file.stat().st_mtime_ns) for file in sources]
+        if now != self.made:
+            self.files, self.made = library.files(sources), now
+        return self.files
+
+    def get(self, name):
+        with self.lock:
+            part = self.read().get(name)
+            return part | {"ratings": self.ratings()} if name == "index" else part
+
+    def ratings(self):
+        return json.loads(RATINGS.read_text()) if RATINGS.exists() else {}
+
+    def rate(self, fen, stars):
+        with self.lock:
+            if fen not in {p["fen"] for name, part in self.read().items() if name != "index" for p in part.values()}:
+                raise ValueError("no such puzzle")
+            ratings = self.ratings() | {fen: min(max(stars, 1), 5)}
+            RATINGS.write_text(json.dumps(ratings, indent=1))
+            return ratings
+
+
 class Handler(BaseHTTPRequestHandler):
     def answer(self, code, kind, body):
         self.send_response(code)
@@ -250,6 +284,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.partition("?")[0]
+        if self.local() and path.startswith("/library/"):
+            part = self.server.puzzles.get(path[9:-5]) if path.endswith(".json") else None
+            return self.answer(404 if part is None else 200, "application/json", json.dumps(part).encode())
         if not self.local() or path not in FILES:
             return self.answer(404, "text/plain", b"not found")
         name, kind = FILES[path]
@@ -264,8 +301,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(403, "text/plain", b"forbidden")
         try:
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if self.path in ("/list", "/rate"):
-                return self.answer(200, "application/json", json.dumps(self.puzzles(request)).encode())
+            if self.path == "/rate":
+                return self.answer(200, "application/json", json.dumps(self.server.puzzles.rate(request["fen"], int(request["stars"]))).encode())
             if self.path == "/clip":
                 clip(base64.b64decode(request["gif"], validate=True))
                 return self.answer(200, "application/json", b"{}")
@@ -324,18 +361,6 @@ class Handler(BaseHTTPRequestHandler):
                 return {"move":random.choice(book),"source":"Opening book"}
         return engine.go(moves,fen,min(max(int(request["ms"]),10),60000))
 
-    def puzzles(self, request):
-        puzzles = json.loads(PUZZLES.read_text()) if PUZZLES.exists() else []
-        with self.server.engine.lock:
-            ratings = json.loads(RATINGS.read_text()) if RATINGS.exists() else {}
-            if self.path == "/list":
-                return {"puzzles": puzzles, "ratings": ratings}
-            if request["fen"] not in {p["fen"] for p in puzzles}:
-                raise ValueError("no such puzzle")
-            ratings[request["fen"]] = min(max(int(request["stars"]), 1), 5)
-            RATINGS.write_text(json.dumps(ratings, indent=1))
-            return ratings
-
     def log_message(self, *_):
         pass
 
@@ -368,6 +393,7 @@ def main():
     server.hosts = {f"127.0.0.1:{a.port}", f"localhost:{a.port}"}
     server.opponent = "hand-written evaluation" if a.handcrafted else f"network {a.network.name}"
     server.proofs = {}
+    server.puzzles = Puzzles()
     server.prover = Prover({name: str(path) for name, path in files.items()})
     book = HERE / "book.json"
     server.book = json.loads(book.read_text()) if book.exists() and not a.handcrafted and a.network.name == "champion4.bin" else {}

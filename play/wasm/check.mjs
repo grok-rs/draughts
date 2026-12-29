@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {runInNewContext} from 'node:vm';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
-  'rvb.js','style.css','women.json','words.js']);
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
+  'rvb.js','style.css','types.js','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 // A build with stand-ins can be checked like any other, but Vercel has to refuse it.
 const standIns = readFileSync('public/index.html','utf8').includes('(stand-ins)');
@@ -121,11 +122,21 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
 }
 console.log('Passed GIFs from links.');
 
-// Every puzzle of the collection, and one composed here, is won by its solution. Nothing in the public files names a
+// Every puzzle of the collection, and one composed here, is won by its solution: Black has no move left, or loses with each. The
+// page plays them without the server, so its positions have to be those of the engine. Nothing in the public files names a
 // folder of the machine that built them.
-const wins = ({fen,moves}) => assert.equal(game('state',{fen,moves}).result,'White wins');
-const collection = JSON.parse(readFileSync('public/puzzles.json','utf8'));
+const {after,looks} = runInNewContext(readFileSync('public/board.js','utf8') + ';({after,looks})');
+const wins = ({fen,moves,answers}) => {
+  const state = game('state',{fen,moves});
+  assert.equal(looks(moves.reduce(after,fen)),looks(state.fen),fen);
+  if (!answers) return assert.equal(state.result,'White wins',fen);
+  assert.deepEqual(Object.keys(answers).sort(),state.moves.sort(),fen);
+  for (const [move,reply] of Object.entries(answers)) assert.ok(game('state',{fen,moves:[...moves,move]}).moves.includes(reply),fen);
+};
+const parts = readdirSync('public/library').filter(name => /^\d+\.json$/.test(name)), collection = parts.flatMap(name => Object.values(JSON.parse(readFileSync('public/library/' + name,'utf8'))));
 collection.forEach(wins);
+const {runs} = JSON.parse(readFileSync('public/library/index.json','utf8'));
+assert.equal(runs.reduce((sum,[from,to]) => sum + to - from + 1,0),collection.length);
 const {start,search,prove,best,output,memory} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync('public/composer.wasm'))).exports;
 start(4,4);
 let size = 0;
@@ -134,7 +145,7 @@ const made = JSON.parse(Buffer.from(memory.buffer,output(),size).toString());
 wins(made);
 assert.ok(made.length>=4);
 const folder = fileURLToPath(new URL('../..', import.meta.url));
-for (const name of readdirSync('public')) {
+for (const name of readdirSync('public',{recursive:true}).filter(name => name !== 'library')) {
   const text = readFileSync('public/'+name,'latin1');
   assert.ok(!text.includes(folder) && !/\/home\/|\/Users\//.test(text),name);
 }

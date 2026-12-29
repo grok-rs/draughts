@@ -675,7 +675,7 @@ are written down before it is trained.
 | [lab/endings](lab/endings) | The research on won endings, its exam and every try |
 | [lab/notebooks](lab/notebooks) | The three notebooks on Kaggle |
 | [proofs](proofs) | The rules of the game, and the proofs in Lean 4 and Verus |
-| [puzzles](puzzles) | Composes combinations with one proved solution |
+| [puzzles](puzzles) | Composes combinations and quiet wins, each with one proved solution |
 | [collect](collect) | Keeps the machines playing for the next champion, and counts the positions |
 | [play](play) | The board in the browser, on your own computer or as a website |
 

@@ -16,8 +16,9 @@
         "noUnusedFunctionParameters": "off",  // a function says what it is given, also when it does not need all of it
         // These are used by another script of the page, or by the server.
         "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
-          "Board", "WORDS", "ask", "film", "listMoves", "readCode", "readFile", "readRvb", "relabel", "sheet", "still", "translate",
-          "within", "writeCode", "writeGame"
+          "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "TYPES", "User", "WORDS", "Wish", "ask",
+          "film", "labelOf", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
+          "shelves", "still", "translate", "typesLike", "within", "writeCode", "writeGame"
         ]}}}
       },
       "suspicious": {
@@ -44,7 +45,13 @@
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [
       "Board", "LOCALES", "START", "T", "after", "lang", "translate", "within", "writeGame"
     ]}},
-    {"includes": ["play/puzzles.html"], "javascript": {"globals": ["Board", "T", "ask", "lang", "listMoves", "pieces", "translate"]}},
+    {"includes": ["play/types.js"], "javascript": {"globals": ["T", "WORDS"]}},
+    {"includes": ["play/library.js"], "javascript": {"globals": ["T", "TYPES", "WORDS", "nameOf", "named", "pieces", "readPosition"]}},
+    {"includes": ["play/puzzles.html", "play/puzzles.js"], "javascript": {"globals": [
+      "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACE", "PLACES", "Store", "T", "TYPES",
+      "User", "WORDS", "Wish", "after", "ask", "bits", "count", "flat", "inNumbers", "labelOf", "levelName", "levelOf", "looks", "lowest", "mine",
+      "nameOf", "namesOf", "pieces", "reached", "readPosition", "saysOf", "search", "shelves", "squares", "translate", "typesLike", "within"
+    ]}},
     {"includes": ["play/growth.html", "play/growth.js"], "javascript": {"globals": ["LOCALES", "T", "lang", "translate"]}}
   ]
 }

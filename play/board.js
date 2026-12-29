@@ -32,6 +32,8 @@ function after(fen, move) {
 class Board {
   // `played` gets the text of the move that the clicks choose.
   constructor(element, played) { this.element = element; this.played = played; this.picks = null; this.still = Promise.resolve(); }
+  // Several captures end on this square. A page can say here that the board now asks for the way.
+  unsure(square) {}
 
   // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
@@ -108,7 +110,7 @@ class Board {
   draw() {
     const {fen, legal, last, below, hint} = this.now, at = pieces(fen), picks = this.picks;
     const marked = last ? squares(last) : [], can = new Set(legal.map(m => m.slice(0, 2)));
-    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], p.path.at(-1)]).filter(Boolean));
+    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], picks.asked ? null : p.path.at(-1)]).filter(Boolean));
     const here = picks && picks[0].path[picks[0].at];
     const keep = document.activeElement?.dataset?.sq;
     if (this.motion && this.motion.below !== below) this.rest();
@@ -134,7 +136,7 @@ class Board {
     }));
     const coming = this.motion && this.element.querySelector(`[data-sq=${this.motion.end}] .p`);
     if (coming) coming.style.visibility = "hidden";
-    if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+    if (keep) this.element.querySelector(`[data-sq=${keep}]`)?.focus();
     this.point(this.pointed);
   }
 
@@ -152,10 +154,13 @@ class Board {
     if (this.picks) {
       const done = this.picks.find(p => p.path[p.at] === name && p.at === p.path.length - 1);
       if (done) return this.make(done.text);
-      const next = this.picks.flatMap(p => p.path[p.at + 1] === name ? [{...p, at: p.at + 1}]
-        : p.path.at(-1) === name ? [{...p, at: p.path.length - 1}] : []);
+      // The end is enough for a capture, unless another one ends there, too, and takes other pieces. Then the way has to be
+      // shown square by square: a guess could lose the game.
+      const {asked} = this.picks, step = p => p.path[p.at + 1] === name, end = p => p.path.at(-1) === name, onWay = asked && this.picks.some(step);
+      if (!onWay && this.picks.filter(end).length > 1) { this.picks.asked = true; this.draw(); return this.unsure(name); }
+      const next = this.picks.flatMap(p => step(p) ? [{...p, at: p.at + 1}] : end(p) && !onWay ? [{...p, at: p.path.length - 1}] : []);
       if (next.length === 1) return this.make(next[0].text);
-      if (next.length) { this.picks = next; return this.draw(); }
+      if (next.length) { this.picks = Object.assign(next, {asked}); return this.draw(); }
     }
     const own = legal.filter(m => m.startsWith(name));
     this.picks = own.length ? own.map(text => ({text, path: squares(text), at: 0})) : null;
@@ -166,22 +171,17 @@ class Board {
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
 const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 
+// Every browser has its own words for a lost connection, but all of them throw a TypeError. What stands before the server says
+// that it is late or down, and not in JSON.
+const reached = answer => answer.catch(error => {
+  throw error instanceof TypeError ? new Error("The server cannot be reached. Please try again.") : error instanceof SyntaxError ? new Error("The server does not answer.") : error;
+});
+
 async function ask(path, body, signal) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
-  const answer = await r.json();
+  const r = await reached(fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal}));
+  const answer = await reached(r.json());
   if (!r.ok) throw new Error(answer.error);
   return answer;
-}
-
-function listMoves(element, moves, startsBlack=false) {
-  if (startsBlack && moves.length) moves = ["…", ...moves];
-  element.replaceChildren(...moves.flatMap((m, i) => {
-    const cell = document.createElement("div"); cell.textContent = m;
-    if (i % 2) return [cell];
-    const n = document.createElement("span"); n.textContent = i / 2 + 1 + ".";
-    return [n, cell];
-  }));
-  element.scrollTop = 1e6;
 }
 
 // An error for people to read. `text` says it again when the language of the page has changed.
@@ -223,7 +223,9 @@ function readPosition(text) {
   if (!/^[WB]:[WB][^:]*:[WB][^:]*(:[HF]\d+)*$/i.test(fen)) return null;
   const sides = {W: [], B: []};
   for (const part of fen.split(":").slice(1, 3)) {
-    for (const item of part.slice(1).split(",").filter(Boolean)) {
+    // Other programs write neighbours as a range: 9-12, or K9-12.
+    const items = part.slice(1).split(",").flatMap(item => { const [, king, from, to] = /^(K?)(\d{1,2})-(\d{1,2})$/i.exec(item) ?? []; return from ? Array.from({length: Math.max(0, to - from + 1)}, (_, i) => king + (+from + i)) : item || []; });
+    for (const item of items) {
       const [, king, square] = /^(K?)([a-h][1-8]|[1-9]|[12]\d|3[0-2])$/i.exec(item) || [];
       if (!square) throw fault(() => T("“{item}” is not a square. Squares are written like c3, and kings like Kc3.", {item}));
       sides[part[0].toUpperCase()].push((king ? "K" : "") + (/^\d/.test(square) ? field(+square) : square.toLowerCase()));

@@ -13,19 +13,25 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 PLAY = HERE.parent
 OUT = HERE / 'target/site'
+sys.path.insert(0, str(PLAY))
+import library
 # Vercel runs this command before it deploys anything, and stops when it fails.
 REFUSED = {'buildCommand': 'echo "This build has stand-ins and is only for tests" && exit 1'}
 
 
 def linked(page):
     """The page with ways to online play and to the count of positions, which only the website has."""
-    puzzles = '<a href="/puzzles"'
-    assert page.count(puzzles) == 1
-    return page.replace(puzzles, '<a href="/online">Online</a>' + puzzles).replace('</nav>', '<a href="/growth">Growth</a></nav>')
+    rows = page.count('</nav>')  # the puzzles have two views, each with its row of links
+    assert rows, '</nav>'
+    for a, b in [('<a href="/puzzles"', '<a href="/online">Online</a><a href="/puzzles"'), ('</nav>', '<a href="/growth">Growth</a></nav>')]:
+        assert page.count(a) == rows, a
+        page = page.replace(a, b)
+    return page
 
 
 def build(stand_ins=False):
@@ -47,6 +53,7 @@ def build(stand_ins=False):
     # The composer of puzzles goes to the browser, so its messages must not name folders of this machine, wherever this one is.
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown'],
                    cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=. --remap-path-prefix={PLAY.parent}=.'))
+    shutil.rmtree(OUT/'public', ignore_errors=True)  # all of it is served, so nothing of an older build may stay
     for folder in ('api','public','private'):
         (OUT/folder).mkdir(parents=True, exist_ok=True)
     if stand_ins:  # first of all, in case that the build stops half-way over a real one
@@ -58,26 +65,22 @@ def build(stand_ins=False):
         data = {} if stand_ins and asset == 'book' else json.loads(source.read_text())
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
     shutil.copyfile(HERE/'composer/target/wasm32-unknown-unknown/release/composer.wasm', OUT/'public/composer.wasm')
-    puzzles = json.loads((PLAY.parent/'puzzles/puzzles.json').read_text())
-    (OUT/'public/puzzles.json').write_text(json.dumps(
-        [{k: p[k] for k in ('id','fen','moves','ideas','length','locked')} for p in puzzles], separators=(',',':')))
-    page = (PLAY/'puzzles.html').read_text()
-    for a, b in [('ask("/list", {})', 'fetch("/puzzles.json").then(r => r.json()).then(puzzles => ({puzzles, ratings: null}))'),
-                 ('ms: 400', 'nodes: 25000')]:
-        assert page.count(a) == 1
-        page = page.replace(a, b)
-    (OUT/'public/puzzles.html').write_text(linked(page))
-    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','composer.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
+    (OUT/'public/library').mkdir()
+    for name, content in library.files(library.sources()).items():
+        (OUT/f'public/library/{name}.json').write_text(json.dumps(content, separators=(',',':')))
+    (OUT/'public/puzzles.html').write_text(linked((PLAY/'puzzles.html').read_text()))
+    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
-    page = (PLAY/'index.html').read_text().replace('{{OPPONENT}}',release['name'] + (' (stand-ins)' if stand_ins else '') + '</span> · <span>Endgames by principle, no tables')
-    page = page.replace('id="prove"', 'id="prove" hidden')
+    page = (PLAY/'index.html').read_text()
     # The website has no prover: play.py starts it as a program beside the engine.
-    assert page.count('id="proving"') == 1
-    page = page.replace('id="proving"', 'id="proving" hidden')
-    a, b = page.index('<label>Engine thinks'), page.index('</select></label>',page.index('<label>Engine thinks'))
+    for a, b in [('{{OPPONENT}}', release['name'] + (' (stand-ins)' if stand_ins else '') + '</span> · <span>Endgames by principle, no tables'),
+                 ('id="prove"', 'id="prove" hidden'), ('id="proving"', 'id="proving" hidden'), ('ms:+$("ms").value', 'nodes:+$("ms").value')]:
+        assert page.count(a) == 1, a
+        page = page.replace(a, b)
+    assert page.count('<label>Engine thinks') == 1, '<label>Engine thinks'
+    a, b = page.index('<label>Engine thinks'), page.index('</select>',page.index('<label>Engine thinks'))
     page = page[:a]+'''<label>Search nodes<select id="ms"><option value="25000">25,000</option>
       <option value="100000">100,000</option><option value="500000" selected>500,000</option>'''+page[b:]
-    page = page.replace('ms:+$("ms").value', 'nodes:+$("ms").value')
     (OUT/'public/index.html').write_text(linked(page))
     for asset in ('gif.mjs','online.mjs'):
         shutil.copyfile(HERE/asset, OUT/'api'/asset)
@@ -92,6 +95,9 @@ def build(stand_ins=False):
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
                      dict(source='/growth',destination='/growth.html'), dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
                   + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])
+    # Vercel compresses JSON by itself, and a browser asks each time whether a file has changed. A part of the puzzles hardly ever
+    # does, so it is kept for a day; puzzles.js asks again for one that it misses.
+    config['headers'] = [dict(source='/library/:part(\\d+).json', headers=[dict(key='Cache-Control', value='public, max-age=86400')])]
     if stand_ins:
         config = {**REFUSED, **config}
         subprocess.run(['node', HERE/'stand-in-book.mjs'], check=True)

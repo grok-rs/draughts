@@ -81,11 +81,26 @@ behind links are written on the server, which has its letters from `wasm/letters
 
 ## Puzzles
 
-`/puzzles` has the [collection](../puzzles) and *Make a new puzzle*. That runs the composer in the browser, in up to four
+`/puzzles` shows an easy puzzle at once, and has a library: puzzles by type, and all of them with filters, a search and an order.
+A puzzle that is solved without help earns a king, with a hint or the solution a man. *Again* finds those with a man. All of this,
+favourites and new puzzles are kept in the browser, by position. Every view has an address: `#41` is a puzzle,
+`#boards?type=lock&level=2,3` a selection and `#12?type=lock` a puzzle of a selection.
+
+[`library.py`](library.py) turns `puzzles/collection.jsonl` and its parts `collection-2.jsonl`, `collection-3.jsonl` and so on, or
+`puzzles/puzzles.json` while there is none of them, into what the page loads from `/library/`: `index.json` with everything that
+filters need, 24 KB for a thousand puzzles after compression, and the solutions in parts of fifty. `play.py` does it when a file has changed, and the website when it is built. With 20,000 puzzles
+that takes two seconds and a search 10 ms. [`library.js`](library.js) reads and searches the index, [`types.js`](types.js) has the
+types and what they mean in all languages, and `puzzles.js` is the page. The server is asked once for each move of White, and once after a wrong one.
+
+*Make a new puzzle* runs the composer in the browser, in up to four
 workers: `wasm/composer` as WebAssembly, without a network or endgame tables. It takes ten seconds, and about half a minute
 or more for puzzles of six moves. Each has a proof that there is no second solution, like those of the collection. To make
-that possible within seconds without tables, only puzzles count in which every other move leaves Black clearly ahead. New
-puzzles are kept in the browser. The local page needs `python3 play/wasm/build.py` once.
+that possible within seconds without tables, only puzzles count in which every other move leaves Black clearly ahead. If the
+module has `types()`, a JSON list of the types that it can aim at, the page asks which one, and `start(seed, shortest, wanted)`
+gets its place in that list, from 1. The local page needs `python3 play/wasm/build.py` once, and only there puzzles get stars.
+
+`node play/test_puzzles.mjs` compares every filter with a plain count, and tests addresses, progress and the search. It fails
+when the crate in `puzzles` has a type without a name and a meaning in `types.js`, and `test_words.mjs` when a language lacks them.
 
 ## Independent checks
 
@@ -193,6 +208,7 @@ python3 play/wasm/check-native.py
 node play/wasm/check-pages.mjs
 node play/test_online.mjs
 node play/test_words.mjs
+node play/test_puzzles.mjs
 ```
 
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
