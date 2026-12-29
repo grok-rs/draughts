@@ -7,6 +7,7 @@ logic. Tests that run the real engine need it built (`cargo build --release` in
 `shashki` and in `lab/selfplay`) and are skipped otherwise.
 """
 
+import itertools
 import json
 import os
 import random
@@ -14,6 +15,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # small matrices, and other programs need the cores
@@ -248,6 +250,8 @@ def test_weights_stay_within_the_engine_and_averages_follow(tmp_path):
     nets.average_over(0.1)
     nets.export([tmp_path / str(i) for i in range(3)])  # would refuse weights beyond the limits
     assert nets.weights[2][0].abs().sum(0).max() > 499
+    for i, average in enumerate(nets.average[0]):  # they are what is written, not the last weights
+        assert (np.load(tmp_path / f"{i}.npz")["columns"] == average.numpy()).all()
     start = nets.initial(1)[0]
     assert torch.allclose(nets.average[0][2], nets.weights[0][2])
     assert torch.allclose(nets.average[0][1], start + 0.2 * (nets.weights[0][1] - start), atol=1e-6)
@@ -303,6 +307,21 @@ def test_export_rejects_what_the_engine_cannot_hold(tmp_path):
         export(width=1024, output=1.4)
 
 
+def test_the_learning_rate_falls():
+    """The same gradient moves the weights by LR at the beginning and by LR_END at the end."""
+    torch = pytest.importorskip("torch")
+
+    rates = {"LR": 0.001, "LR_END": 0.00001}
+    for progress, rate in zip((0.0, 1.0), rates.values()):
+        nets = group({"HIDDEN": 64, "WEIGHT_DECAY": 0, **rates})
+        before = [w.detach().clone() for w in nets.weights]
+        for w in nets.weights:
+            w.grad = torch.ones_like(w)
+        nets.step(progress, 1)
+        for old, new in zip(before, nets.weights):
+            assert (old - new).mean().item() == pytest.approx(rate, rel=0.02)
+
+
 def test_score_unit_is_recovered():
     rng = np.random.default_rng(1)
     score = rng.normal(0, 200, 200_000)
@@ -318,7 +337,9 @@ def test_data_is_split_and_scaled(tmp_path):
     assert data.size == 990 and len(data.validation["white"]) == 10
     records = np.fromfile(tmp_path / "a", harness.RECORD)
     assert (data.white.numpy().view(np.uint32) == records["white"][:990]).all()
-    assert set(data.points.tolist()) == {0.0, 0.5, 1.0}
+    # A win is a point and a loss none, and whoever the search sees ahead has the better chance.
+    assert (data.points.numpy() == (records["result"][:990] + 1) / 2).all() and len(set(data.points.tolist())) == 3
+    assert (np.sign(data.chance.numpy() - 0.5) == np.sign(records["score"][:990])).all()
 
 
 def test_positions_from_searches_are_only_for_recipes_that_ask(tmp_path):
@@ -809,9 +830,15 @@ def test_the_smoke_test_visits_every_kind_of_task(session, monkeypatch, tmp_path
     worker.smoke(tmp_path / "smoke", [])
 
 
-def test_the_search_is_tuned_by_any_number_of_sessions(session, tmp_path):
+def test_the_search_is_tuned_by_any_number_of_sessions(session, tmp_path, monkeypatch):
+    # The estimate follows from the games, the names of the batches and the seconds in which they end. With luck in any of
+    # them it misses the limits below once in some hundred runs.
+    random.seed(1)
+    seconds = itertools.count(int(time.time()))
+    monkeypatch.setattr(time, "time", lambda: float(next(seconds)))
     w = session
-    other = worker.Worker(w.hub, FakePrograms(), tmp_path / "other", 10, [])
+    w.session = "a"
+    other = worker.Worker(w.hub, FakePrograms(), tmp_path / "other", 10, [], session="b")
     other.run_recipe = None
     config = json.loads(w.hub.read("config.json")) | {"tune_pairs": 20_000, "tune_batch_pairs": 100, "tune_max_pairs": 9000}
     w.hub.put({"config.json": json.dumps(config).encode(), "tunes/0001.request": b'{"names": null}'}, "")
