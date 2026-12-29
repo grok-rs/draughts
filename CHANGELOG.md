@@ -22,6 +22,7 @@ Nothing at the moment.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** in a library, a search whose report sets the stop flag ends at once. Before, it could go on for 1,024 positions.
 
 ## 29 December 2026
 

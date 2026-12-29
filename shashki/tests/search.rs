@@ -139,6 +139,21 @@ fn the_stop_flag_ends_the_search() {
     assert!(last.depth >= 5);
 }
 
+/// Set by the report of a depth, it ends the search there: nothing of the next one is begun.
+#[test]
+fn a_report_ends_the_search_at_once() {
+    let mut engine = Engine::new(&Options::default()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let limits = Limits { stop: Some(stop.clone()), ..Default::default() };
+    for depth in 1..=8 {
+        engine.new_game();
+        let told = engine.go(&limits, |info| stop.store(info.depth >= depth, Relaxed));
+        engine.new_game();
+        let same = engine.go(&Limits::depth(depth), |_| {});
+        assert_eq!((told.depth, told.nodes, told.score, told.pv), (depth, same.nodes, same.score, same.pv));
+    }
+}
+
 /// Material in hundredths of a man for the side to move, searched full width
 /// without any pruning rule: captures are always resolved.
 fn plain(p: &Position, depth: u32, mut alpha: i32, beta: i32) -> i32 {

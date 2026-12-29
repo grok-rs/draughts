@@ -32,7 +32,7 @@ const SMALL: (usize, usize, u64, u32) = (2, 2, 1000, 12);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rules {
     pub nodes: u64,
-    /// Positions from each search, and the nodes for each.
+    /// Positions from each search, and about how many nodes for each.
     pub visited: usize,
     pub visited_nodes: u64,
     /// Fewest and most random moves of an opening.
@@ -43,7 +43,7 @@ pub struct Rules {
     pub tables_end: u32,
     /// Percent of the games that start from an ending.
     pub endings: u64,
-    /// In those games: up to so many nodes for a visited position in doubt.
+    /// In those games: about so many nodes for a visited position in doubt.
     pub ending_doubt: u64,
 }
 
@@ -273,15 +273,19 @@ impl Player {
     }
 }
 
-/// The score of a search with `nodes`, or with up to `doubt` if it needs them.
+/// The score of a search with `nodes`, or with `doubt` if it needs them. It ends after a depth: with a limit alone a
+/// quarter of the nodes, and a seventh of those in doubt, went into a last depth that was not finished.
 fn judged(judge: &mut Engine, board: Board, nodes: u64, doubt: u64) -> Info {
     let stop = Arc::new(AtomicBool::new(false));
-    let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(nodes.max(doubt)) };
+    // Twice as many, for a depth that takes far longer than those before.
+    let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(nodes.max(doubt).saturating_mul(2)) };
     judge.set_position(Position { board, side: Color::White, quiet_plies: 0 }, &[]);
     judge.go(&limits, |info| {
-        // From half of the nodes on another depth would hardly be finished.
         let clear = doubt > nodes && info.nodes >= nodes / 2 && !DOUBT.contains(&info.score.abs());
-        stop.store(clear || is_decisive(info.score), Relaxed);
+        // No new depth after this. Compared with searches of 200,000 nodes and more, labels are as good as with a limit
+        // alone, for 20% fewer nodes, and for 7% fewer in doubt. There 11/20 would be too early.
+        let spent = info.nodes >= if doubt > nodes { doubt / 20 * 13 } else { nodes / 20 * 11 };
+        stop.store(clear || spent || is_decisive(info.score), Relaxed);
     })
 }
 
@@ -543,30 +547,33 @@ mod tests {
         assert!(starts.iter().collect::<HashSet<_>>().len() + 1 >= starts.len());
     }
 
-    /// More nodes only where they are needed, and without `doubt` the old number.
+    /// More nodes only where they are needed, and none for a depth that is not finished.
     #[test]
     fn doubt_takes_more_nodes() {
         let mut engine = Engine::new(&Options { hash_kb: 128, ..Default::default() }).unwrap();
         let mut random = Random(8);
-        let (mut long, mut short) = (0, 0);
+        let (mut long, mut short, mut cut) = (0, 0, 0);
         for _ in 0..400 {
             let board = own_view(&placement(&mut random));
             if has_capture::<White>(&board) || !has_quiet::<White>(&board) {
                 continue;
             }
-            engine.new_game();
-            assert!(judged(&mut engine, board, 500, 0).nodes <= 501);
-            engine.new_game();
-            let info = judged(&mut engine, board, 500, 5000);
-            assert!(info.nodes <= 5001);
-            if info.nodes == 5000 {
-                long += 1;
-            } else {
-                assert!(!DOUBT.contains(&info.score.abs()), "{info:?}");
-                short += 1;
+            for (doubt, most, enough) in [(0, 1000, 275), (5000, 10_000, 3250)] {
+                engine.new_game();
+                let info = judged(&mut engine, board, 500, doubt);
+                assert!(info.nodes <= most);
+                if info.nodes >= enough {
+                    long += (doubt > 0) as u32;
+                } else {
+                    assert!(is_decisive(info.score) || doubt > 0 && !DOUBT.contains(&info.score.abs()), "{info:?}");
+                    short += (doubt > 0) as u32;
+                }
+                engine.new_game();
+                engine.set_position(Position { board, side: Color::White, quiet_plies: 0 }, &[]);
+                cut += (engine.go(&Limits::depth(info.depth), |_| {}).nodes != info.nodes) as u32;
             }
         }
-        assert!(long > 20 && short > 20, "{long} {short}");
+        assert!(long > 20 && short > 20 && cut < 5, "{long} {short} {cut}");
     }
 
     /// Tables of three pieces in a folder that `use_them` may read.

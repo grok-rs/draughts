@@ -382,6 +382,10 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             }
             let nodes = self.shared.nodes.0.load(Relaxed) + self.nodes - self.flushed;
             report(Iteration { depth, nodes, best: &list[0] });
+            // The report may have asked for the end. The next look would come up to `CHECK_INTERVAL` nodes into another depth.
+            if self.shared.cancel.is_some_and(|flag| flag.load(Relaxed)) {
+                break;
+            }
             if let Some(pace) = &mut pace {
                 let limit = pace.after(nodes, list[0].mv, score, self.budget.nodes);
                 if limit == 0 || list.len() == 1 {

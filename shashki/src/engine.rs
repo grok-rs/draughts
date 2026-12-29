@@ -31,9 +31,9 @@ pub struct Limits {
     /// Remaining time and increment of the side to move; the engine decides
     /// how much of it to spend.
     pub clock: Option<(Duration, Duration)>,
-    /// The search ends soon after this flag is set, from any thread or from
-    /// the report. The engine never changes it: one that is set already ends
-    /// the search as soon as there is a move to play.
+    /// The search ends soon after this flag is set from any thread, and at once
+    /// if the report sets it. The engine never changes it: one that is set
+    /// already ends the search as soon as there is a move to play.
     pub stop: Option<Arc<AtomicBool>>,
 }
 

@@ -54,7 +54,7 @@ usage: selfplay generate --out FILE [options]
   --network FILE     network to play with, default the hand-written evaluation
   --seed N           any 64-bit number; different seeds give different games, default 1
   --visited N        positions from each search, besides that of the game, default 0
-  --visited-nodes N  search nodes for each of them, default 2000
+  --visited-nodes N  search nodes for each of them, about, default 2000
   --tables-end N     a game with N pieces or fewer ends with the result of the tables, default 0
   --plies A-B        random moves of an opening, default 10-16
   --level N          an opening is played if a search scores it below N, default 400
@@ -64,7 +64,7 @@ usage: selfplay generate --out FILE [options]
                      again; may be repeated
   --endings N        percent of the games that start from an ending found by searches of
                      the others, default 0; needs --visited
-  --ending-doubt N   in those games: search nodes for visited positions that seem neither
+  --ending-doubt N   in those games: about N nodes for visited positions that seem neither
                      drawn nor decided, default as many as for the others
   --small FILE       also boards of few pieces, about 4 a game, as `selfplay teacher
                      --distance` has them; needs --tables
