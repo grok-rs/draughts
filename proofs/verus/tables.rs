@@ -123,7 +123,7 @@ const fn entry(sq: u32, line: usize, occ: u32) -> /*@*/(e: /*@*/LineEntry/*@*/)/
 
 //@{
 /// `exposed` from the first square on.
-spec fn exposed_from(occ: u32, d: int, t: int) -> Option<int> {
+pub open spec fn exposed_from(occ: u32, d: int, t: int) -> Option<int> {
     if !contains(occ, t) {
         exposed(occ, d, t)
     } else {
@@ -135,11 +135,11 @@ spec fn exposed_from(occ: u32, d: int, t: int) -> Option<int> {
 }
 
 /// How the engine looks at a single square.
-spec fn tested(m: u32) -> bool {
+pub open spec fn tested(m: u32) -> bool {
     forall|t: u32| t < 32 ==> (m & #[trigger] (1u32 << t) == 0) == !contains(m, t as int)
 }
 
-proof fn squares_one_by_one(m: u32)
+pub proof fn squares_one_by_one(m: u32)
     ensures
         tested(m),
 {

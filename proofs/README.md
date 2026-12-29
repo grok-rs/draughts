@@ -21,6 +21,7 @@ coordinates, and knows nothing about the engine.
 | `Geometry` | One diagonal step is the same bit rotation on every square. The formulas for quiet moves and first jumps of men agree with the rules on **every** board, and so does the shortcut for "can this jump go on?" |
 | `Lines` | King moves and king captures read from the tables are those of the rules, for every occupancy. No two occupancies of a line share a slot, and no lookup leaves its block |
 | `Link` | The rules that the Rust text is proved to follow are those of `Rules.lean`: the same legal moves, the same positions after them, the same start |
+| `Paths` | The way of a move, which its text spells out: `d2:g5:d8:a5:d2`. Every legal move has one that follows the rules at every jump, every such way is a legal capture, and a complete text names one move only. The ways that the Rust text is proved to write are these |
 | `Road` | Why a lone king on the main road draws. A piece on a1 or h8 is never taken. While White keeps off the road the lone king walks from corner to corner for ever, and a white piece that steps onto it can be taken at once. No piece on an edge square is ever taken. For every board and any number of pieces |
 | `Crown` | Against a single enemy piece a king is never worse than a man on the same square, draws by a number of moves left aside; with two enemy pieces it can be |
 | `Length` | How long a game can be: captures and moves of men run out |
@@ -44,6 +45,10 @@ For every board without two pieces on one square or a man on its own last rank, 
 - The tables hold the right entries, with `pext` and with multipliers alike. The unchecked read in `line_entry` stays
   within the table, and `MoveList` never reads memory it has not written.
 - None of these functions overflows, reads outside an array or runs forever.
+- `path` in `paths.rs` gives the landing squares of a legal move in an order that the rules allow, and always finds one.
+  `find_path`, with which a text is read, tries every such way before it gives up. The engine once wrote a wrong order: in
+  `W:WKd2:Bb4,f4,Kc5,Kc7,Ke7` the move `d2:g5:d8:a5:d2` came out as `d2:a5:d8:g5:d2`, but from g5 the king has to land on
+  e3 and take c5 too. The moves were right, tests compared only those, and nothing was proved about texts.
 - `verdict` in `game.rs` gives a draw exactly when the rules 7.2.3 to 7.2.8 say so, read from the history of the game,
   and gives the right reason. `game.rs` states the rules the way an arbiter counts: the same position three times;
   15 moves each of kings that take nothing; 30 or 60 moves with the same pieces and kings on both sides; five moves of
@@ -52,7 +57,7 @@ For every board without two pieces on one square or a man on its own last rank, 
   see `IDF.md`. `fifteen_moves_of_kings` proves that `quiet_plies` reaches 30 just when the last 30 plies were king moves
   without captures, in a game started with a fresh clock.
 
-The files `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs` and `movegen.rs` in `verus/` hold the engine's functions
+The files `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs`, `movegen.rs`, `paths.rs` and `game.rs` in `verus/` hold the engine's functions
 word for word, with proof text in marked places. `check.py` takes the marked text out and compares the rest with
 `../shashki/src`, token by token, so the engine cannot change without the proof noticing. The engine itself knows
 nothing of Verus and has no dependencies. `generate` in `movegen.rs` is the main theorem.
@@ -61,7 +66,7 @@ Verus cannot read Lean, so `rules.rs` states the rules a second time. `to_lean.p
 `Shashki/VerusRules.lean`, and `Shashki/Link.lean` proves that both say the same for all positions with at most twelve
 pieces a side, which `is_valid` also makes sure of and moves keep. Together: the engine's Rust text follows `Rules.lean`.
 
-`check.py --bugs` plants 32 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
+`check.py --bugs` plants 34 bugs into these functions, one at a time, such as a king that takes a piece twice. Verus
 accepts none of the results.
 
 ## What is taken on trust
@@ -81,6 +86,7 @@ accepts none of the results.
 
 - That 256 places are enough for all captures. Rust checks the index, so a longer list would stop the program, not
   corrupt it. The most a search for such positions found is 68. For quiet moves the bound is proved in Lean.
+- The letters of a text: how squares become `c3` and back, and what `parse_move` does when squares are missing.
 - The wording of `draw` and `result`, which only turn the proved verdict into words.
 - Search, evaluation and endgame tables, with the `unsafe` code they contain. Proofs cannot say how strong a program is.
 

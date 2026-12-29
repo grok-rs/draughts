@@ -51,7 +51,8 @@ theorem one_less {n : Nat} (h : n > 0) : nat ((n : Int) - 1) < n := by
 macro "recursion_ends" : tactic => `(tactic| first
   | (apply room_shrinks <;> assumption)
   | (apply Prod.Lex.left; apply one_less; assumption)
-  | (apply Prod.Lex.right; decide))
+  | (apply Prod.Lex.right; decide)
+  | (apply dropFirst_shorter; assumption))
 
 def slides (occ : U32) (d : Int) (s : Int) (t : Int) : Prop :=
   if _h : ((0 ≤ d ∧ d < 4) ∧ (0 ≤ s ∧ s < 32)) then (match _h : (step d s) with | some u => (∃ _ : (¬ (contains occ u)), ((t = u) ∨ (slides occ d u t))) | none => False) else anything
@@ -149,6 +150,14 @@ def robbed (before : U32) (after : U32) (a : Act) : Prop :=
 def crowned (before : U32) (after : U32) (a : Act) : Prop :=
   (∀ (s : Int), ((0 ≤ s ∧ s < 32) → ((contains after s) = (if (s = a.«end».to) then a.«end».king else (((contains before s) ∧ (s ≠ a.«from»)) ∧ (¬ (contains a.«end».taken s)))))))
 end
+
+def leads (h : Hunt) (king : Prop) (taken : U32) (s : Int) (path : List Int) (e : End) : Prop :=
+  (if (can_jump h king taken s) then (∃ _ : ((List.length path) > 0), (∃ (d : Int), (∃ _ : (∃ _ : (∃ _ : (0 ≤ d ∧ d < 4), ((victim h king taken s d) ≠ none)), (may_land h king taken d (get (victim h king taken s d)) (first path))), (leads h (king ∨ (contains h.last (first path))) (taken ||| (bit (get (victim h king taken s d)))) (first path) (dropFirst path) e)))) else (∃ _ : (∃ _ : ((List.length path) = 0), (taken ≠ 0)), (e = ({ to := s, taken := taken, king := king } : End))))
+termination_by ((List.length path))
+decreasing_by all_goals recursion_ends
+
+def names (b : Pieces) (white : Prop) (a : Act) (path : List Int) : Prop :=
+  (if (a.«end».taken = 0) then (((List.length path) = 1) ∧ ((first path) = a.«end».to)) else (leads (hunt b white a.«from») (contains b.kings a.«from») 0 a.«from» path a.«end»))
 
 def fine (b : Pieces) : Prop :=
   (((b.white &&& b.black) = 0) ∧ ((b.kings &&& (~~~(b.white ||| b.black))) = 0) ∧ (((b.white &&& (~~~b.kings)) &&& WHITE_PROMOTES) = 0) ∧ (((b.black &&& (~~~b.kings)) &&& BLACK_PROMOTES) = 0))

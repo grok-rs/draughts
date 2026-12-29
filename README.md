@@ -32,7 +32,7 @@ nobody knows yet.
 | Question | Short answer |
 |---|---|
 | [**Can it teach itself?**](#how-it-learns) | Yes. Six networks became champion one after the other, from 16 to 24 December 2026. The last one learned from 302 million positions, none from games of people, and takes 71 of 100 points from the same engine with the hand-written evaluation it all began with (**+152 ± 14 Elo**) |
-| [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 32 bugs planted on purpose, none got through |
+| [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 34 bugs planted on purpose, none got through |
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
 | [**Can it play endings?**](#endings-what-it-had-to-be-taught) | Not from its own games alone: champion 5 caught a lone king with three in 8 of 500 hard starts. Today the engine wins **all of 312** hard won endings of four and five pieces with 3.2 million positions a move, 92% of them by the shortest way. With 25,000 it still lets 22 of 3,120 go |
@@ -240,10 +240,10 @@ flowchart LR
 ```
 
 Only the first arrow is a person's word, and the tools themselves are [taken on trust](proofs/README.md#what-is-taken-on-trust).
-A proof that accepts everything would be worthless, so `check.py --bugs` plants 32 bugs, one at a time. Verus rejects them all.
+A proof that accepts everything would be worthless, so `check.py --bugs` plants 34 bugs, one at a time. Verus rejects them all.
 
 <details>
-<summary><b>Eight of the 32 bugs</b></summary>
+<summary><b>Eight of the 34 bugs</b></summary>
 <br>
 
 | In | What was broken | What it would do |

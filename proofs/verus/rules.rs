@@ -255,6 +255,30 @@ pub open spec fn crowned(before: u32, after: u32, a: Act) -> bool {
     }
 }
 
+// ---- The way of a move, for its text ----
+
+/// `path` holds the landing squares of a capture that has come to `s` and ends like `e`.
+pub open spec fn leads(h: Hunt, king: bool, taken: u32, s: int, path: Seq<int>, e: End) -> bool
+    decreases path.len(),
+{
+    if can_jump(h, king, taken, s) {
+        path.len() > 0 && exists|d: int| 0 <= d < 4 && #[trigger] victim(h, king, taken, s, d) is Some
+            && may_land(h, king, taken, d, victim(h, king, taken, s, d)->0, path.first())
+            && leads(h, king || contains(h.last, path.first()), taken | bit(victim(h, king, taken, s, d)->0), path.first(), path.drop_first(), e)
+    } else {
+        path.len() == 0 && taken != 0 && e == End { to: s, taken, king }
+    }
+}
+
+/// The squares that the text of a move names after the one it starts from: every landing square of a capture.
+pub open spec fn names(b: Pieces, white: bool, a: Act, path: Seq<int>) -> bool {
+    if a.end.taken == 0 {
+        path.len() == 1 && path.first() == a.end.to
+    } else {
+        leads(hunt(b, white, a.from), contains(b.kings, a.from), 0, a.from, path, a.end)
+    }
+}
+
 // ---- The recursions above end ----
 
 /// Every step is on the board, can be taken back and comes nearer to the edge.
