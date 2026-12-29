@@ -1,27 +1,31 @@
-//! Composes combinations for Russian draughts.
+//! Composes puzzles for Russian draughts, by type.
 //!
 //! ```text
-//! puzzles compose [--minutes 2] [--threads 4] [--seed 1] [--count 24] [--tables DIR] [--out FILE]
-//!                 [--ideas "lock,Turkish strike"] [--pieces 0] [--shortest 4] [--longest 14] [--kings yes|no]
-//! puzzles harden FILE... [--minutes 10] [--threads 4] [--pieces 14] [--network FILE] [--out FILE]
-//! puzzles solve FEN [--tables DIR]
+//! puzzles fill [--minutes 2] [--threads 4] [--seed 1] [--out new.jsonl] [--floor 50] [--hard 0.2]
+//!              [--quiet 0.5] [--network FILE] [--tables DIR] [--types "lock, quiet move + king given"] [--shortest 3] [--pieces 0]
+//!              [--kings yes|no]
+//! puzzles join COLLECTION PART... [--floor 50] [--ceiling 500] [--threads 4] [--tables DIR]
+//! puzzles rate FILE --network FILE
+//! puzzles harden FILE... [--minutes 10] [--threads 4] [--pieces 14] [--count 5] [--network FILE] [--out hardest.jsonl]
+//! puzzles solve FEN [--network FILE] [--tables DIR]
 //! ```
 //!
-//! White moves and wins: every black piece is taken or locked, whatever Black answers. Each puzzle that is written has
-//! exactly one winning move at each step of its solution, which is proved, and loses its solution if any piece is taken
-//! off the board.
+//! White moves and wins: every black piece is taken or locked, whatever Black answers, or every move that Black has left
+//! loses. Each puzzle that is written has exactly one winning move at each step of its solution, which is proved.
 
-use puzzles::compose::{self, Composer, Puzzle, alike};
+use puzzles::check::Checker;
+use puzzles::collection::{self, Collection};
+use puzzles::compose::{Composer, LONGEST, Order, Puzzle, STOPPED};
+use puzzles::fill::Plan;
+use puzzles::rating::Rater;
 use puzzles::refute::{ATTEMPTS, Judge};
-use puzzles::{ideas, solve, texts, white_to_move};
-use shashki::{Board, Color, Engine, Limits, Network, Options, Position, Tables};
+use puzzles::types::{ALL, Types};
+use puzzles::{position, texts};
+use shashki::{Color, Network, Position, Tables};
 use std::collections::HashMap;
-use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// How long one composer follows its own ideas.
-const LIFE: Duration = Duration::from_secs(40);
 
 struct Arguments(HashMap<String, String>, Vec<String>);
 
@@ -43,6 +47,16 @@ impl Arguments {
     fn number<T: std::str::FromStr>(&self, name: &str, default: T) -> T {
         self.0.get(name).map_or(default, |v| v.parse().unwrap_or_else(|_| fail(&format!("--{name}: not a number: {v}"))))
     }
+    fn text(&self, name: &str, default: &str) -> String {
+        self.0.get(name).cloned().unwrap_or_else(|| default.into())
+    }
+    fn tables(&self) -> Option<Arc<Tables>> {
+        let tables = Tables::open(self.text("tables", "../shashki/db"));
+        tables.map_err(|e| eprintln!("without endgame tables ({e}); fewer puzzles can be proved")).ok().map(Arc::new)
+    }
+    fn network(&self) -> Option<Arc<Network>> {
+        self.0.get("network").map(|f| Arc::new(Network::load(f).unwrap_or_else(|e| fail(&format!("{f}: {e}")))))
+    }
 }
 
 fn fail(why: &str) -> ! {
@@ -50,252 +64,178 @@ fn fail(why: &str) -> ! {
     std::process::exit(2)
 }
 
-/// How far the engine has to look, without tables, until it plays the first move and sees that it wins.
-fn difficulty(p: &Puzzle, engine: &mut Engine) -> (i32, u32, u64) {
-    engine.new_game();
-    engine.set_position(white_to_move(&p.board), &[]);
-    let (mut first_look, mut found): (Option<i32>, Option<(u32, u64)>) = (None, None);
-    engine.go(&Limits::nodes(20_000_000), |info| {
-        first_look.get_or_insert(info.score);
-        let right = info.best() == Some(p.line[0].white) && info.score > 300;
-        if !right {
-            found = None;
-        } else if found.is_none() {
-            found = Some((info.depth, info.nodes));
-        }
-    });
-    let (depth, nodes) = found.unwrap_or((0, 0));
-    (first_look.unwrap_or(0), depth, nodes)
-}
-
-/// A puzzle as a line of JSON.
-fn entry(p: &Puzzle, nodes: u64, depth: u32, first_look: i32, trails: usize, proof: usize) -> String {
-    let names: Vec<String> = p.story.names().iter().map(|s| s.to_string()).collect();
-    format!(
-        "  {{\"fen\": \"{}\", \"moves\": {}, \"ideas\": {}, \"length\": {}, \"given\": {}, \"strike\": {}, \"locked\": {}, \
-         \"score\": {:.1}, \"first_look\": {first_look}, \"depth\": {depth}, \"nodes\": {nodes}, \"trails\": {trails}, \
-         \"proof\": {proof}}}",
-        white_to_move(&p.board),
-        json_list(&texts(p)),
-        json_list(&names),
-        p.line.len(),
-        p.story.given,
-        p.story.strike,
-        p.story.locked,
-        p.score,
-    )
-}
-
-fn json_list(items: &[String]) -> String {
-    format!("[{}]", items.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(", "))
-}
-
-fn compose(a: &Arguments, tables: Option<Arc<Tables>>) {
-    let minutes: f64 = a.number("minutes", 2.0);
-    let threads: usize = a.number("threads", 4);
-    let seed: u64 = a.number("seed", 1);
-    let count: usize = a.number("count", 24);
-    let out = a.0.get("out").cloned().unwrap_or_else(|| "puzzles.json".into());
-    let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
-
-    let mut wanted = 0u16;
-    for name in a.0.get("ideas").map_or("", |s| s).split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        match ideas::ALL.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
-            Some((i, _)) => wanted |= 1 << *i as u16,
-            None => fail(&format!("no idea `{name}`; there are: {}", ideas::ALL.map(|x| x.1).join(", "))),
-        }
+fn main() {
+    let a = Arguments::read();
+    match a.1.first().map(String::as_str) {
+        Some("fill") => fill(&a),
+        Some("join") => join(&a),
+        Some("rate") => rate(&a),
+        Some("harden") => harden(&a),
+        Some("solve") => solve(&a),
+        _ => fail(
+            "usage: puzzles fill [--minutes 2] [--out FILE] | join COLLECTION PART... | rate FILE | harden FILE... | solve FEN",
+        ),
     }
-    let order = compose::Order { ideas: wanted, pieces: a.number("pieces", 0), ..Default::default() };
-    let lifetime = LIFE.mul_f64(1.0 + order.pieces as f64 / 8.0);
-    let (shortest, longest): (usize, usize) = (a.number("shortest", 4), a.number("longest", 14));
-    let kings = a.0.get("kings").is_none_or(|k| k != "no");
-    // What was asked for; polishing keeps it.
-    let fits = |p: &Puzzle| {
-        p.story.ideas & wanted == wanted
-            && (shortest..=longest).contains(&p.line.len())
-            && p.board.piece_count() >= order.pieces
-            && (kings || p.board.kings == 0)
-            && !p.line[0].white.is_capture()
-            && solve::moves_of_white(&p.board).len() > 1
+}
+
+/// What `fill` is asked for: with no names each type by itself.
+fn goals(names: &str) -> Vec<Types> {
+    if names.is_empty() {
+        return ALL.iter().map(|x| Types::of(&[x.0])).collect();
+    }
+    let one = |name: &str| {
+        Types::named(name.trim()).unwrap_or_else(|| {
+            fail(&format!("no type `{}`; there are: {}", name.trim(), ALL.iter().map(|x| x.1).collect::<Vec<_>>().join(", ")))
+        })
     };
-
-    let all: Mutex<Vec<Puzzle>> = Mutex::default();
-    let tried = std::sync::atomic::AtomicU64::new(0);
-    std::thread::scope(|scope| {
-        for t in 0..threads as u64 {
-            let (all, tables, tried, fits) = (&all, tables.clone(), &tried, &fits);
-            scope.spawn(move || {
-                // Every composer starts from nothing after a while, so that there are many families of puzzles.
-                for life in 0.. {
-                    let born = Instant::now();
-                    if born >= end {
-                        break;
-                    }
-                    let seed = seed.wrapping_mul(1_000_003) + (t << 32) + life;
-                    let mut c = Composer::new(seed, Judge::new(tables.clone()), order);
-                    while Instant::now() < end && born.elapsed() < lifetime {
-                        let mut pool: Vec<(f64, Board)> = c.kinds.values().map(|p| (p.score, p.board)).collect();
-                        pool.sort_by(|x, y| y.0.total_cmp(&x.0));
-                        let pool: Vec<Board> = pool.into_iter().map(|x| x.1).collect();
-                        for _ in 0..4_000 {
-                            c.attempt(&pool);
-                        }
-                    }
-                    let mut best: Vec<Puzzle> = c.kinds.into_values().filter(fits).collect();
-                    best.sort_by(|x, y| y.score.total_cmp(&x.score));
-                    best.truncate(200);
-                    all.lock().unwrap().extend(best);
-                    tried.fetch_add(c.tried, std::sync::atomic::Ordering::Relaxed);
-                }
-            });
-        }
-    });
-
-    let mut found: Vec<Puzzle> = all.into_inner().unwrap();
-    found.sort_by(|x, y| y.score.total_cmp(&x.score));
-    let tried = tried.into_inner();
-    eprintln!("{tried} boards tried, {} candidates; now polishing and proving the best", found.len());
-
-    let mut workers: Vec<Composer> =
-        (0..threads.max(1)).map(|_| Composer::new(seed, Judge::new(tables.clone()), order)).collect();
-    let mut engine = Engine::new(&Options { hash_kb: 32 << 10, ..Default::default() }).expect("memory");
-    let (mut chosen, mut unproved): (Vec<Puzzle>, usize) = (Vec::new(), 0);
-    let mut entries = Vec::new();
-    let mut waiting = found.into_iter();
-    let mut proved: std::collections::VecDeque<(Puzzle, usize)> = Default::default();
-    while chosen.len() < count {
-        let Some((p, positions)) = proved.pop_front() else {
-            let mut batch: Vec<Puzzle> = Vec::new();
-            for p in waiting.by_ref() {
-                if !chosen.iter().chain(&batch).any(|q| alike(q, &p)) {
-                    batch.push(p);
-                    if batch.len() == workers.len() {
-                        break;
-                    }
-                }
-            }
-            if batch.is_empty() {
-                break;
-            }
-            let results: Vec<_> = std::thread::scope(|scope| {
-                let jobs: Vec<_> = workers
-                    .iter_mut()
-                    .zip(batch)
-                    .map(|(c, p)| {
-                        scope.spawn(move || {
-                            let p = c.polish(p);
-                            let proof = c.prove(&p, ATTEMPTS.len());
-                            (p, proof)
-                        })
-                    })
-                    .collect();
-                jobs.into_iter().map(|j| j.join().unwrap()).collect()
-            });
-            for (p, proof) in results {
-                match proof {
-                    Some(n) => proved.push_back((p, n)),
-                    None => unproved += 1,
-                }
-            }
-            continue;
-        };
-        if !fits(&p) || chosen.iter().any(|q| alike(q, &p)) {
-            continue;
-        }
-        let (first_look, depth, nodes) = difficulty(&p, &mut engine);
-        let trails = workers[0].false_trails(&p);
-        let e = entry(&p, nodes, depth, first_look, trails, positions);
-        let names = p.story.names();
-        println!("{:>2}. {:.1}  {}  {}", chosen.len() + 1, p.score, white_to_move(&p.board), names.join(", "));
-        println!("{}    {}\n", p.board.diagram(), texts(&p).join(" "));
-        entries.push(e);
-        chosen.push(p);
-    }
-    std::fs::write(&out, format!("[\n{}\n]\n", entries.join(",\n"))).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
-    eprintln!("{} puzzles in {out}; {unproved} more had no proof within the limits and were left out", chosen.len());
+    names.split(',').map(|goal| Types(goal.split('+').fold(0, |set, name| set | one(name).0))).collect()
 }
 
-/// Makes puzzles harder, starting from those in files.
-fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
-    let minutes: f64 = a.number("minutes", 10.0);
-    let threads: usize = a.number("threads", 4);
-    let seed: u64 = a.number("seed", 1);
-    let count: usize = a.number("count", 5);
-    let out = a.0.get("out").cloned().unwrap_or_else(|| "hardest.txt".into());
-    let network = a.0.get("network").map(|f| Arc::new(Network::load(f).unwrap_or_else(|e| fail(&format!("{f}: {e}")))));
+fn fill(a: &Arguments) {
+    let end = Instant::now() + Duration::from_secs_f64(60.0 * a.number("minutes", 2.0));
+    let names = a.text("types", "");
+    let mut goals = goals(&names);
+    // Quiet play has its share if everything is wanted, and takes all lives for what only it can make.
+    let calm = goals.iter().filter(|g| g.0 & STOPPED.0 != 0).count();
+    let mut quiet = a.number("quiet", if calm == goals.len() { 1.0 } else { 0.5 * calm.min(1) as f64 });
+    // What was named is wanted in any strength.
+    let mut hard = a.number("hard", if names.is_empty() { 0.2 } else { 0.0 });
+    let tables = a.tables().filter(|t| t.max_pieces() >= 4);
+    if tables.is_none() && (hard > 0.0 || quiet > 0.0 || calm > 0) {
+        eprintln!("without tables of four pieces: no hard strikes, no quiet play, and no zugzwang");
+        (hard, quiet) = (0.0, 0.0);
+        goals.retain(|g| g.0 & STOPPED.0 == 0);
+        if goals.is_empty() {
+            fail("nothing is left to compose");
+        }
+    }
+    let order = Order {
+        shortest: a.number("shortest", 3),
+        pieces: a.number("pieces", 0),
+        kings: a.text("kings", "yes") != "no",
+        ..Order::default()
+    };
+    let out = a.text("out", "new.jsonl");
+    let collection = Collection::open(&out).unwrap_or_else(|e| fail(&e));
+    let before = collection.puzzles;
+    let (threads, seed, floor) = (a.number("threads", 4), a.number("seed", 1), a.number("floor", 50));
+    let plan = Plan { end, threads, seed, order, goals, floor, hard, quiet, tables, network: a.network() };
+    let shelf = puzzles::fill::fill(collection, &plan);
+    for (goal, lives) in plan.goals.iter().zip(&shelf.lives) {
+        println!("{:>5}  {} ({lives})", shelf.collection.with(*goal), goal.names().collect::<Vec<_>>().join(" + "));
+    }
+    let (new, lives) = (shelf.collection.puzzles - before, shelf.lives.iter().sum::<usize>());
+    eprintln!("{new} new puzzles in {out}; {lives} lives, {} for hard strikes; {} boards tried", shelf.hard, shelf.tried);
+}
+
+/// Takes what is new and wanted from the parts of a farm into the collection, after a proof of its own.
+fn join(a: &Arguments) {
+    let [_, file, parts @ ..] = &a.1[..] else { fail("join needs the collection and the new parts") };
+    let found: Vec<_> = parts.iter().flat_map(|part| collection::read(part).unwrap_or_else(|e| fail(&e))).collect();
+    if let Some(e) = found.iter().find(|e| e.rating.is_none()) {
+        fail(&format!("{} has no rating: first `puzzles rate PART --network FILE`", e.id));
+    }
+    let (tables, threads, offered) = (a.tables(), a.number("threads", 4), found.len());
+    let check = |puzzles: &[&Puzzle]| {
+        let (next, proofs) = (AtomicUsize::new(0), Mutex::new(vec![None; puzzles.len()]));
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| {
+                    loop {
+                        let i = next.fetch_add(1, Relaxed);
+                        let Some(p) = puzzles.get(i) else { break };
+                        // A new one for each: what is left of others can lead a search astray.
+                        let proof = Checker::patient(tables.clone()).is_true(p);
+                        proofs.lock().unwrap()[i] = proof;
+                    }
+                });
+            }
+        });
+        proofs.into_inner().unwrap()
+    };
+    let before = std::fs::read_to_string(file).map_or(0, |text| text.lines().count());
+    let (c, wrong) =
+        collection::join(file, found, [a.number("floor", 50), a.number("ceiling", 500)], check).unwrap_or_else(|e| fail(&e));
+    for ((_, name), families) in ALL.iter().zip(c.counts) {
+        println!("{families:>5}  {name}");
+    }
+    eprintln!("{} of {offered} are new in {file}, which has {} now", c.puzzles - before, c.puzzles);
+    for e in &wrong {
+        eprintln!("not proved, and left out: {e}");
+    }
+    if !wrong.is_empty() {
+        std::process::exit(1);
+    }
+}
+
+/// Adds the rating to the lines that have none.
+fn rate(a: &Arguments) {
+    let [_, file] = &a.1[..] else { fail("rate needs a file") };
+    // Not while another program writes to it.
+    drop(Collection::open(file).unwrap_or_else(|e| fail(&e)));
+    let mut rater = Rater::new(Some(a.network().unwrap_or_else(|| fail("rate needs --network"))));
+    let mut out = String::new();
+    for mut e in collection::read(file).unwrap_or_else(|e| fail(&e)) {
+        e.rating = e.rating.or_else(|| Some(rater.rating(&e.puzzle.line, &e.puzzle.story)));
+        out += &format!("{e}\n");
+    }
+    // First beside it, so that nothing is lost if this is stopped.
+    let new = format!("{file}.new");
+    std::fs::write(&new, out).and_then(|_| std::fs::rename(&new, file)).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
+}
+
+/// Makes puzzles harder for an engine, starting from those in files.
+fn harden(a: &Arguments) {
+    let tables = a.tables();
+    let (threads, seed, count): (usize, u64, usize) = (a.number("threads", 4), a.number("seed", 1), a.number("count", 5));
+    let end = Instant::now() + Duration::from_secs_f64(60.0 * a.number("minutes", 10.0));
+    let network = a.network();
+    let mut collection = Collection::open(&a.text("out", "hardest.jsonl")).unwrap_or_else(|e| fail(&e));
     let mut first = Vec::new();
     for file in &a.1[1..] {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
         // Positions begin with W:W wherever they stand in the file.
         for part in text.split("W:W").skip(1) {
             let end = part.find(|c: char| !c.is_ascii_alphanumeric() && !":,".contains(c)).unwrap_or(part.len());
-            if let Ok(p) = format!("W:W{}", &part[..end]).parse::<Position>() {
-                first.push(p.board);
-            }
+            first.extend(format!("W:W{}", &part[..end]).parse::<Position>().map(|p| p.board));
         }
     }
-    let order = compose::Order { ideas: 0, pieces: a.number("pieces", 14), hard: true, ..Default::default() };
-    let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
+    let order = Order { pieces: a.number("pieces", 14), hard: true, ..Order::default() };
+    let composer = |t: usize, hash_kb: usize| {
+        let judge = Judge::new(tables.clone()).with_solvers(network.clone(), hash_kb);
+        Composer::new(seed.wrapping_mul(1_000_003) + ((t as u64) << 32), judge, order)
+    };
     let all: Mutex<Vec<Puzzle>> = Mutex::default();
     // The best of each thread, for the others.
     let shared: Mutex<Vec<Vec<Puzzle>>> = Mutex::new(vec![Vec::new(); threads]);
     std::thread::scope(|scope| {
-        for t in 0..threads as u64 {
-            let (all, shared, tables, network, first) = (&all, &shared, tables.clone(), network.clone(), &first);
+        for t in 0..threads {
+            let (all, shared, first, composer) = (&all, &shared, &first, &composer);
             scope.spawn(move || {
-                let judge = Judge::new(tables).with_solvers(network, 16 << 10);
-                let mut c = Composer::new(seed.wrapping_mul(1_000_003) + (t << 32), judge, order);
-                for b in first.iter().skip(t as usize).step_by(threads) {
+                let mut c = composer(t, 16 << 10);
+                for b in first.iter().skip(t).step_by(threads) {
                     if let Some(p) = c.puzzle(*b) {
                         c.keep(p);
                     }
                 }
-                let mut told = Instant::now();
                 while Instant::now() < end {
-                    let mut pool: Vec<&Puzzle> = c.kinds.values().collect();
-                    pool.sort_by(|x, y| y.score.total_cmp(&x.score));
-                    // Only the hardest have children.
-                    pool.truncate(80);
-                    if told.elapsed() > Duration::from_secs(45) {
-                        c.settle(3);
-                        told = Instant::now();
-                        let mut pool: Vec<&Puzzle> = c.kinds.values().filter(|p| p.proved).collect();
-                        pool.sort_by(|x, y| y.score.total_cmp(&x.score));
-                        let best = pool.iter().take(20).map(|p| (*p).clone()).collect();
-                        let mut shared = shared.lock().unwrap();
-                        shared[t as usize] = best;
-                        if t == 0
-                            && let Some(p) = shared.iter().flatten().max_by(|x, y| x.score.total_cmp(&y.score))
-                        {
-                            eprintln!(
-                                "{:.1} {} {} {} | tried {} kinds {}",
-                                p.score,
-                                p.effort.nodes,
-                                p.line.len(),
-                                white_to_move(&p.board),
-                                c.tried,
-                                c.kinds.len()
-                            );
-                        }
-                        let others: Vec<Puzzle> = shared.iter().flatten().cloned().collect();
-                        drop(shared);
-                        for p in others {
-                            c.keep(p);
-                        }
-                        continue;
+                    let told = Instant::now();
+                    c.search(u64::MAX, || Instant::now() >= end || told.elapsed() > Duration::from_secs(45));
+                    c.settle(3);
+                    let mut shared = shared.lock().unwrap();
+                    shared[t] = c.best().into_iter().filter(|p| p.proof > 0).take(20).collect();
+                    if t == 0
+                        && let Some(p) = shared.iter().flatten().max_by(|x, y| x.score.total_cmp(&y.score))
+                    {
+                        let (nodes, fen) = (p.effort.nodes, position(&p.board, Color::White));
+                        eprintln!("{:.1} {nodes} {} {fen} | tried {} kinds {}", p.score, p.line.len(), c.tried, c.kinds.len());
                     }
-                    let pool: Vec<Board> = pool.into_iter().map(|p| p.board).collect();
-                    for _ in 0..500 {
-                        if Instant::now() < end {
-                            c.attempt(&pool);
-                        }
-                    }
+                    let others: Vec<Puzzle> = shared.iter().flatten().cloned().collect();
+                    drop(shared);
+                    others.into_iter().for_each(|p| c.keep(p));
                 }
-                c.settle(3);
-                let mut best: Vec<Puzzle> = c.kinds.into_values().filter(|p| p.board.piece_count() >= order.pieces).collect();
-                best.sort_by(|x, y| y.score.total_cmp(&x.score));
-                best.truncate(60);
-                all.lock().unwrap().extend(best);
+                let full = c.best().into_iter().filter(|p| p.board.piece_count() >= order.pieces);
+                all.lock().unwrap().extend(full.take(60));
             });
         }
     });
@@ -303,79 +243,63 @@ fn harden(a: &Arguments, tables: Option<Arc<Tables>>) {
     found.sort_by(|x, y| y.score.total_cmp(&x.score));
     let waiting = Mutex::new(found.into_iter());
     // Polished, measured again and proved, the hardest first, until there are enough.
-    let done: Mutex<Vec<(Puzzle, usize)>> = Mutex::default();
+    let done: Mutex<Vec<Puzzle>> = Mutex::default();
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            let (waiting, done, tables, network) = (&waiting, &done, tables.clone(), network.clone());
+        for t in 0..threads {
+            let (waiting, done, composer) = (&waiting, &done, &composer);
             scope.spawn(move || {
-                let mut c = Composer::new(seed, Judge::new(tables).with_solvers(network, 32 << 10), order);
+                let mut c = composer(t, 32 << 10);
                 loop {
                     let Some(p) = waiting.lock().unwrap().next() else { break };
-                    if done.lock().unwrap().iter().filter(|(q, _)| q.score > p.score).count() >= 4 * count {
+                    if done.lock().unwrap().iter().filter(|q| q.score > p.score).count() >= 4 * count {
                         break;
                     }
-                    let Some(p) = c.puzzle(p.board).map(|p| c.polish(p)) else { continue };
+                    let Some(p) = c.puzzle(p.board) else { continue };
+                    let mut p = c.polish(p);
                     c.judge.forget();
                     if p.board.piece_count() >= order.pieces
-                        && !p.line[0].white.is_capture()
-                        && let Some(n) = c.prove(&p, ATTEMPTS.len())
+                        && order.fits(&p)
+                        && let Some(proof) = c.prove(&p, ATTEMPTS.len())
                     {
+                        p.proof = proof;
                         let p = c.measured(p);
-                        done.lock().unwrap().push((p, n));
+                        done.lock().unwrap().push(p);
                     }
                 }
             });
         }
     });
     let mut done = done.into_inner().unwrap();
-    done.sort_by(|x, y| y.0.score.total_cmp(&x.0.score));
-    let mut chosen: Vec<(Puzzle, usize)> = Vec::new();
-    for (p, n) in done {
-        if chosen.len() < count && !chosen.iter().any(|(q, _)| q.board == p.board) {
-            chosen.push((p, n));
+    done.sort_by(|x, y| y.score.total_cmp(&x.score));
+    let mut rater = network.map(|n| Rater::new(Some(n)));
+    let before = collection.puzzles;
+    for p in done {
+        let rating = rater.as_mut().map(|r| r.rating(&p.line, &p.story));
+        if collection.puzzles < before + count
+            && collection.add(p.clone(), rating).unwrap_or_else(|e| fail(&format!("cannot write: {e}")))
+        {
+            let e = p.effort;
+            println!("{:.1}  {} positions{}, depth {}", p.score, e.nodes, if e.found { "" } else { " and more" }, e.depth);
+            println!("{}\n{}    {}\n", position(&p.board, Color::White), p.board.diagram(), texts(&p).join(" "));
         }
     }
-    let mut text = String::new();
-    for (p, n) in &chosen {
-        let e = p.effort;
-        writeln!(text, "{}", entry(p, e.nodes, e.depth, 0, 0, *n)).unwrap();
-        println!("{:.1}  {} positions{}, depth {}, proof {n}", p.score, e.nodes, if e.found { "" } else { " and more" }, e.depth);
-        println!("{}\n{}    {}\n", white_to_move(&p.board), p.board.diagram(), texts(p).join(" "));
-    }
-    std::fs::write(&out, text).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
 }
 
-fn solve(a: &Arguments, tables: Option<Arc<Tables>>) {
+fn solve(a: &Arguments) {
     let fen = a.1.get(1).unwrap_or_else(|| fail("solve needs a position"));
-    let position: Position = fen.parse().unwrap_or_else(|e| fail(&format!("{e}")));
-    if position.side != Color::White {
+    let first: Position = fen.parse().unwrap_or_else(|e| fail(&format!("{e}")));
+    if first.side != Color::White {
         fail("White has to be the side to move");
     }
-    let mut c = Composer::new(1, Judge::new(tables), Default::default());
-    print!("{}", position.board.diagram());
-    match c.puzzle(position.board) {
-        None => println!("no single forced solution"),
-        Some(p) => {
-            println!("{}\n{}", texts(&p).join(" "), p.story.names().join(", "));
-            match c.prove(&p, ATTEMPTS.len()) {
-                Some(n) => println!("the only solution, proved with {n} positions"),
-                None => println!("the only solution as far as the engine sees, not proved"),
-            }
-        }
+    let mut c = Composer::new(1, Judge::new(a.tables()), Order::default());
+    print!("{}", first.board.diagram());
+    let Some(p) = c.solved(first.board, LONGEST, 1_000_000) else { return println!("no single forced solution") };
+    println!("{}\n{}", texts(&p).join(" "), p.story.types.names().collect::<Vec<_>>().join(", "));
+    if let Some(network) = a.network() {
+        println!("about {} for people", Rater::new(Some(network)).rating(&p.line, &p.story));
     }
-}
-
-fn main() {
-    let a = Arguments::read();
-    let folder = a.0.get("tables").cloned().unwrap_or_else(|| "../shashki/db".into());
-    let tables = Tables::open(&folder).map(Arc::new);
-    if let Err(e) = &tables {
-        eprintln!("without endgame tables ({e}); fewer puzzles can be proved");
-    }
-    match a.1.first().map(String::as_str) {
-        Some("compose") => compose(&a, tables.ok()),
-        Some("harden") => harden(&a, tables.ok()),
-        Some("solve") => solve(&a, tables.ok()),
-        _ => fail("usage: puzzles compose [--minutes 2] [--threads 4] [--count 24] [--out FILE] | puzzles solve FEN"),
+    match c.prove(&p, ATTEMPTS.len()) {
+        Some(n) => println!("the only solution, proved with {n} positions"),
+        None => println!("not proved to be the only solution"),
     }
 }

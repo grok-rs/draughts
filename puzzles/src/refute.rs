@@ -3,16 +3,17 @@
 //! `suspicious` asks the engine, which is quick and can be wrong. `holds` proves it: it collects a set of positions in
 //! which Black always has a move that stays inside the set, whatever White does, and none of which is lost. Then White
 //! cannot win from any of them, however long the game. The engine only suggests the moves.
+//!
+//! Most of these sets are found by `proof`, in a fraction of the time. The attempts here are for the others.
 
-use crate::solve::{moves_of_black, moves_of_white};
+use crate::position;
+use crate::proof::{Prover, table_win};
+use crate::solve::{Boards, ByBoard, Step, moves_of_black, moves_of_white};
 use shashki::board::{Black, White};
-use shashki::egdb::Outcome;
 use shashki::score::is_decisive;
 use shashki::{Board, Color, Engine, Limits, Move, Network, Options, Position, Tables};
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::Instant;
 
 /// A score that an engine only gives when it sees the win: about four men ahead.
 const CLEARLY_WON: i32 = 400;
@@ -50,6 +51,17 @@ pub const ATTEMPTS: [Attempt; 12] = [
     attempt(20_000, 10_000, 10, false),
 ];
 
+/// For a program that has many other puzzles to try: about as many proofs in a ninth of the time.
+pub const SHORT: [Attempt; 4] =
+    [attempt(40, 600, 10, false), attempt(150, 1_500, 30, false), attempt(150, 3_000, 5, false), attempt(400, 1_000, 100, false)];
+
+/// The boards after the other white moves.
+pub fn others(step: &Step) -> impl Iterator<Item = Board> {
+    let moves: Vec<Board> =
+        moves_of_white(&step.before).iter().filter(|m| **m != step.white).map(|&m| step.before.make::<White>(m)).collect();
+    moves.into_iter()
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Effort {
     pub nodes: u64,
@@ -60,23 +72,18 @@ pub struct Effort {
 pub struct Judge {
     /// How `holds` looks for proofs.
     pub ways: &'static [Attempt],
+    /// How many positions `proof` may look at before that.
+    pub first: u64,
+    /// It also keeps the boards with Black to move on which White is proved not to win, and knows when to give up.
+    pub prover: Prover,
     engine: Engine,
     /// The same with a network, if there is one. Each finds proofs that the other does not.
     second: Option<Engine>,
     /// Engines that try to solve the puzzles: with the hand-written evaluation, and with a network if there is one.
     solvers: Vec<Engine>,
     tables: Option<Arc<Tables>>,
-    /// Boards with Black to move on which White cannot win, and those where the proof failed within so many decisions.
-    safe: HashSet<Board>,
-    failed: HashMap<Board, usize>,
-    /// After this moment `holds` gives up. The caps of the attempts alone allow minutes.
-    pub deadline: Option<Instant>,
-    /// Set from outside, it makes `holds` give up at once.
-    pub stop: Arc<AtomicBool>,
-}
-
-fn position(b: &Board, side: Color) -> Position {
-    Position { board: *b, side, quiet_plies: 0 }
+    /// Boards for which there was no proof within so many attempts.
+    failed: ByBoard<usize>,
 }
 
 impl Judge {
@@ -84,15 +91,22 @@ impl Judge {
         let options = Options { hash_kb: 8 << 10, tables: tables.clone(), ..Default::default() };
         Judge {
             ways: &ATTEMPTS,
+            first: 20_000,
+            prover: Prover::new(tables.clone(), false),
             engine: Engine::new(&options).expect("memory for the search"),
             second: None,
             solvers: Vec::new(),
             tables,
-            safe: HashSet::new(),
-            failed: HashMap::new(),
-            deadline: None,
-            stop: Arc::default(),
+            failed: ByBoard::default(),
         }
+    }
+
+    /// How many positions `proof` may look at from now on. What failed with fewer gets another chance.
+    pub fn set_first(&mut self, boards: u64) {
+        if boards > self.first {
+            self.failed.clear();
+        }
+        self.first = boards;
     }
 
     /// Prepares `effort`, with `hash_kb` of memory for each engine.
@@ -140,11 +154,7 @@ impl Judge {
 
     /// What the tables know: whether White wins.
     fn table_win(&self, b: &Board, side: Color) -> Option<bool> {
-        let outcome = self.tables.as_ref()?.outcome(&position(b, side))?;
-        Some(match side {
-            Color::White => matches!(outcome, Outcome::Win(_)),
-            Color::Black => matches!(outcome, Outcome::Loss(_)),
-        })
+        table_win(self.tables.as_deref(), &position(b, side))
     }
 
     /// Whether White may be winning on a board with Black to move.
@@ -161,19 +171,30 @@ impl Judge {
         self.engine.go(&Limits::nodes(nodes), |_| ()).score < margin
     }
 
-    /// Proves that White does not win on a board with Black to move. Returns how many decisions of Black it took, or
-    /// `None` if it did not succeed. What is proved once is remembered.
+    /// Proves that White does not win. Returns how many boards it took, or `None` if it did not succeed. What is proved
+    /// once is remembered.
     ///
-    /// A proof is either short or never ends, so many short attempts in different styles do better than a long one. `attempts` is how many of them.
-    pub fn holds(&mut self, b: &Board, attempts: usize) -> Option<usize> {
+    /// A proof is either short or never ends, so many short attempts in different styles do better than a long one.
+    /// `attempts` is how many of them.
+    pub fn holds(&mut self, p: &Position, attempts: usize) -> Option<usize> {
+        let b = &p.board;
+        if p.side == Color::White {
+            return match self.table_win(b, Color::White) {
+                Some(win) => (!win).then_some(1),
+                None => moves_of_white(b).iter().map(|&m| self.holds(&p.make(m), attempts)).sum(),
+            };
+        }
         if self.failed.get(b).is_some_and(|&n| n >= attempts) {
             return None;
         }
-        if self.safe.len() > 4 << 20 || self.failed.len() > 1 << 20 {
+        if self.prover.safe.len() > 4 << 20 || self.failed.len() > 1 << 20 {
             self.forget();
         }
+        if let Some(boards) = self.prover.prove(p, self.first) {
+            return Some(boards);
+        }
         for &how in self.ways.iter().take(attempts) {
-            if self.late() {
+            if self.prover.late() {
                 return None;
             }
             if how.network {
@@ -187,46 +208,48 @@ impl Judge {
             {
                 std::mem::swap(&mut self.engine, second);
             }
-            if let Some((inside, decisions)) = proof {
-                self.safe.extend(inside);
-                return Some(decisions);
+            if let Some(inside) = proof {
+                let boards = inside.len();
+                self.prover.safe.extend(inside);
+                return Some(boards);
             }
         }
         // Out of time is not a failure: with more time the same attempts may succeed.
-        if !self.late() {
+        if !self.prover.late() {
             self.failed.insert(*b, attempts);
         }
         None
     }
 
+    /// Proves that no other white move than that of the step wins.
+    pub fn is_only_way(&mut self, step: &Step, attempts: usize) -> Option<usize> {
+        others(step).map(|b| self.holds(&position(&b, Color::Black), attempts)).sum()
+    }
+
     /// The boards with Black to move on which `holds` has proved that White does not win.
-    pub fn proved(&self) -> &HashSet<Board> {
-        &self.safe
+    pub fn proved(&self) -> &Boards {
+        &self.prover.safe
     }
 
-    fn late(&self) -> bool {
-        self.stop.load(Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
-    }
-
-    /// Forgets all proofs.
+    /// Forgets all proofs, and also what could not be proved.
     pub fn forget(&mut self) {
-        self.safe.clear();
         self.failed.clear();
+        self.prover.forget();
     }
 
-    fn closed_set(&mut self, b: &Board, how: Attempt) -> Option<(HashSet<Board>, usize)> {
+    fn closed_set(&mut self, b: &Board, how: Attempt) -> Option<Boards> {
         // The reply that Black plays on each board, as the board after it.
-        let mut choice: HashMap<Board, Board> = HashMap::new();
+        let mut choice: ByBoard<Board> = ByBoard::default();
         // Boards with Black to move on which White wins.
-        let mut lost: HashSet<Board> = HashSet::new();
+        let mut lost = Boards::default();
         let mut decisions = 0;
         // Each time a board turns out to be lost, the set is built again with other replies.
         for _ in 0..500 {
-            let mut inside = HashSet::from([*b]);
+            let mut inside = Boards::from_iter([*b]);
             let mut open = vec![*b];
             let failed = loop {
-                let Some(at) = open.pop() else { return Some((inside, decisions)) };
-                if self.safe.contains(&at) {
+                let Some(at) = open.pop() else { return Some(inside) };
+                if self.prover.safe.contains(&at) {
                     continue;
                 }
                 match self.table_win(&at, Color::Black) {
@@ -237,7 +260,7 @@ impl Judge {
                 let mut next = choice.get(&at).copied();
                 if next.is_none_or(|n| self.is_bad(&n, &lost)) {
                     decisions += 1;
-                    if decisions > how.cap || self.late() {
+                    if decisions > how.cap || self.prover.late() {
                         return None;
                     }
                     next = self.reply(&at, &inside, &lost, how);
@@ -263,7 +286,7 @@ impl Judge {
     }
 
     /// Whether White, to move, is known to win.
-    fn is_bad(&self, next: &Board, lost: &HashSet<Board>) -> bool {
+    fn is_bad(&self, next: &Board, lost: &Boards) -> bool {
         match self.table_win(next, Color::White) {
             Some(win) => win,
             None => moves_of_white(next).iter().any(|&w| lost.contains(&next.make::<White>(w))),
@@ -271,7 +294,7 @@ impl Judge {
     }
 
     /// The board after a reply by Black that is not known to lose: one that settles it at once, or the engine's.
-    fn reply(&mut self, at: &Board, inside: &HashSet<Board>, lost: &HashSet<Board>, how: Attempt) -> Option<Board> {
+    fn reply(&mut self, at: &Board, inside: &Boards, lost: &Boards, how: Attempt) -> Option<Board> {
         let replies = moves_of_black(at);
         let all: Vec<Board> = replies.iter().map(|&m| at.make::<Black>(m)).collect();
         let left: Vec<Board> = all.iter().copied().filter(|n| !self.is_bad(n, lost)).collect();
@@ -279,7 +302,7 @@ impl Judge {
             self.table_win(next, Color::White).is_some()
                 || moves_of_white(next).iter().all(|&w| {
                     let follow = next.make::<White>(w);
-                    inside.contains(&follow) || self.safe.contains(&follow)
+                    inside.contains(&follow) || self.prover.safe.contains(&follow)
                 })
         });
         if settled.is_some() || left.len() < 2 {
@@ -293,7 +316,7 @@ impl Judge {
             let new = moves_of_white(next)
                 .iter()
                 .map(|&w| next.make::<White>(w))
-                .filter(|f| !inside.contains(f) && !self.safe.contains(f) && self.table_win(f, Color::Black).is_none())
+                .filter(|f| !inside.contains(f) && !self.prover.safe.contains(f) && self.table_win(f, Color::Black).is_none())
                 .count();
             score + how.tightness * new as i32
         })

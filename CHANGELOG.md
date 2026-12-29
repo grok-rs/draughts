@@ -6,6 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
+  few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
+  in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
+  strikes.
 - **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
   On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
