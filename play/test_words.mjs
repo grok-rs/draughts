@@ -26,7 +26,7 @@ for (const [key, both] of Object.entries(WORDS)) {
 }
 
 // Every text that is written as T("…") in the code, and everything that stands in the pages.
-const pages = ["index.html", "analysis.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js", "symbols.js", "rules.js", "story.js", "analysis.js"];
+const pages = ["index.html", "analysis.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js", "symbols.js", "rules.js", "known.js", "story.js", "analysis.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
   const text = source(name), use = key => { used.add(key); if (!common.has(key)) wrong(key, "No words in words.js"); };

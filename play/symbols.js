@@ -31,15 +31,17 @@ const Signs = (() => {
   const compared = gap => gap <= -LIMITS.changed ? -2 : gap <= -LIMITS.worse ? -1 : gap >= LIMITS.changed ? 1 : 0;
 
   // The exchange with which a chain of moves begins. It goes on as long as a capture comes at once or with the next half-move.
-  // -> {given, short, gain, king, moves}. given: how often the player lets the opponent take. short: the most that was missing after the
+  // -> {given, short, gain, king, stays, moves}. given: how often the player lets the opponent take. short: the most that was missing after the
   // player had moved again. gain: what is left at the end. A king counts as three men; `king` says that one of the player's was taken.
+  // stays: whether a loss is still there LATER half-moves on, or later still if something is being taken then. Men that come right back were not lost.
+  const LATER = 6;
   function chain(fen, line) {
     const board = new Map(), side = fen[0], men = [];
     for (const part of fen.split(":").slice(1)) for (const item of part.slice(1).split(",")) if (item) board.set(item.slice(-2), {color: part[0], king: item.length === 3});
     const count = () => [...board.values()].reduce((sum, p) => sum + (p.king ? 3 : 1) * (p.color === side ? 1 : -1), 0), first = count();
     const takes = i => line[i]?.includes(":");
     let king = false, given = 0, short = 0;
-    for (let i = 0; takes(i) || takes(i + 1); i++) {
+    const play = i => {
       const way = line[i].split(/[-:]/), piece = {...board.get(way[0])};
       board.delete(way[0]);
       for (let k = 1; k < way.length; k++) {
@@ -51,12 +53,20 @@ const Signs = (() => {
         }
         piece.king ||= way[k][1] === (piece.color === "W" ? "8" : "1");
       }
-      board.set(way.at(-1), piece); men.push(count() - first);
+      board.set(way.at(-1), piece);
+      return count() - first;
+    };
+    let i = 0;
+    for (; takes(i) || takes(i + 1); i++) {
+      men.push(play(i));
       if (i % 2 && takes(i) && !takes(i - 1)) given++;
     }
     // If the opponent took last, nothing came back, and the player has moved on without it.
     for (let i = 2; i <= men.length; i += 2) short = Math.max(short, -men[Math.min(i, men.length - 1)]);
-    return {given, short, gain: men.at(-1) ?? 0, king, moves: line.slice(0, men.length)};
+    const gain = men.at(-1) ?? 0, taken = king;
+    let after = gain, n = i;
+    for (; n < line.length && (n < i + LATER || takes(n) || takes(n + 1)); n++) after = play(n);
+    return {given, short, gain, king: taken, stays: gain < 0 && n >= i + LATER && after <= gain, moves: line.slice(0, men.length)};
   }
 
   // What `looked` and `restless` need, from what explorer.js says about the finished depths: `past` is [{depth, all}], and `move` the one that
@@ -104,14 +114,18 @@ const Signs = (() => {
   //            the one that is hard to see still gets its !!
   // }
   // before: what this function said last about the same move.
-  // -> {sign, why, state}. why: [[text, values], …] for T of i18n.js, also for an only move that gets no sign.
-  // state: "wait" show nothing yet · "likely" show the sign pale · "sure".
+  // -> {sign, why, state, firm}. why: [[text, values], …] for T of i18n.js, also for an only move that gets no sign.
+  // state: "wait" show nothing yet · "likely" show the sign pale · "sure". firm: the sign was sure once. Such a one is pale while the search
+  // hesitates, and goes only when there is another sign or none.
   function signOf(about, before) {
     const {moves, move, played, other, looked: {found, wrong, since} = {found: 0, wrong: 0, since: 0}, chain: line, taken = 0, idle, planned} = about;
     if (moves < 2 || !other) return {sign: "", why: [], state: "sure"};
     const depth = Math.min(...[played, other].map(v => v.exact || v.kind === "win" ? Infinity : v.depth));
     const state = depth === Infinity || depth >= LIMITS.sure && depth - since >= LIMITS.firm ? "sure" : depth >= LIMITS.show && depth - since >= LIMITS.held ? "likely" : "wait";
-    const say = (sign, ...why) => ({sign, why, state}), better = {move: other.move};
+    const say = (sign, ...why) => {
+      const firm = !!sign && (state === "sure" || !!before?.firm && before.sign === sign);
+      return {sign, why, state: firm && state === "wait" ? "likely" : state, firm};
+    }, better = {move: other.move};
     const mine = points(played), best = points(other), gap = mine - best;
     const limit = (points, signs) => points - (signs.includes(before?.sign || "none") ? LIMITS.slack : 0);
 
@@ -120,8 +134,8 @@ const Signs = (() => {
       return result(mine) === "draw" ? say(WIN_TO_DRAW, ["Gives away the win: {move} was winning", better]) : say("??", ["Loses a won game: {move} was winning", better]);
     }
     if (-gap >= limit(LIMITS.worse, ["?", "??"])) {
-      if (state !== "sure") return say("");
-      const lost = line?.gain < 0 && !line.king && line.moves.length > 1;
+      if (state !== "sure" && !(before?.firm && before.sign === "?")) return say("");
+      const lost = line?.gain < 0 && line.stays && !line.king && line.moves.length > 1;
       return lost ? say("?", ["Loses {n} {n|man|men} after {line}: {move} was better", {n: -line.gain, line: line.moves.slice(1).join(" "), ...better}])
         : say("?", ["Gives away a good part of the chances: {move} was better", better]);
     }

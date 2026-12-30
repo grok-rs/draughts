@@ -42,6 +42,7 @@ FILES = {
     "/explorer.js": ("explorer.js", "text/javascript"),
     "/symbols.js": ("symbols.js", "text/javascript"),
     "/analysis": ("analysis.html", "text/html"),
+    "/known.js": ("known.js", "text/javascript"),
     "/analysis.js": ("analysis.js", "text/javascript"),
     "/analysis.css": ("analysis.css", "text/css"),
     "/rules.js": ("rules.js", "text/javascript"),

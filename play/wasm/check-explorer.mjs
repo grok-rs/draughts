@@ -11,10 +11,10 @@ const Signs = new Function(readFileSync("public/symbols.js", "utf8") + "\nreturn
 const file = url => readFileSync("public" + url.split("?")[0]);
 
 // A worker with this query, and what it says. `ask` sends a message, `until` waits for one that fits, from those that nobody has waited for.
-function worker(query, files = file) {
+function worker(query, files = file, length = () => "") {
   const said = [], self = {}; let look = () => {};
   new Function("self", "location", "navigator", "fetch", "postMessage", "Signs", "importScripts", source)(self, {search: query}, {userAgent: "check", deviceMemory: 1},
-    async url => { try { return new Response(files(url)); } catch { return new Response("", {status: 404}); } }, message => { said.push(message); look(); }, Signs, () => {});
+    async url => { try { const size = length(url); return new Response(files(url), size ? {headers: {"Content-Length": "" + size}} : {}); } catch { return new Response("", {status: 404}); } }, message => { said.push(message); look(); }, Signs, () => {});
   const until = (what, fits) => new Promise((done, fail) => {
     const late = setTimeout(() => fail(new Error(`${query}: never ${what}. Last: ${JSON.stringify(said.at(-1))}`)), LONGEST);
     look = () => { for (let m; (m = said.shift());) if (fits(m)) { clearTimeout(late); look = () => {}; return done(m); } };
@@ -161,6 +161,25 @@ console.log("Passed a game: rounds from the last position to the first, a reader
   ask({type: "analyse", id: 2, fen: "W:Wa1,c1:Bh8", moves: [], lines: 1});
   assert.equal((await until("solved", isInfo(2, m => m.done))).done, "solved");
 }
+
+// The files are never more than all of them, also when the server packs one, whose length is then too small or missing.
+{
+  const {ask, until} = worker("?table=1", file, url => url.includes("wasm") ? 0 : url.includes("endings") ? 1000 : file(url).length), seen = [];
+  ask({type: "analyse", id: 1, fen: "W:Wa1,c1:Bh8", moves: [], lines: 1});
+  await until("ready", m => { if (m.type === "loading") seen.push(m); return m.type === "ready"; });
+  assert.ok(seen.length && seen.every(({loaded, total}) => loaded <= total), JSON.stringify(seen));
+}
+// A browser that cannot unpack the networks is told so, and not to try again.
+for (const [on, name] of [[globalThis, "DecompressionStream"], [Array.prototype, "toSorted"]]) {
+  const kept = Object.getOwnPropertyDescriptor(on, name);
+  delete on[name];
+  try {
+    const {ask, until} = worker("?table=1");
+    ask({type: "analyse", id: 1, fen: "W:Wa1,c1:Bh8", moves: [], lines: 1});
+    assert.equal((await until("an error", m => m.type === "error")).error, "This browser is too old for the analysis.");
+  } finally { Object.defineProperty(on, name, kept); }
+}
+console.log("Passed the way of the files, and browsers that are too old.");
 
 // Both modules find the same with the same positions, and a search that is stopped every 50,000 goes on.
 const {gunzipSync} = await import("node:zlib"), networks = ["champion.bin.gz", "champion-endings.bin.gz"].map(name => gunzipSync(file("/" + name)));

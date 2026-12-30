@@ -1,6 +1,6 @@
 // The page of the analysis. The worker explorer.js looks at one position without an end, or through a whole game; this page keeps what is
-// found, for every position by itself, and shows it so that it can be read while it changes. The rules for that are at `learn` and `later`.
-// It asks no server: the rules are in rules.js, the signs in symbols.js, and what a line tells in story.js.
+// found, for every position by itself, and shows it so that it can be read while it changes. The rules for that are at `later` here and at `learn` in known.js.
+// It asks no server: the rules are in rules.js, what is known in known.js, the signs in symbols.js, and what a line tells in story.js.
 const $ = id => document.getElementById(id);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 // What the code writes on the page is kept as a function, so that it can be written again in another language.
@@ -13,7 +13,9 @@ const cause = error => error.text?.() ?? T(error.message);
 // on the board; looking around never changes the first line. `own` says that the state is from rules.js and not from the server, and `sign` is
 // one that came with the text of a game. `over` is there when the engine says that the game has ended by the rules, as a draw.
 let root = START, node = null, below = "W", lines = 3;
-let walk = null;    // {at, move, chain, fens, k}: a chain that is being followed. The game stays where it is.
+// A chain that is being followed: {move, chain, nodes, k, from, at}. The game stays where it is. `at` is the node of the chain that the engine
+// looks at, once somebody has rested on it.
+let walk = null;
 let glance = null;  // {fen, last, sign}: what the pointer rests on
 let setup = null;   // {at, tool, first}: the pieces of the position editor while it is open
 const grown = (move, parent, state) => ({move, parent, children: [], state, own: true});
@@ -31,126 +33,33 @@ const ply = n => { let i = 0; for (; n.parent; n = n.parent) i++; return i; }, l
 const number = i => ((i + late()) >> 1) + 1 + ((i + late()) % 2 ? "…" : ".");  // of the move that is played after i half-moves
 const named = n => number(ply(n) - 1) + " " + n.move;
 const ended = n => n.over || n.state.result !== "*";
+// The positions of a chain that begins at `n`, as nodes that are not in the game, or those of the game where it went the same way.
+const ways = new WeakMap();
+function along(n, chain) {
+  let way = ways.get(chain);
+  if (way?.from !== n) {
+    way = {from: n, nodes: []};
+    for (let at = n, i = 0; i < chain.length && Rules.follow(at.state.fen, chain[i]); i++) way.nodes.push(at = child(at, chain[i]));
+    ways.set(chain, way);
+  }
+  return way.nodes;
+}
 const following = n => n.next && n.children.includes(n.next) ? n.next : n.children[0];
 
-// ---- Values. The engine counts for the side to move; everything on this page counts for White, and says so once.
-const sideOf = fen => fen[0] === "W" ? 1 : -1;
-const flip = v => ({...v, score: -v.score});
-const facing = (v, side) => side > 0 ? v : flip(v);
-const worth = ({kind, score}) => kind === "win" ? Math.sign(score) * (1e5 - Math.abs(score)) : kind === "method" ? Math.sign(score) * 5e4 + score : score;
-// White's part of the bar and the graph: the result to be expected on the scale of the engine, see score.rs.
-const share = v => v.kind !== "cp" ? (v.score > 0 ? 1 : 0) : Math.max(.015, Math.min(.985, 1 / (1 + Math.exp(-v.score / 100))));
+// ---- Values in words. Those of known.js are for White.
 const comma = text => (lang === "en" ? text : text.replace(".", ",")).replace("-", "−");
 // Beyond ten a number says nothing more.
 const signed = score => Math.abs(score) >= 1000 ? (score > 0 ? "> +10" : "< −10") : (score > 0 ? "+" : "") + comma((score / 100).toFixed(2));
-const reads = v => v.kind === "win" ? T(v.score > 0 ? "White wins in {n} {n|half-move|half-moves}" : "Black wins in {n} {n|half-move|half-moves}", {n: Math.abs(v.score)})
+// The engine counts half-moves to the end, and players count moves: those of the winner.
+const movesTo = v => Math.max(1, Math.ceil(Math.abs(v.score) / 2)), plies = v => T("{n} {n|half-move|half-moves} to the end", {n: Math.abs(v.score)});
+const reads = v => v.kind === "win" ? T(v.score > 0 ? "White wins in {n} {n|move|moves}" : "Black wins in {n} {n|move|moves}", {n: movesTo(v)})
   : v.kind === "method" ? T(v.score > 0 ? "White wins by a known method" : "Black wins by a known method") : signed(v.score);
 const short = v => v.kind === "cp" ? signed(v.score) : T(v.score > 0 ? "White wins##value" : "Black wins##value");
-// From 1.00 on it is a win for symbols.js, because the champion won most of such games against itself, and from 2.50 on nearly all.
-const LEVELS = [40, 100, 250];
-function verdict(v) {
+function verdict(v, level = grade(v.score)) {
   if (v.kind !== "cp") return reads(v);
-  const s = v.score, a = Math.abs(s);
-  return a < LEVELS[0] ? T("The game is equal") : a < LEVELS[1] ? T(s > 0 ? "White is better" : "Black is better")
-    : a < LEVELS[2] ? T(s > 0 ? "White should win" : "Black should win") : T(s > 0 ? "White is winning" : "Black is winning");
-}
-
-// ---- What is known of a position, by its text, so that stepping away and back loses nothing.
-//   past    [{depth, all}] from depth 1 on, as the worker sends it: for the side to move
-//   below   move -> [{depth, kind, score}] what the position after it has shown, where that goes deeper, see `raise`
-//   all     move -> its value now, for White                    chains  move -> its moves, that one first
-//   answers move -> {answer: its moves} that the engine expected at an earlier depth
-//   order   the moves, best first                               turns   [{depth, move}] since when a move is the best
-//   fresh   the last change of the best move, until the reader has done something
-const known = new Map();
-let clock = 0;  // goes up with everything that is learned
-function knowledge(n) {
-  const fen = Rules.keyOf(n.state.fen);
-  if (!known.has(fen)) known.set(fen, {fen, depth: 0, asked: 0, past: [], below: new Map(), all: new Map(), chains: new Map(), answers: new Map(), order: [], turns: [], fresh: null, signs: new Map(), nodes: 0, ms: 0, at: null, done: "", of: 0});
-  return known.get(fen);
-}
-const best = k => k.all.get(k.order[0]);
-// A move that is ahead by less than this is not a new best move but an equal one: the older one stays in front, unless the lead lasts for
-// a second depth. Without that two equal moves would change places for ever.
-const EVEN = 15, FIRST = 6;  // and the depth before which nothing is shown: that takes well under a second
-function learn(k, a) {
-  k.nodes = Math.max(k.nodes, a.nodes); k.asked = a.depth; k.at = a.at;
-  if (a.ms) k.ms = Math.max(k.ms, a.ms);
-  // A search that begins again, after the page was loaded again, first repeats what is known. Nobody sees less than was there before.
-  if (a.depth < k.depth) return false;
-  clock++;
-  for (const {move, pv} of a.lines) if (pv?.length) {
-    const old = k.chains.get(move);
-    if (old?.[1] && old[1] !== pv[1] && k.depth >= 12) { if (!k.answers.has(move)) k.answers.set(move, {}); k.answers.get(move)[old[1]] = old; }
-    k.chains.set(move, pv);
-  }
-  const deeper = a.past.filter(p => p.depth > k.depth);
-  for (const p of deeper) step(k, p);
-  if (deeper.length) return true;
-  // The same depth, and more lines than before: moves of which only the most was known have their value now.
-  const last = k.past.at(-1), better = new Map((a.all ?? []).filter(v => v.depth <= k.depth && !v.most).map(v => [v.move, v]));
-  if (!last?.all.some(v => v.depth < k.depth || v.most ? better.get(v.move)?.depth > v.depth || v.most && better.has(v.move) : false)) return !!a.done;
-  last.all = last.all.map(v => { const b = better.get(v.move); return b && (v.most || b.depth > v.depth) ? b : v; });
-  sort(k);
-  return true;
-}
-function step(k, p) {
-  const before = k.order[0], leader = k.leader;
-  k.past.push(p); k.depth = p.depth;
-  sort(k, before, leader);
-}
-// What every move was worth at each depth. Where the position after a move was searched deeper than the move was here, that counts.
-function pastOf(k) {
-  if (!k.below.size) return k.past;
-  const top = Math.max(k.depth, ...[...k.below.values()].map(list => list.at(-1).depth));
-  return Array.from({length: top}, (_, i) => {
-    const {all} = k.past[Math.min(i, k.past.length - 1)];
-    return {depth: i + 1, all: all.map(v => {
-      const deep = k.below.get(v.move)?.findLast(b => b.depth <= i + 1);
-      return deep && (deep.depth > v.depth || v.most || i + 1 === top && deep.refutes >= v.depth) ? {...deep, move: v.move} : v;
-    })};
-  });
-}
-function sort(k, before = k.order[0], leader = k.leader) {
-  const side = sideOf(k.fen), past = k.all;
-  k.all = new Map(pastOf(k).at(-1).all.map(({move, ...v}) => [move, facing(v, side)]));
-  const value = move => side * worth(k.all.get(move)), exact = move => k.all.get(move).most ? 0 : 1;
-  k.order = [...k.all.keys()].sort((x, y) => value(y) - value(x) || exact(y) - exact(x));
-  k.leader = k.order[0];
-  if (before && k.leader !== before && value(k.leader) - value(before) < EVEN && leader !== k.leader) {
-    k.order.splice(k.order.indexOf(before), 1); k.order.unshift(before);
-  }
-  if (k.order[0] === k.turns.at(-1)?.move) return;
-  if (k.turns.at(-1)?.depth === k.depth) k.turns.pop();
-  if (k.turns.at(-1)?.move !== k.order[0]) k.turns.push({depth: k.depth, move: k.order[0]});
-  // News is only what matters: not the first second, when the best move changes with every depth, and not one of two moves that are worth
-  // almost the same. The ruler shows those, too.
-  if (before && k.depth >= 10 && value(k.order[0]) - value(before) >= 2 * EVEN) { k.fresh = {depth: k.depth, move: k.order[0], old: before, was: past.get(before)}; k.news = true; }
-}
-// What is found in a position is also what the move that leads there is worth. So whoever goes along a line, looks deeper there and comes
-// back, finds the earlier positions corrected, up to the first one.
-const topOf = all => all.filter(v => !v.most).reduce((a, b) => worth(b) > worth(a) ? b : a, all[0]);
-const worthOf = (all, depth) => { const {kind, score} = topOf(all); return {kind, score: -score - (kind === "win" ? Math.sign(score) : 0), depth: depth + 1}; };
-function raise(n) {
-  for (; n.parent; n = n.parent) {
-    const k = knowledge(n), up = knowledge(n.parent), old = up.all.get(n.move);
-    if (!old || k.depth < 8) return;
-    const answer = up.chains.get(n.move)?.[1];
-    // It also counts when it refutes the very answer on which the older value stood, however deep that was.
-    const refuted = answer && answer !== k.order[0] && k.below.get(answer)?.at(-1).depth;
-    const list = k.past.map(({depth, all}) => worthOf(all, depth)), all = pastOf(k).at(-1).all, now = worthOf(all, Math.max(k.depth, Math.min(...all.map(v => v.depth))));
-    // One move that was searched deeper says only that the position is worth at least so much, and not that the others are as well known.
-    const top = topOf(all), side = sideOf(n.parent.state.fen);
-    if (top.depth >= now.depth && worth(now) < side * worth(old)) now.depth = top.depth + 1;
-    if (now.depth <= old.depth && up.below.get(n.move)?.at(-1).depth !== now.depth && !(refuted > 0)) return;
-    if (refuted) now.refutes = refuted + 1;
-    list[list.length - 1] = now;
-    const was = up.below.get(n.move)?.at(-1);
-    if (was && was.depth === now.depth && was.score === now.score && was.kind === now.kind) return;
-    up.below.set(n.move, list);
-    if (k.chains.has(k.order[0])) up.chains.set(n.move, [n.move, ...k.chains.get(k.order[0])]);
-    clock++; sort(up);
-  }
+  const a = Math.abs(level);
+  return !a ? T("The game is equal") : a === 1 ? T(level > 0 ? "White is better" : "Black is better")
+    : a === 2 ? T(level > 0 ? "White should win" : "Black should win") : T(level > 0 ? "White is winning" : "Black is winning");
 }
 
 // ---- The signs, see symbols.js. `at` is the position before the move.
@@ -159,7 +68,7 @@ const count = fen => Object.values(pieces(fen)).reduce((sum, p) => sum + (p.king
 function judge(at, move) {
   const k = knowledge(at), before = k.signs.get(move);
   if (before?.clock === clock) return before.said;
-  if (!k.depth || !k.all.has(move)) return null;
+  if (!k.depth || !k.all.has(move) || k.all.size > 1 && !shows(k)) return null;
   const history = Signs.history(pastOf(k), move);
   if (!history.length) return null;
   const {depth: top, played, other} = history.at(-1), looked = Signs.looked(history), least = Math.min(...[played, other].map(v => v.kind === "win" ? Infinity : v.depth));
@@ -191,18 +100,24 @@ function signAt(at, move, given = "") {
   return given ? {sign: given, given: true, kind: (KINDS[given] ?? "s0") + " given", why: T("This sign came with the game.")} : null;
 }
 const signOn = n => n.parent && signAt(n.parent, n.move, n.sign);
+// The sign of the i-th move of a chain from `at`. Inside of the chain only where the position is known already: none is guessed.
+const signIn = (at, chain, i) => { if (!i) return signAt(at, chain[0]); const from = along(at, chain)[i - 1]; return from && peek(from)?.depth ? signAt(from, chain[i]) : null; };
 const badge = ({sign, kind}) => make("i", sign, kind);
-// Why a sign stands there, in a sentence or three.
-function because(at, move, {sign, why, wrong, history}) {
-  const cost = sign[0] === "!" && !why.some(([text]) => text.startsWith("Gives")) ? price(at, move) : [];
-  const out = why.map(([text, values]) => {
+// Why a sign stands there: [what the move does, what it costs, what the engine thought of it before].
+function reasons(at, move, {sign, why, wrong, history}) {
+  const cost = sign[0] === "!" && !why.some(([text]) => text.startsWith("Gives")) ? price(at, move) : [], late = [];
+  const out = why.flatMap(([text, values]) => {
+    // The move that was missed keeps its own sign.
+    if (values.move) { const other = judge(at, values.move); return T(text, {...values, move: values.move + (other?.sign[0] === "!" && other.state !== "wait" ? other.sign : "")}) + "."; }
     if (text !== "At first it looks like an error") return T(text, values) + ".";
     // The worst it looked in the four depths before: at the last of them it may already have been on its way up.
     const seen = history.filter(h => h.depth <= wrong && h.depth > wrong - 4).map(h => h.played).reduce((a, b) => worth(b) < worth(a) ? b : a);
-    return T("Up to depth {depth} it looked worse: {value}.", {depth: "" + wrong, value: reads(facing(seen, sideOf(at.state.fen)))});
+    late.push(T("Up to depth {depth} it looked worse: {value}.", {depth: "" + wrong, value: reads(facing(seen, sideOf(at.state.fen)))}));
+    return [];
   });
-  return [out[0], ...cost, ...out.slice(1)].filter(Boolean).join(" ");
+  return [out[0] ?? "", [...cost, ...out.slice(1)].join(" "), late.join(" ")];
 }
+const because = (at, move, said) => reasons(at, move, said).filter(Boolean).join(" ");
 // What the move costs later on: symbols.js looks only at the captures with which a line begins. Also where the engine has expected another
 // answer before, if that takes more: the player at the board may well take.
 function price(at, move) {
@@ -243,6 +158,7 @@ function hear(data) {
     if (data.done && data.done !== "stopped") {
       engine.busy = false;
       if (data.done === "over") n.over = true; else { k.done = data.done; k.of = data.lines.length; }
+      if (n.over) aim();
       return later(true);
     }
     more ? later(k.news) : pulse();
@@ -258,10 +174,14 @@ function hear(data) {
     later();
   }
 }
+// What the engine has to look at: the position on the board of the game, or that of a chain where somebody has stopped to think.
+const focus = () => walk?.at ?? node;
 const resting = k => k.done === "deepest" || k.done === "solved" && k.of >= Math.min(lines, k.all.size);
 const halt = () => { if (engine.busy) engine.worker?.postMessage({type: "stop"}); engine.busy = false; };
 // Points the engine at what it has to do now.
 function aim() {
+  // A game that has come in and is over has nothing to show at its end, so all of it is looked through at once.
+  if (desk.came && ended(node)) { desk.came = false; if (node.parent && root) { game.on = true; engine.on = false; $("tale").open = true; } }
   if (engine.asleep || engine.trouble || !engine.on && !game.on) return void (engine.worker && (halt(), endGame()));
   if (!start()) return;
   // The game first: it waits as long as somebody asks about a position.
@@ -273,13 +193,13 @@ function aim() {
       engine.worker.postMessage({type: "game", id: game.id, fen: root, moves});
     }
   }
-  const k = knowledge(node);
-  if (!engine.on || ended(node) || resting(k)) return halt();
+  const n = focus(), k = knowledge(n);
+  if (!engine.on || ended(n) || resting(k)) return halt();
   // The move that was played gets a line as well, so that its sign comes as early as the others.
-  const also = following(node)?.move, about = [root, ...path(node), also].join(" ");
+  const step = walk?.at ? walk.nodes.indexOf(n) : -1, also = walk?.at ? step < 0 ? undefined : walk.chain[step + 1] : following(n)?.move, about = [root, ...path(n), also].join(" ");
   if (engine.busy && engine.about === about) return;
-  Object.assign(engine, {id: ++engine.ids, n: node, busy: true, about});
-  engine.worker.postMessage({type: "analyse", id: engine.id, fen: root, moves: path(node), lines, also});
+  Object.assign(engine, {id: ++engine.ids, n, busy: true, about});
+  engine.worker.postMessage({type: "analyse", id: engine.id, fen: root, moves: path(n), lines: walk?.at ? Math.max(3, lines) : lines, also});
 }
 engine.ids = 0;
 function endGame() { if (game.sent) engine.worker?.postMessage({type: "stop-game"}); game.sent = ""; }
@@ -309,13 +229,14 @@ let pulsed = 0;
 function pulse() {
   if (performance.now() - pulsed < 1000) return;
   pulsed = performance.now(); drive();
+  if (engine.n !== node) return;
   const k = knowledge(node), part = $("ruler").querySelector(".part"), open = $("ruler").querySelector(".open");
   if (part && k.at?.[1] && k.asked === k.depth) part.style.width = (open.getAttribute("width") - 2) * k.at[0] / k.at[1] + "px";
 }
 let held = false;
 function keepStill(on) { if (held === on) return; held = on; $("lines").classList.toggle("held", on); if (!on) paint(); }
-function paint() { painted = performance.now(); if (setup) return drive(); seal(); answer(); bar(); chains(); ruler(); arrows(); graph(); tree(); moments(); tale(); drive(); titled(); }
-function render() { write($("told")); show(); paint(); walked(); $("note").value = node.comment || ""; }
+function paint() { painted = performance.now(); if (setup) return drive(); seal(); answer(); bar(); chains(); ruler(); arrows(); graph(); tree(); moments(); tale(); drive(); titled(); if (walk) followed(); }
+function render() { write($("told")); show(); paint(); walked(); $("note").value = node.comment || ""; soon(); }
 
 // The board: what the pointer rests on, or the chain that is followed, or the game.
 class Bench extends Table {
@@ -326,7 +247,7 @@ const board = new Bench($("board"), move => {
   go(child(node, move));
 });
 board.unsure = square => write($("told"), () => T("Several captures end on {square}. Show the way square by square.", {square}));
-const onBoard = () => glance ?? (walk ? {fen: walk.fens[walk.k], last: walk.chain[walk.k]} : {fen: node.state.fen, last: node.move});
+const onBoard = () => glance ?? (walk ? {fen: walk.nodes[walk.k].state.fen, last: walk.chain[walk.k]} : {fen: node.state.fen, last: node.move});
 function show() {
   if (setup) { board.show({fen: placed(), below}); $("frame").className = "setting"; return; }
   const here = onBoard(), legal = glance || !walk && ended(node) ? [] : walk ? Rules.stateOf(here.fen).moves : node.state.moves;
@@ -336,7 +257,7 @@ function show() {
 }
 // The sign of the move that was just made, on its piece. It can come or change later than the move.
 function seal(here = onBoard()) {
-  const s = glance ? glance.sign : walk ? walk.k ? null : signAt(node, walk.move) : signOn(node), to = here.last?.slice(-2);
+  const s = glance ? glance.sign : walk ? signIn(node, walk.chain, walk.k) : signOn(node), to = here.last?.slice(-2);
   $("seal").hidden = !s || !to || !!setup;
   if ($("seal").hidden) return;
   let x = to.charCodeAt(0) - 97, y = 8 - to[1];
@@ -349,60 +270,79 @@ function go(n) {
   if (!n) return;
   if (n.parent && !n.parent.children.includes(n)) n.parent.children.push(n);
   if (n.parent) n.parent.next = n;
-  if (n !== node) knowledge(node).fresh = null;
-  node = n; walk = glance = null; stopFilm(); held = false; engine.rested = false;
+  if (n !== node) { knowledge(node).fresh = null; touch(knowledge(n)); }
+  node = n; walk = glance = null; stopFilm(); held = false; engine.rested = desk.came = false;
   aim(); render(); spoken(n);
 }
 // For a screen reader: where the board is now. What the engine finds is told only when it changes, see `answer`.
 function spoken(n) {
   const k = knowledge(n), v = best(k), s = signOn(n);
-  announce([n.parent ? named(n) + (s?.sign ?? "") : T("First position"), v && k.depth >= FIRST ? verdict(v) + ", " + k.order[0] : ""].filter(Boolean).join(". "));
-  k.said = v && k.depth >= 10 ? verdict(v) + k.order[0] : "";
+  announce([n.parent ? named(n) + (s?.sign ?? "") : T("First position"), v && shows(k) ? verdict(v, k.level) + ", " + k.order[0] : ""].filter(Boolean).join(". "));
+  k.said = v && k.depth >= 10 ? verdict(v, k.level) + k.order[0] : "";
 }
 
 // ---- The answer in words.
 const announce = text => write($("aloud"), () => text);
+// How a game has ended, in the words of the page for playing.
+const howEnded = ({state: {result}}) => result === "*" ? T("Draw") : /^(White|Black) wins$/.test(result) ? T(result) : T("Draw · {why}", {why: T(result)});
+// Two sentences, the first of them bold.
+function strong(el, main, rest = "") {
+  const text = main + "\n" + rest;
+  if (el.kept === text && !texts.has(el)) return;
+  texts.delete(el); el.kept = text;
+  el.replaceChildren(...[main && make("b", main), main && rest && " ", rest].filter(Boolean));
+}
 function answer() {
-  const k = knowledge(node), {result} = node.state, first = best(k), {trouble} = engine;
-  $("answer").classList.toggle("fresh", !!k.fresh && !ended(node)); $("help").hidden = !trouble;
+  const k = knowledge(node), first = best(k), {trouble} = engine, over = ended(node), all = mainline().length;
+  $("answer").classList.toggle("fresh", !!k.fresh && !over && !walk); $("help").hidden = !trouble;
   $("answer").classList.toggle("bad", !!trouble); $("drive").hidden = !!trouble;
+  document.body.classList.toggle("closed", over && all > 1 && !trouble && !walk && !setup);
+  const key = over && !trouble ? turning.findLast(({s}) => s.sign === "??") ?? turning.findLast(({s}) => s.sign === "!!") : null;
+  $("toward").hidden = !key;
+  if (key) { write($("turnto"), () => T("Go to the turning point: {move}", {move: named(key.n) + key.s.sign})); $("turnto").onclick = () => go(key.n); }
+  write($("news"));
   if (trouble) {
     write($("verdict"), () => T("The analysis does not run"));
     return write($("why"), () => [cause({message: trouble}), T("The board, the moves and what was found stay as they are.")].join(" "));
   }
-  if (ended(node)) { write($("verdict"), () => result === "*" ? T("Draw") : T(result)); return write($("why"), () => T("The game is over.") + (result === "*" ? " " + T("It is a draw by the rules.") : "")); }
-  if (!first || k.depth < FIRST) {
+  if (over && !walk) { write($("verdict"), () => howEnded(node)); return write($("why"), () => T("The game is over.") + (node.state.result === "*" ? " " + T("It is a draw by the rules.") : "")); }
+  if (!first || !shows(k)) {
     write($("verdict"), () => engine.on && !engine.got ? T("First look…") : T("Analysis"));
     return write($("why"), () => engine.got ? T("The engine comes to your browser once, about 8 MB. After that it starts at once.")
       : engine.on ? "" : T("Shows the best lines from this position and looks deeper and deeper until you stop it. It runs on your own device; the first time it fetches about 8 MB."));
   }
-  const move = k.order[0], s = signAt(node, move), says = [verdict(first), number(ply(node)), move, s?.sign, s?.kind].join(" ");
+  // Whoever walks along a line hears about that line, because its moves are on the board.
+  const move = walk ? walk.move : k.order[0], v = walk ? walkValue() : first, s = signAt(node, move), words = walk && !(walk.move === k.order[0] && v === first) ? verdict(v) : verdict(first, k.level);
+  const says = [words, number(ply(node)), move, s?.sign, s?.kind].join(" ");
   // A button that is made anew between press and release is no click, so it is made only when it says something else.
   if ($("verdict").dataset.says !== says || texts.has($("verdict"))) {
     $("verdict").dataset.says = says;
     texts.delete($("verdict"));  // relabel() draws it again with everything else
-    $("verdict").replaceChildren(make("span", verdict(first)), " ", chip(move, s));
+    $("verdict").replaceChildren(make("span", words), " ", chip(move, s));
   }
-  write($("why"), () => {
-    const out = [], said = judge(node, move);
-    if (k.fresh) out.push(T("New best move at depth {depth}: {move} instead of {old}.", {move: k.fresh.move, old: k.fresh.old, depth: "" + k.fresh.depth}));
-    else if (k.done === "solved") out.push(T("Solved: the win is counted to its end."));
-    else if (k.done === "deepest") out.push(T("The largest depth is reached, {n} half-moves: there is nothing left to look for.", {n: k.depth}));
-    if (said?.why.length && said.state !== "wait") out.push(because(node, move, said));
-    else if (k.all.size === 1) out.push(T("The only possible move."));
-    else {
-      const next = k.order[1], v = k.all.get(next), same = k.order.filter(m => Math.abs(worth(k.all.get(m)) - worth(first)) < EVEN).length;
-      if (first.kind !== "cp" && k.done !== "solved") out.push(T("Found by the search."));
-      else if (first.kind !== "cp") out.push();
-      else if (same > 2) out.push(T("{n} {n|move is|moves are} equally good.", {n: same}));
-      else if (same === 2) out.push(T("{move} is just as good.", {move: next}));
-      else out.push(T("The next best is {move}: {value}.", {move: next, value: (v.most ? sideOf(k.fen) > 0 ? "≤ " : "≥ " : "") + reads(v)}));
-    }
-    if (!k.fresh && k.turns.length > 1 && k.turns.at(-1).depth > FIRST) out.push(T("Best since depth {depth}.", {depth: "" + k.turns.at(-1).depth}));
-    return out.join(" ");
-  });
+  const said = judge(node, move), late = [];
+  let main = "", rest = "", before = "";
+  if (said?.why.length && said.state !== "wait") [main, rest, before] = reasons(node, move, said);
+  else if (k.all.size === 1) rest = T("The only possible move.");
+  else if (walk && move !== k.order[0]) {
+    const mine = k.all.get(move);
+    rest = Math.abs(worth(mine) - worth(first)) < EVEN ? T("{move} is just as good.", {move: k.order[0]}) : T("{move} is better: {value}.", {move: k.order[0], value: reads(first)});
+  } else {
+    const next = k.order[1], v = k.all.get(next), same = k.order.filter(m => Math.abs(worth(k.all.get(m)) - worth(first)) < EVEN).length;
+    rest = first.kind !== "cp" ? k.done === "solved" ? "" : T("Found by the search.") : same > 2 ? T("{n} {n|move is|moves are} equally good.", {n: same}) : same === 2 ? T("{move} is just as good.", {move: next})
+      : T("The next best is {move}: {value}.", {move: next, value: (v.most ? sideOf(k.fen) > 0 ? "≤ " : "≥ " : "") + reads(v)});
+  }
+  if (k.done === "solved" && first.kind !== "cp") rest = [rest, T("Solved: the win is counted to its end.")].filter(Boolean).join(" ");
+  else if (k.done === "deepest") rest = [rest, T("The largest depth is reached, {n} half-moves: there is nothing left to look for.", {n: k.depth})].filter(Boolean).join(" ");
+  strong($("why"), main, rest);
+  // What the engine thought before is news about the engine and not about the position: small, in one row.
+  if (before) late.push(before);
+  if (!walk && k.fresh) late.unshift(T("New best move at depth {depth}: {move} instead of {old}.", {move: k.fresh.move, old: k.fresh.old, depth: "" + k.fresh.depth}));
+  else if (!walk && !before && k.turns.length > 1 && k.turns.at(-1).depth > FIRST) late.push(T("Best since depth {depth}.", {depth: "" + k.turns.at(-1).depth}));
+  write($("news"), () => late.join(" ")); $("news").title = late.join(" ");
+  if (walk) return;
   // Said aloud is only another best move or another verdict, once it has stayed for two seconds: in the first ones it changes with every depth.
-  const now = verdict(first) + move, news = k.depth >= 10 && k.said !== now && (k.news || k.done || !k.said || !k.said.startsWith(verdict(first)));
+  const now = words + move, news = k.depth >= 10 && k.said !== now && (k.news || k.done || !k.said || !k.said.startsWith(words));
   if (news) {
     k.said = now; clearTimeout(speech);
     speech = setTimeout(at => { if (at === node && !walk && !engine.trouble) announce(`${$("verdict").innerText.replace(/\s+/g, " ")}. ${$("why").textContent}`); }, 2000, node);
@@ -412,7 +352,7 @@ function answer() {
 let speech = 0;
 function titled() {
   const k = knowledge(node), move = k.order[0], idle = engine.asleep && (engine.on || game.on);
-  document.title = (idle ? T("Paused") + " · " : "") + (move && k.depth >= FIRST && !ended(node) ? `${number(ply(node))} ${move}${signAt(node, move)?.sign ?? ""} ${short(best(k))}` : T("Analysis: Russian draughts"));
+  document.title = (idle ? T("Paused") + " · " : "") + (move && shows(k) && !ended(node) ? `${number(ply(node))} ${move}${signAt(node, move)?.sign ?? ""} ${short(best(k))}` : T("Analysis: Russian draughts"));
 }
 // The best move beside the verdict. A click walks along it.
 function chip(move, s) {
@@ -421,40 +361,46 @@ function chip(move, s) {
   b.onclick = () => stroll(move, 0);
   return b;
 }
-const megabytes = bytes => comma((bytes / 1e6).toFixed(1));
 function drive() {
-  const k = knowledge(node), {got, on} = engine, b = $("go"), rests = resting(k) && !ended(node);
-  b.disabled = !!got || ended(node) || rests || !!setup;
-  b.classList.toggle("on", on && !b.disabled); b.classList.toggle("fetching", !!got); b.classList.toggle("solved", rests); b.style.setProperty("--got", got?.total ? Math.min(1, got.loaded / got.total) : got ? 0 : 1);
-  write(b, () => got ? got.total ? T("Fetching: {n} of {all} MB", {n: megabytes(got.loaded), all: megabytes(got.total)}) : T("Fetching…") : rests ? k.done === "solved" ? T("Solved") : T("Finished")
+  const k = knowledge(node), {got, on} = engine, b = $("go"), over = ended(node), rests = resting(k) && !over, all = node.state.moves.length;
+  // At the end of a game the big button is for the whole game: nothing else can be looked at there.
+  const whole = over && mainline().length > 1;
+  b.disabled = !!got || over && (!whole || game.over) || rests || !!setup;
+  b.classList.toggle("on", (whole ? game.on : on) && !b.disabled); b.classList.toggle("fetching", !!got); b.classList.toggle("solved", rests || whole && game.over); b.style.setProperty("--got", got?.total ? Math.min(1, got.loaded / got.total) : got ? 0 : 1);
+  write(b, () => got ? got.total ? T("Fetching: {n}%", {n: "" + Math.min(100, Math.floor(100 * got.loaded / got.total))}) : T("Fetching…") : whole ? game.over ? T("Finished") : wholeText() : rests ? k.done === "solved" ? T("Solved") : T("Finished")
     : on ? T("Stop") : k.depth ? T("Go on") : T("Analyse"));
-  write($("depth"), () => k.depth ? T("Depth {depth}", {depth: "" + k.depth}) : "");
+  $("sample").hidden = root !== START || !!firstOf(node).children.length || on || !!k.depth || !!setup;
+  $("example").hidden = root !== START || !!firstOf(node).children.length || !$("sample").hidden;
+  write($("depth"), () => !whole && k.depth ? T("Depth {depth}", {depth: "" + k.depth}) : "");
   write($("speed"), () => {
+    if (whole) return gameText();
     if (!k.depth) return engine.rested && on ? T("rested while the tab was hidden") : "";
     const many = new Intl.NumberFormat(lang === "en" ? "en" : LOCALES[lang], {notation: "compact", maximumFractionDigits: 1}).format(k.nodes), s = Math.round(k.ms / 1000);
     const out = [s ? T("{n} positions in {time}", {n: many, time: (s / 60 | 0) + ":" + String(s % 60).padStart(2, "0")}) : T("{n} positions##count", {n: many})];
-    if (on && k.asked < k.depth && engine.busy) out.push(T("catching up: depth {depth}", {depth: "" + k.asked}));
+    if (on && walk?.at) out.push(T("the engine is on the line"));
+    else if (on && k.asked < k.depth && engine.busy) out.push(T("catching up: depth {depth}", {depth: "" + k.asked}));
     else if (on && engine.rested) out.push(T("rested while the tab was hidden"));
     else if (!on && game.on) out.push(T("the engine is on the whole game"));
     return out.join(", ");
   });
-  document.body.classList.toggle("thinking", engine.busy && !got && !engine.asleep);
-  const all = node.state.moves.length;
+  document.body.classList.toggle("thinking", engine.busy && !got && !engine.asleep && !walk?.at);
   $("fewer").disabled = lines < 2; $("more").disabled = $("every").disabled = lines >= all;
   write($("many"), () => "" + Math.min(lines, all || 1));
 }
+const wholeText = () => game.on ? T("Stop") : game.over || !game.begun ? T("Analyse the whole game") : T("Go on with the game");
+const gameText = () => game.over ? T("The whole game is analysed.") : !game.begun || !game.round ? "" : (game.on && engine.busy ? T("The game waits.") + " " : "") + T("Round {r}, depth {depth}: {k} of {n}", {r: "" + game.round, depth: "" + game.depth, k: "" + game.count, n: "" + game.of});
 
 // ---- The bar beside the board: whoever sits below has the lower part.
 const under = part => below === "W" ? part : 1 - part;
 const outcome = n => n.state.result === "White wins" ? {kind: "win", score: 1} : n.state.result === "Black wins" ? {kind: "win", score: -1} : n.over || n.state.result !== "*" ? {kind: "cp", score: 0} : null;
-const valueAt = (n, least) => outcome(n) ?? (knowledge(n).depth >= least ? best(knowledge(n)) : null);
+const valueAt = (n, least) => outcome(n) ?? (shows(peek(n), least) ? best(peek(n)) : null);
 function bar() {
-  const v = valueAt(node, FIRST), part = v ? share(v) : .5, el = $("value"), k = knowledge(node);
+  const v = walk ? walkValue() : valueAt(node, FIRST), part = v ? share(v) : .5, el = $("value"), k = knowledge(node);
   el.classList.toggle("none", !v); el.classList.toggle("black", below === "B");
   el.style.setProperty("--part", under(part)); el.style.setProperty("--white", part);
-  write($("figure"), () => !v ? "" : v.kind === "cp" ? signed(v.score) : v.kind === "win" && Math.abs(v.score) > 1 ? "" + Math.abs(v.score) : "●");
+  write($("figure"), () => !v ? "" : v.kind === "cp" ? signed(v.score) : v.kind === "win" && Math.abs(v.score) > 1 ? "" + movesTo(v) : "●");
   $("figure").className = (v && under(part) >= .5 ? "low" : "high") + (part >= .5 ? " onwhite" : " onblack");
-  const was = k.fresh?.was;
+  const was = !walk && k.fresh?.was;
   $("ghost").hidden = !was; if (was) el.style.setProperty("--was", under(share(was)));
   el.setAttribute("aria-label", v ? T("Value: {value}. A plus is good for White.", {value: reads(v)}) : T("No value yet"));
 }
@@ -463,7 +409,7 @@ function bar() {
 const rows = new Map();
 let strolled = false;  // whoever has walked along a line once needs no hint any more
 function chains() {
-  const k = knowledge(node), box = $("lines"), size = Math.min(lines, node.state.moves.length), none = k.depth < FIRST || ended(node);
+  const k = knowledge(node), box = $("lines"), size = Math.min(lines, node.state.moves.length), none = !shows(k) || ended(node);
   box.style.setProperty("--count", size); box.classList.toggle("many", size > 4);
   if (box.of !== k || none && box.children.length !== size) { rows.clear(); box.replaceChildren(); box.of = k; held = false; box.classList.remove("held"); }
   write($("hint"), () => held && !none ? T("New results wait while you point here.") : none || strolled ? "" : matchMedia("(hover:hover)").matches ? T("Point at a move to see it, click to walk along the line.") : T("Tap a move to walk along the line."));
@@ -481,84 +427,163 @@ function chains() {
     fill(li, k, move, i);
     if (box.children[i] !== li) box.insertBefore(li, box.children[i] ?? null);
   });
-  for (const li of rows.values()) if (li.check) { li.check = false; li.classList.toggle("long", li.children[2].scrollHeight > li.children[2].clientHeight + 4); }
+  cutOff();
   if (walk) { const b = rows.get(walk.move)?.querySelector("[aria-current]"), c = b?.closest(".chain"); if (b) { const y = b.offsetTop, h = b.offsetHeight; if (y < c.scrollTop || y + h > c.scrollTop + c.clientHeight) c.scrollTop = y - h; } }
+  followed();
   if (!calm.matches && from.size) for (const [move, li] of rows) {
     const y = from.get(move), now = li.offsetTop;
     if (y === undefined) li.animate([{transform: "translateY(18px)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 420, easing: "ease-out"});
     else if (y !== now) li.animate([{transform: `translateY(${y - now}px)`}, {transform: "none"}], {duration: 520, easing: "cubic-bezier(.3,.1,.2,1)"});
   }
 }
+// A line that does not fit gets a button that opens it to its end. Whether it fits can be seen only when it stands in the page.
+function cutOff(all) {
+  for (const li of rows.values()) if (li.check || all) {
+    li.check = false;
+    const {children: [, , chain, , more]} = li, open = li.classList.contains("open");
+    if (open) li.classList.remove("open");
+    const long = chain.scrollHeight > chain.clientHeight + 4;
+    if (open) li.classList.add("open");
+    li.classList.toggle("long", long); more.hidden = !long;
+  }
+}
 function row(move) {
   const li = make("li", "", "line");
   li.move = move;
-  li.append(make("span", "", "rank"), make("div", "", "val"), make("div", "", "chain"), make("p", "", "reason"));
+  li.append(make("span", "", "rank"), make("div", "", "val"), make("div", "", "chain"), make("p", "", "reason"), make("button", "…", "unfold"));
+  li.children[4].hidden = true;
   li.children[1].append(make("b"), make("small"));
   return li;
 }
 function fill(li, k, move, i) {
-  const v = k.all.get(move), [rank, val, chain, reason] = li.children, s = signAt(node, move), on = walk?.move === move, bad = i > 0 && s?.sign[0] === "?";
-  li.classList.toggle("best", i === 0); li.classList.toggle("fresh", k.fresh?.move === move); li.classList.toggle("walked", on); li.classList.toggle("told", bad && !on);
+  const v = k.all.get(move), [rank, val, chain, reason, more] = li.children, on = walk?.move === move, s = signAt(node, move), bad = i > 0 && s?.sign[0] === "?", open = k.open.has(move);
+  li.classList.toggle("best", i === 0); li.classList.toggle("fresh", k.fresh?.move === move); li.classList.toggle("walked", on); li.classList.toggle("told", bad); li.classList.toggle("open", open);
   rank.textContent = i + 1;
-  reason.textContent = bad ? s.why : ""; reason.className = "reason " + (bad ? s.kind : ""); li.title = lines > 4 && s ? s.why : "";
+  reason.textContent = bad ? s.why : ""; reason.className = "reason " + (bad ? s.kind : ""); reason.title = bad ? s.why : ""; li.title = lines > 4 && s ? s.why : "";
   val.className = "val " + (v.kind === "cp" ? "" : v.score > 0 ? "white" : "black");
-  val.title = reads(v) + (v.kind === "cp" ? " " + T("(a plus is good for White)") : "");
+  val.title = v.kind === "win" ? reads(v) + ", " + plies(v) : reads(v) + (v.kind === "cp" ? " " + T("(a plus is good for White)") : "");
   val.children[0].textContent = v.kind === "cp" ? (v.most ? sideOf(k.fen) > 0 ? "≤ " : "≥ " : "") + signed(v.score) : T("wins##value");
-  val.children[1].textContent = v.kind === "win" ? T("in {n}##half-moves", {n: "" + Math.abs(v.score)}) : T("depth {depth}##line", {depth: "" + v.depth});
+  val.children[1].textContent = v.kind === "win" ? T("in {n}##moves", {n: "" + movesTo(v)}) : T("depth {depth}##line", {depth: "" + v.depth});
+  more.textContent = open ? "▴" : "…"; more.ariaLabel = open ? T("Show less of the line") : T("Show the whole line"); more.title = more.ariaLabel; more.ariaExpanded = open;
   // The chain that somebody follows stays as it was.
-  const moves = on ? walk.chain : k.chains.get(move) ?? [move], text = [...moves, s?.sign, s?.kind, bad, on, lang].join(" ");
+  const moves = on ? walk.chain : k.chains.get(move) ?? [move], signs = moves.map((_, n) => signIn(node, moves, n)), text = [...moves, ...signs.map(s => s && s.sign + s.kind), bad, on, open, lang].join(" ");
   if (li.text !== text) {
     li.text = text;
-    const at = ply(node), out = [];
-    moves.forEach((m, n) => {
-      const white = (at + n + late()) % 2 === 0, b = make("button", m, "mv"), pair = make("span", "", "nb");
-      b.value = n; b.tabIndex = n ? -1 : 0;
-      if (!n && s) b.append(badge(s));
-      if (white || !n) pair.append(make("span", number(at + n), "no"));
-      pair.append(b); out.push(pair, " ");
-    });
-    chain.replaceChildren(...out); chain.scrollTop = 0;
-    li.check = true;  // whether it is cut off can be seen only when it stands in the page
+    chain.replaceChildren(...written(moves, signs)); chain.scrollTop = 0;
+    li.check = true;
   }
-  for (const b of li.querySelectorAll(".mv")) { if (on && +b.value === walk.k) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); }
+  current(chain, on);
 }
-const fensOf = (fen, chain) => { const out = []; for (const m of chain) { fen = Rules.follow(fen, m); if (!fen) break; out.push(fen); } return out; };
+// The moves of a chain as buttons with their numbers. Tab leads to the first one only, and the arrows go on from there.
+function written(moves, signs) {
+  const at = ply(node);
+  return moves.flatMap((m, n) => {
+    const white = (at + n + late()) % 2 === 0, b = make("button", m, "mv"), pair = make("span", "", "nb");
+    b.value = n; b.tabIndex = n ? -1 : 0;
+    if (signs[n]) { b.append(badge(signs[n])); if (n) b.title = signs[n].why; }
+    if (white || !n) pair.append(make("span", number(at + n), "no"));
+    pair.append(b);
+    return [pair, " "];
+  });
+}
+const current = (chain, on) => { for (const b of chain.querySelectorAll(".mv")) { if (on && +b.value === walk.k) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); } };
 const chainOf = move => walk?.move === move ? walk.chain : knowledge(node).chains.get(move) ?? [move];
 {
   const box = $("lines"), at = e => { const b = e.target.closest?.(".mv"); return b && {move: b.closest("li").move, n: +b.value}; };
-  const glimpse = a => { const chain = chainOf(a.move), fens = fensOf(node.state.fen, chain.slice(0, a.n + 1)); look({fen: fens[a.n], last: chain[a.n], sign: a.n ? null : signAt(node, a.move)}); };
+  const glimpse = a => { const chain = chainOf(a.move), to = along(node, chain)[a.n]; if (to) look({fen: to.state.fen, last: chain[a.n], sign: signIn(node, chain, a.n)}); };
   box.addEventListener("pointerover", e => { if (e.pointerType !== "mouse") return; keepStill(true); const a = at(e); a ? glimpse(a) : look(null); shine(e.target.closest("li")?.move); });
   box.addEventListener("pointerleave", e => { shine(); if (e.pointerType !== "mouse") return; look(null); if (!box.contains(document.activeElement) || !document.activeElement.matches(":focus-visible")) keepStill(false); });
   box.addEventListener("focusin", e => { if (e.target.matches(":focus-visible")) keepStill(true); });
   box.addEventListener("focusout", e => { if (!box.contains(e.relatedTarget) && !box.matches(":hover")) keepStill(false); });
-  box.addEventListener("click", e => { const a = at(e); if (a) stroll(a.move, a.n, true); });
+  box.addEventListener("click", e => {
+    const a = at(e), more = e.target.closest(".unfold");
+    if (a) return stroll(a.move, a.n, true);
+    if (!more) return;
+    const {open} = knowledge(node), {move} = more.closest("li");
+    if (!open.delete(move)) open.add(move);
+    const was = held; held = false; chains(); held = was;
+  });
 }
 
-// ---- Walking along a chain. The game waits where it is, and the search goes on for the game's position.
-function stroll(move, k = 0, clicked) {
-  if (setup) return;
-  const chain = chainOf(move), fens = fensOf(node.state.fen, chain);
-  walk = {move, chain: chain.slice(0, fens.length), fens, k: Math.min(k, fens.length - 1)}; glance = null; knowledge(node).fresh = null;
+// ---- Walking along a chain. The game waits where it is, and the search goes on for the game's position. Whoever stops on a position of the
+// chain for a second wants to know more about it: then the engine looks at that one, and its best moves stand below the chain. What it finds
+// there also corrects the value of the line, see `raise`.
+const REST = 1000;
+let still = 0;
+function stroll(move, k = 0, clicked) { if (!setup) follow(move, chainOf(move), k, clicked); }
+function follow(move, chain, k, clicked, from = walk?.chain === chain ? walk.from : 0) {
+  const nodes = along(node, chain);
+  if (!nodes.length) return;
+  walk = {move, chain: nodes.length < chain.length ? chain.slice(0, nodes.length) : chain, nodes, k: Math.min(k, nodes.length - 1), from, at: walk?.at ?? null}; glance = null; knowledge(node).fresh = null;
   if (!clicked) stopFilm();
   strolled = true;
   strode();
 }
 // The rows that wait under the pointer are still drawn for a step of the reader's own.
-function strode() { show(); walked(); arrows(); bar(); answer(); const was = held; held = false; chains(); held = was; moments(); announce(number(ply(node) + walk.k) + " " + walk.chain[walk.k]); }
+function strode() {
+  clearTimeout(still);
+  still = setTimeout(() => { if (!walk || filming || !engine.on || walk.at === walk.nodes[walk.k]) return; walk.at = walk.nodes[walk.k]; aim(); followed(); drive(); }, REST);
+  show(); walked(); arrows(); bar(); answer(); const was = held; held = false; chains(); held = was; moments(); announce(number(ply(node) + walk.k) + " " + walk.chain[walk.k]);
+}
 function stride(by) {
   if (by < 0 && walk.k === 0) return leave();
   walk.k = Math.max(0, Math.min(walk.chain.length - 1, walk.k + by)); glance = null;
   strode();
 }
-function leave() { walk = glance = null; stopFilm(); held = false; show(); walked(); paint(); }
+function leave() { clearTimeout(still); walk = glance = null; stopFilm(); held = false; aim(); show(); walked(); paint(); }
+// What the position on the board of the chain is worth: what was found there, or on the way there if that was looked at more deeply. Behind
+// a move that the reader has chosen (`from`) the older positions say nothing any more.
+function walkValue() {
+  const {nodes, chain, k, from} = walk, own = valueAt(nodes[k], SEEN), first = k >= from ? from : 0;
+  let value = own, depth = !own ? -1 : own.kind === "cp" && !ended(nodes[k]) ? peek(nodes[k]).depth + k + 1 : Infinity;
+  for (let i = k; i >= first; i--) {
+    const v = (i ? peek(nodes[i - 1]) : knowledge(node))?.all.get(chain[i]);
+    if (v && v.depth + i > depth) { value = v; depth = v.depth + i; }
+  }
+  return value ?? knowledge(node).all.get(walk.move);
+}
+const narrow = matchMedia("(max-width:899px)");
+// The chain in the panel of a phone, where the lines may be out of sight, and the best moves of the position on its board.
+function followed() {
+  if (!walk) return;
+  const {chain, nodes, k: i} = walk, n = nodes[i], k = peek(n), box = $("trail"), v = walkValue();
+  if (narrow.matches) {
+    const signs = chain.map((_, i) => signIn(node, chain, i)), text = [...chain, ...signs.map(s => s && s.sign + s.kind)].join(" ");
+    if (box.text !== text) { box.text = text; box.replaceChildren(...written(chain, signs)); }
+    const was = box.querySelector("[aria-current]")?.value; current(box, true);
+    const b = box.querySelector("[aria-current]");
+    if (was !== b.value) box.scrollLeft = b.offsetLeft - box.clientWidth / 2 + b.offsetWidth / 2;
+    $("worth").textContent = v.kind === "cp" ? signed(v.score) : short(v);
+  }
+  const list = !ended(n) && shows(k, SEEN) ? k.order.slice(0, 3) : [], next = chain[i + 1], values = list.map(m => { const v = k.all.get(m); return v.kind === "cp" ? (v.most ? sideOf(k.fen) > 0 ? "≤ " : "≥ " : "") + signed(v.score) : short(v); });
+  const says = [lang, i, ended(n), engine.on, walk.at === n, next, ...list, ...values, ...list.map(m => signAt(n, m)?.kind)].join("|"), others = $("others");
+  if (others.text === says) return;
+  others.text = says;
+  if (!list.length) return others.replaceChildren(ended(n) ? howEnded(n) : engine.on && walk.at === n ? T("Looking for other moves here…") : T("Another move can be made on the board."));
+  others.replaceChildren(make("span", T("Here:")), ...list.map((m, j) => {
+    const b = make("button", m, "mv"), s = signAt(n, m);
+    if (s) b.append(badge(s));
+    b.append(" ", make("small", values[j]));
+    if (m === next) b.setAttribute("aria-current", "true");
+    b.onclick = () => m === next ? stride(1) : follow(walk.move, [...chain.slice(0, i + 1), ...k.chains.get(m) ?? [m]], i + 1, false, i + 1);
+    return b;
+  }));
+}
 function walked() {
   $("walk").hidden = !walk || !!setup; document.body.classList.toggle("walks", !!walk);
   steps();
-  if (!walk) return;
+  if (!walk) { $("does").classList.remove("more"); return; }
   const at = ply(node), {k: n, chain, move} = walk, i = knowledge(node).order.indexOf(move) + 1;
+  $("where").classList.remove("told");
   write($("where"), () => T("Line {i}, move {n} of {all}: {move}. The game waits.", {i: "" + i, n: "" + (n + 1), all: "" + chain.length, move: number(at + n) + " " + chain[n]}));
   write($("film"), () => filming ? T("Pause") : T("Show the moves"));
+  $("besides").ariaExpanded = $("does").classList.contains("more");
+  followed();
 }
+// What has just been done with a line stands in its panel, too.
+const tellThere = told => { write($("where"), told); $("where").classList.add("told"); };
+$("besides").onclick = () => { $("does").classList.toggle("more"); walked(); };
+$("trail").onclick = e => { const b = e.target.closest(".mv"); if (b) { walk.k = +b.value; stopFilm(); strode(); } };
 let filming = 0;
 function stopFilm() { clearInterval(filming); filming = 0; }
 $("film").onclick = () => {
@@ -572,11 +597,11 @@ function keep(n = walk.chain.length, away = false) {
   let to = node;
   for (const move of walk.chain.slice(0, n)) { const next = child(to, move); if (!to.children.includes(next)) to.children.push(next); to = next; }
   const name = number(ply(node)) + " " + walk.move, told = () => T("Kept as a variation: {move}", {move: name});
-  if (away) { walk = null; go(to); } else { aim(); tree(); write($("told"), told); write($("where"), told); }
+  if (away) { walk = null; go(to); } else { aim(); tree(); soon(); write($("told"), told); tellThere(told); }
 }
 const lineText = (from, chain, sign = "") => chain.map((m, n) => ((from + n + late()) % 2 === 0 || !n ? number(from + n).replace("…", "...") + " " : "") + m + (n ? "" : sign)).join(" ");
 async function copy(text, told) {
-  try { await navigator.clipboard.writeText(text); write($("told"), told); if (walk) write($("where"), told); }
+  try { await navigator.clipboard.writeText(text); write($("told"), told); if (walk) tellThere(told); }
   catch { $("bringing").open = true; $("paste").value = text; $("paste").select(); write($("told"), () => T("The browser did not allow copying. The text is selected above.")); }
 }
 $("playto").onclick = () => keep(walk.k + 1, true);
@@ -588,7 +613,7 @@ $("leave").onclick = leave;
 const FORESEEN = 24;  // the end of a longer chain is close to a guess
 function moments() {
   const box = $("strip"), k = knowledge(node), move = walk?.move ?? k.order[0];
-  $("moments").hidden = !move || k.depth < FIRST || ended(node);
+  $("moments").hidden = !move || !shows(k) || ended(node);
   if ($("moments").hidden || !$("moments").open || held && !walk) return;
   const chain = chainOf(move).slice(0, FORESEEN), key = [k.fen, below, lang, ...chain].join(" "), at = ply(node);
   if (box.key !== key) {
@@ -632,7 +657,7 @@ function arrows() {
   let html = "";
   if (glance || setup || !$("pointing").checked) html = "";
   else if (walk) { const next = walk.chain[walk.k + 1]; if (next) html = arrow(next, .1, "next", ""); }
-  else if (k.depth >= FIRST && node.state.moves.length > 1 && !ended(node)) html = k.order.slice(0, Math.min(3, lines)).map((m, i) => arrow(m, [.17, .1, .07][i], "a" + (i + 1), i + 1)).reverse().join("");
+  else if (shows(k) && node.state.moves.length > 1 && !ended(node)) html = k.order.slice(0, Math.min(3, lines)).map((m, i) => arrow(m, [.17, .1, .07][i], "a" + (i + 1), i + 1)).reverse().join("");
   if (svg.kept === html) return;
   const drawn = svg.querySelector(".a1")?.dataset.move;
   svg.kept = html; svg.innerHTML = html;
@@ -686,7 +711,6 @@ function ruler() {
 function shine(move) { for (const t of $("ruler").querySelectorAll(".trace")) t.classList.toggle("lit", t.dataset.move === move); }
 
 // ---- The whole game: the bar of every position side by side. Signs of the upper player stand above it, those of the lower one below.
-const SEEN = 8;  // the first round of a game goes to this depth
 let turning = [];  // the moves with a sign that changes something: {n, s}
 function graph() {
   const el = $("graph"), all = mainline(), W = el.clientWidth, TOP = 15, H = 56, N = all.length, w = W / N, signs = [];
@@ -713,17 +737,18 @@ function graph() {
     if (el.kept !== html) { el.kept = html; el.innerHTML = html; }
     el.setAttribute("aria-label", T("Value of the whole game, {k} of {n} positions analysed. The turning points stand below as buttons.", {k: "" + done, n: "" + N}));
   }
-  const some = turning.filter(({s}) => s.sign !== "!"), list = $("turning"), names = [...some.map(({n, s}) => named(n) + s.sign + s.kind + (n === node)), lang, game.round > 1, game.over].join("|");
+  // First the moves that have changed the result, then the good ones that were hard to find.
+  const some = [turning.filter(({s}) => s.sign[0] === "?"), turning.filter(({s}) => s.sign === "!!")], list = $("turning"), names = [...some.flat().map(({n, s}) => named(n) + s.sign + s.kind + (n === node)), lang].join("|");
   if (list.kept !== names) {
     list.kept = names;
-    list.replaceChildren(...some.length ? [make("span", T("Turning points")), ...some.map(({n, s}) => {
+    list.replaceChildren(...some.flatMap((part, i) => part.length ? [make("span", i ? T("Hard to find") : T("Turning points")), ...part.map(({n, s}) => {
       const b = make("button", named(n), "mv"); b.append(badge(s)); b.title = s.why; b.onclick = () => go(n); if (n === node) b.setAttribute("aria-current", "true"); return b;
-    })] : [make("span", game.round > 1 || game.over ? T("No turning points so far.") : "")]);
+    })] : []));
   }
   const {on, over, begun} = game;
   $("whole").classList.toggle("on", on); $("whole").disabled = N < 2 || !!engine.got || !!setup; $("playhere").disabled = !!setup;
-  write($("whole"), () => on ? T("Stop") : over || !begun ? T("Analyse the whole game") : T("Go on with the game"));
-  write($("progress"), () => over ? T("The whole game is analysed.") : !begun || !game.round ? "" : (on && engine.busy ? T("The game waits.") + " " : "") + T("Round {r}, depth {depth}: {k} of {n}", {r: "" + game.round, depth: "" + game.depth, k: "" + game.count, n: "" + game.of}));
+  write($("whole"), wholeText);
+  write($("progress"), gameText);
   $("progress").style.setProperty("--done", begun && !over && game.of ? game.count / game.of : 0);
 }
 {
@@ -733,43 +758,50 @@ function graph() {
   $("graph").onclick = e => { if (!setup) go(at(e)); };
 }
 $("whole").onclick = () => analyseGame(!game.on);
+// On a phone only the beginning of the explanation is shown.
+$("why").onclick = () => $("why").classList.toggle("whole");
 
 // ---- The game told by its turning points: a small board and a reason for each, and one line for what lies between them.
 function tale() {
   const box = $("tale"), all = mainline(), seen = all.filter(n => valueAt(n, SEEN)).length;
   box.hidden = !(turning.length || game.begun) || all.length < 2;
   if (box.hidden || !box.open) return;
-  const level = n => { const v = valueAt(n, SEEN); return v ? Math.sign(worth(v)) * LEVELS.filter(l => Math.abs(worth(v)) >= l).length : ""; };
-  const key = [lang, below, seen, game.over, all.map(level), ...turning.map(({n, s}) => named(n) + s.sign + s.kind + s.why + short(valueAt(n, 1) ?? {kind: "cp", score: 0}))].join("|");
+  const level = n => { const v = valueAt(n, SEEN); return (v ? grade(worth(v)) : "") + (n.over ? "=" : ""); };
+  const key = [lang, below, seen, game.on, game.over, all.map(level), ...turning.map(({n, s}) => named(n) + s.sign + s.kind + s.why + short(valueAt(n, 1) ?? {kind: "cp", score: 0}))].join("|");
   if ($("story").key === key) return;
   $("story").key = key;
-  const out = [], big = turning.filter(({s}) => s.sign !== "!").length;
-  out.push(make("p", seen < all.length ? T("The engine goes from the last position to the first, and then deeper.") : big ? T("{n} {n|move has|moves have} turned the game.", {n: big}) : T("No turning points so far."), "head"));
+  const out = [], big = turning.filter(({s}) => s.sign[0] === "?"), fine = turning.filter(({s}) => s.sign[0] === "!");
+  out.push(make("p", big.length ? T("{n} {n|move has|moves have} turned the game.", {n: big.length}) : seen < all.length && !game.over ? T("The engine goes from the last position to the first, and then deeper.") : T("No turning points so far."), "head"));
   const quiet = (from, to) => {  // the moves between two signs, by their half-moves
     if (to - from < 1) return;
     const values = all.slice(from, to + 1).map(n => valueAt(n, SEEN)).filter(Boolean).map(worth), no = i => "" + (((i - 1 + late()) >> 1) + 1);
     if (!values.length) return;
-    const least = Math.min(...values), most = Math.max(...values), what = least >= LEVELS[1] ? T("White is winning all the way") : most <= -LEVELS[1] ? T("Black is winning all the way") : most < LEVELS[0] && least > -LEVELS[0] ? T("equal all the way") : most >= LEVELS[1] && least < LEVELS[0] || least <= -LEVELS[1] && most > -LEVELS[0] ? T("the result changes here; the engine is still looking for the move") : T("the advantage grows or shrinks, but no move decides");
+    const least = Math.min(...values), most = Math.max(...values), what = least >= LEVELS[1] ? T("White is winning all the way") : most <= -LEVELS[1] ? T("Black is winning all the way") : most < LEVELS[0] && least > -LEVELS[0] ? T("equal all the way") : most >= LEVELS[1] && least < LEVELS[0] || least <= -LEVELS[1] && most > -LEVELS[0] ? T(game.on ? "the result changes here; the engine is still looking for the move" : "the result changes here") : T("the advantage grows or shrinks, but no move decides");
+    // A game can go on after the rules have ended it.
+    const drawn = all.slice(Math.max(1, from), to + 1).find(n => n !== all.at(-1) && ended(n));
+    if (drawn) out.push(make("p", T("Move {a}: {what}", {a: no(all.indexOf(drawn)), what: T("by the rules the game was a draw here")}), "quiet"));
     out.push(make("p", no(from + 1) === no(to) ? T("Move {a}: {what}", {a: no(to), what}) : T("Moves {a} to {b}: {what}", {a: no(from + 1), b: no(to), what}), "quiet"));
   };
-  let last = 0;
-  for (const {n, s} of turning) {
-    const i = all.indexOf(n), item = make("div", "", "point" + (s.sign === "!" ? " small" : "")), words = make("div"), head = make("h3", named(n)), v = valueAt(n, 1), top = knowledge(n.parent).order[0];
-    quiet(last, i - 1); last = i;
+  const point = ({n, s}) => {
+    const item = make("div", "", "point" + (s.sign === "!" ? " small" : "")), words = make("div"), head = make("h3", named(n)), v = valueAt(n, 1), top = knowledge(n.parent).order[0], missed = s.sign[0] === "?" && top !== n.move ? top : "";
     head.append(badge(s));
     if (v) head.append(make("small", short(v)));
     words.append(head, make("p", s.why));
-    const to = s.sign[0] === "?" && top !== n.move ? make("button", T("Show {move}", {move: top}), "more") : make("button", T("Look at it"), "more");
-    to.onclick = () => { if (s.sign[0] === "?" && top !== n.move) { go(n.parent); stroll(top, 0); } else go(n); $("square").scrollIntoView({block: "nearest"}); };
+    const to = missed ? make("button", T("Show {move}", {move: top}), "more") : make("button", T("Look at it"), "more");
+    to.onclick = () => { if (missed) { go(n.parent); stroll(top, 0); } else go(n); $("square").scrollIntoView({block: "nearest"}); };
     words.append(to);
     if (s.sign !== "!") {
-      const b = make("button", "", "scene"); b.innerHTML = Story.diagram(n.parent.state.fen, n.move, below); b.ariaLabel = named(n);
+      const b = make("button", "", "scene"); b.innerHTML = Story.diagram(n.parent.state.fen, n.move, below, missed); b.ariaLabel = named(n);
       b.onclick = () => { go(n); $("square").scrollIntoView({block: "nearest"}); };
       item.append(b);
     }
-    item.append(words); out.push(item);
-  }
+    item.append(words);
+    return item;
+  };
+  let last = 0;
+  for (const one of big) { const i = all.indexOf(one.n); quiet(last, i - 1); last = i; out.push(point(one)); }
   quiet(last, all.length - 1);
+  if (fine.length) out.push(make("h3", T("Only moves that were found"), "part"), ...fine.map(point));
   $("story").replaceChildren(...out);
 }
 $("tale").ontoggle = tale;
@@ -797,7 +829,6 @@ function tree() {
     for (const o of n.parent.children.slice(1)) { all.push(text(o, i)); fresh = true; }
   }
   if (!all.length) all.push(make("p", T("No moves yet. Make one on the board, or play one from a line.")));
-  $("example").hidden = !!top.children.length || root !== START;
   const html = all.map(e => e.outerHTML ?? "").join("");
   if (list.kept !== html || list.of !== top) {
     list.kept = html; list.of = top;
@@ -823,10 +854,10 @@ function credit(top) {
   if (Rules.keyOf(root) === Rules.keyOf(EXAMPLE.root)) return T("A position by Sergey Boyko");
   return [White || Black ? (White || "?") + " – " + (Black || "?") : "", Event].filter(Boolean).join(", ");
 }
-$("show").onclick = () => {
+$("show").onclick = $("sample").onclick = () => {
   let first = null, at = null;
   for (const move of [null, ...EXAMPLE.moves]) { const n = {move, parent: at, children: []}; if (at) at.children.push(n); first ??= n; at = n; }
-  const read = grow({root: EXAMPLE.root, first}); open(read.root, read.end, {on: true});
+  const read = grow({root: EXAMPLE.root, first}); open(read.root, read.end, {on: true}); upwards();
 };
 function steps() {
   const k = walk && walk.k;
@@ -838,7 +869,7 @@ $("back").onclick = () => walk ? stride(-1) : go(node.parent);
 $("ahead").onclick = () => walk ? stride(1) : go(following(node));
 $("end").onclick = () => { if (walk) return stride(Infinity); let n = node; while (n.children.length) n = following(n); go(n); };
 $("rotate").onclick = () => { below = below === "W" ? "B" : "W"; board.jump = true; show(); board.jump = false; paint(); };
-$("go").onclick = () => analyse(!engine.on);
+$("go").onclick = () => ended(node) && mainline().length > 1 ? analyseGame(!game.on) : analyse(!engine.on);
 function setLines(n) {
   lines = Math.max(1, Math.min(node.state.moves.length || 1, n)); store();
   const k = knowledge(node);
@@ -847,15 +878,17 @@ function setLines(n) {
 }
 $("fewer").onclick = () => setLines(Math.min(lines, node.state.moves.length) - 1); $("more").onclick = () => setLines(lines + 1); $("every").onclick = () => setLines(Infinity);
 $("pointing").onchange = () => { store(); arrows(); }; $("hidden").onchange = () => store();
-$("note").oninput = () => { node.comment = $("note").value; tree(); };
+$("note").oninput = () => { node.comment = $("note").value; tree(); soon(); };
 $("cut").onclick = () => { const {parent} = node; if (parent) { parent.children.splice(parent.children.indexOf(node), 1); go(parent); } };
 $("copyboard").onclick = () => copy(Rules.keyOf(onBoard().fen), () => T("Board copied."));
-$("copy").onclick = () => {
-  // The signs go with the moves, as in every book.
+// The game as text. The signs go with the moves, as in every book.
+function gameOut(top) {
   const twin = n => { const c = {move: n.move, sign: signOn(n)?.sign, comment: n.comment}; c.children = n.children.map(x => Object.assign(twin(x), {parent: c})); return c; };
-  const end = mainline().at(-1), {result} = end.state;
-  copy(writeGame(root, twin(firstOf(node)), result === "White wins" ? "2-0" : result === "Black wins" ? "0-2" : result === "*" && !end.over ? end.said ?? "*" : "1-1", firstOf(node).tags), () => T("Game copied."));
-};
+  let end = top; while (end.children.length) end = end.children[0];
+  const {result} = end.state;
+  return writeGame(root, twin(top), result === "White wins" ? "2-0" : result === "Black wins" ? "0-2" : result === "*" && !end.over ? end.said ?? "*" : "1-1", top.tags);
+}
+$("copy").onclick = () => copy(gameOut(firstOf(node)), () => T("Game copied."));
 $("share").onclick = () => copy(location.origin + "/analysis#fen=" + Rules.keyOf(onBoard().fen), () => T("Link copied. It opens this position."));
 
 // A button that the mouse has pressed keeps the focus, but who then takes to the keys does not mean it.
@@ -869,9 +902,9 @@ document.addEventListener("keydown", e => {
   const press = id => () => $(id).disabled || $(id).click(), digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1], onButton = e.target.matches("button,summary,a,input") && e.target !== pressed;
   if (board.picks && (e.key === "Escape" || e.key === "Enter")) return;
   const k = knowledge(node), shown = Math.min(lines, k.order.length), among = by => () => { const i = k.order.indexOf(walk.move) + by; if (i >= 0 && i < shown) stroll(k.order[i], walk.k); };
-  const does = digit ? k.depth >= FIRST && digit <= shown && (() => stroll(k.order[digit - 1], 0)) : {
+  const does = digit ? shows(k) && digit <= shown && (() => stroll(k.order[digit - 1], 0)) : {
     ArrowLeft: press("back"), ArrowRight: press("ahead"), Home: press("begin"), End: press("end"), Space: onButton ? null : press("go"),
-    ArrowUp: walk && among(-1), ArrowDown: walk && among(1), Enter: onButton ? null : walk ? press("playto") : k.depth >= FIRST && !ended(node) && (() => go(child(node, k.order[0]))),
+    ArrowUp: walk && among(-1), ArrowDown: walk && among(1), Enter: onButton ? null : walk ? press("playto") : shows(k) && !ended(node) && (() => go(child(node, k.order[0]))),
     Escape: walk && leave, KeyK: walk && press("keepline"), KeyC: walk && press("copyline"), KeyG: press("whole"), KeyF: press("rotate"), KeyM: () => { $("moments").open = !$("moments").open; },
     KeyT: turning.length && (() => { const some = turning.filter(({s}) => s.sign !== "!"), here = ply(node); if (some.length) go((some.find(({n}) => ply(n) > here) ?? some[0]).n); }),
     Equal: press("more"), NumpadAdd: press("more"), Minus: press("fewer"), NumpadSubtract: press("fewer"),
@@ -931,13 +964,16 @@ $("take").onclick = () => {
   let fen;
   try { fen = typed(); } catch (error) { return refuse(() => cause(error)); }
   setup = null; board.setup = null; $("editor").hidden = true; document.body.classList.remove("sets");
-  open(fen, {...grown(undefined, null, Rules.stateOf(fen))}, {on: true});
+  open(fen, {...grown(undefined, null, Rules.stateOf(fen))}, {on: true}); upwards();
 };
 
 // ---- A game comes in: from the page for playing, from a link, or from a text.
 // `tree` is a game as readGame() gives it. Every line is replayed, because a move may be written in many ways. What does not fit is left
 // out, and `problem` says what.
+const LONGEST = 1000;
 function grow({root: fen, first, rest}) {
+  // No game is so long, and a line as deep as this one would be is beyond what a browser can go through.
+  for (let row = [first], depth = 0; row.length; row = row.flatMap(n => n.children), depth++) if (depth > LONGEST) throw fault(() => T("This game is too long: {n} half-moves at most.", {n: LONGEST}));
   const from = fits(fen), top = {...grown(undefined, null, Rules.stateOf(from)), comment: first.comment}, all = [], told = new Set();
   const spread = (n, way) => { if (!n.children.length) all.push(way); for (const c of n.children) spread(c, [...way, c]); };
   spread(first, []);
@@ -963,9 +999,12 @@ function grow({root: fen, first, rest}) {
   if (rest) problem ??= () => T("The end of this game has signs that cannot be read, so it is left out.");
   return {root: from, top, end, problem};
 }
-function open(fen, at, {on = engine.on, side = below, mine = true} = {}) {
+// On a phone the result of a button far down stands at the top.
+const upwards = () => { if (narrow.matches) scrollTo(0, 0); };
+function open(fen, at, {on = engine.on, side = below, mine = true, came = false} = {}) {
   halt(); endGame();
   root = fen; node = at; below = side; walk = glance = null; board.now = null; stopFilm(); held = false;
+  desk.came = came;
   if (mine) desk.shared = null;
   Object.assign(game, {on: false, round: 0, begun: false, over: false, count: 0});
   Object.assign(engine, {on, trouble: null, rested: false});
@@ -978,7 +1017,7 @@ function choice(i) {
   try {
     const read = grow(game.read()); read.top.tags = game.tags;
     if (game.result !== "*") read.end.said = game.result;
-    open(read.root, read.end, {on: true});
+    open(read.root, read.end, {on: true, came: true}); upwards();
     $("bringing").open = false; $("paste").value = "";
     write($("told"), () => [read.end.parent ? T("Game imported") : T("Board imported"), read.problem?.()].filter(Boolean).join(". "));
   } catch (error) { write($("told"), () => library.length > 1 ? T("Game {number}: {why}", {number: "" + (i + 1), why: cause(error)}) : cause(error)); }
@@ -999,7 +1038,9 @@ $("games").onchange = () => choice(+$("games").value);
 
 // ---- What stays. The game of the page for playing is kept in this tab under "game", see `hold` in index.html. Whoever analyses it writes
 // variations, notes and signs into the same tree, and Play finds it where it stood. A game from elsewhere stays here, under "analysis".
-const desk = {shared: null};  // what Play has written beside the tree, if this is its game
+// `rev` says how old it is. A browser may show a page again as it was left, also with its own older view of what is stored: so nothing is
+// written over something newer, and what is newer is taken as soon as it is seen, see `pageshow`.
+const desk = {shared: null, came: false, rev: 0, own: 0, kept: "", mine: ""};  // shared: what Play has written beside the tree, if this is its game
 const pack = ({move, state, own, sign, over, comment, said, next, children}) => ({move, state, own, sign, over, comment, said, next: children.indexOf(next), children: children.map(pack)});
 function unpack({next, children, ...rest}, parent = null) {
   const n = {...rest, parent, children: []};
@@ -1007,16 +1048,17 @@ function unpack({next, children, ...rest}, parent = null) {
   return n;
 }
 const placeIn = (top, place) => { let n = top; for (const move of place ?? []) { const next = n.children.find(c => c.move === move); if (!next) break; n = next; } return n; };
+const newer = rev => Math.max(rev + 1, Date.now());
 const session = {get: name => { try { return JSON.parse(sessionStorage.getItem(name)); } catch { return null; } }, set: (name, value) => { try { sessionStorage.removeItem(name); if (value) sessionStorage.setItem(name, JSON.stringify(value)); return true; } catch { return false; } }};
 // What was found, as short as it can be said: a position takes about 8 KB. The last ones that were looked at come first.
 const KEPT = 150;
 const brief = v => [v.move, v.kind[0], v.score, v.depth, v.most ? 1 : 0].join(" ");
-const found = () => [...known.values()].filter(k => k.depth >= SEEN).slice(-KEPT).map(k => [k.fen, k.nodes, k.ms, k.done, k.of, k.past.map(p => p.all.map(brief).join()), [...k.chains.values()].map(c => c.join(" ")), [...k.answers.values()].flatMap(a => Object.values(a)).map(c => c.join(" ")), [...k.below].map(([move, list]) => [move, ...list.map(v => brief(v) + " " + (v.refutes ?? 0))])]);
+const found = () => [...known.values()].filter(k => shows(k, SEEN)).slice(-KEPT).map(k => [k.key, k.nodes, k.ms, k.done, k.of, k.past.map(p => p.all.map(brief).join()), [...k.chains.values()].map(c => c.join(" ")), [...k.answers.values()].flatMap(a => Object.values(a)).map(c => c.join(" ")), [...k.below].map(([move, list]) => [move, ...list.map(v => brief(v) + " " + (v.refutes ?? 0))]), +k.full]);
 function recall(list = []) {
-  for (const [fen, nodes, ms, done, of, past, lines, answers, deeper] of list) {
-    const k = knowledge({state: {fen}});
+  for (const [key, nodes, ms, done, of, past, lines, answers, deeper, full] of list) {
+    const k = record(key, key.split(" ")[0]);
     if (k.depth) continue;
-    Object.assign(k, {nodes, ms, done, of}); k.chains = new Map(lines.map(l => [l.split(" ")[0], l.split(" ")]));
+    Object.assign(k, {nodes, ms, done, of, full: !!full}); k.chains = new Map(lines.map(l => [l.split(" ")[0], l.split(" ")]));
     for (const chain of answers.map(l => l.split(" "))) { if (!k.answers.has(chain[0])) k.answers.set(chain[0], {}); k.answers.get(chain[0])[chain[1]] = chain; }
     const value = text => { const [move, kind, score, depth, most, refutes] = text.split(" "); return {move, kind: {c: "cp", w: "win", m: "method"}[kind], score: +score, depth: +depth, ...+most && {most: true}, ...+refutes && {refutes: +refutes}}; };
     k.below = new Map(deeper.map(([move, ...list]) => [move, list.map(value)]));
@@ -1025,31 +1067,68 @@ function recall(list = []) {
   }
   clock++;
 }
-function hold() {
+const shared = () => {
+  const top = firstOf(node);
+  // The place where Play stood may have been deleted here.
+  return JSON.stringify({...desk.shared, root, tags: top.tags, top: pack(top), place: path(placeIn(top, desk.shared.place))});
+};
+// Without storage the game stands in the address of this page, so that it is there on the way back.
+const inAddress = () => { try { history.replaceState(history.state, "", location.pathname + location.search + "#game=" + encodeURIComponent(gameOut(firstOf(node)))); } catch {} };
+// `all` is for the moment when the page is left: what was found takes longer to write.
+function hold(all = true) {
+  clearTimeout(saving);
   if (!node) return;
-  const top = firstOf(node), tree = {root, tags: top.tags, top: pack(top)}, here = {place: path(node), below, on: engine.on};
+  const top = firstOf(node);
+  let fine = true;
   if (desk.shared) {
-    // The place where Play stood may have been deleted here.
-    const place = path(placeIn(top, desk.shared.place));
-    session.set("game", {...desk.shared, ...tree, place});
+    const text = shared();
+    if (text !== desk.kept && (session.get("game")?.rev ?? 0) <= desk.rev) {
+      const rev = newer(desk.rev);
+      fine = session.set("game", {...JSON.parse(text), rev});
+      if (fine) Object.assign(desk, {rev, kept: text});
+    }
   }
-  const mine = {...here, shared: !!desk.shared, ...!desk.shared && tree};
-  session.set("analysis", {...mine, known: found()}) || session.set("analysis", mine);  // without room for all of it the game counts more
+  const mine = {place: path(node), below, on: engine.on, shared: !!desk.shared, ...!desk.shared && {root, tags: top.tags, top: pack(top)}};
+  if ((session.get("analysis")?.rev ?? 0) <= desk.own) {
+    mine.rev = desk.own = newer(desk.own);
+    // Without room for all of it the game counts more.
+    fine = (all && session.set("analysis", {...mine, known: found()}) || session.set("analysis", mine)) && fine;
+  }
+  if (!fine) inAddress();
+  return fine;
 }
-addEventListener("pagehide", hold);
+let saving = 0;
+const soon = () => { clearTimeout(saving); saving = setTimeout(hold, 200, false); };
+addEventListener("pagehide", () => hold());
 $("playhere").onclick = () => {
+  // A game that goes on in Play is not replaced without a question.
+  const there = !desk.shared && session.get("game"), line = n => [n.move, ...n.children.map(line)].join(" ");
+  if (there?.top?.children.length && (there.root !== root || line(there.top) !== line(firstOf(node)))) { $("asks").hidden = false; return $("replace").focus(); }
+  playHere();
+};
+$("stay").onclick = () => { $("asks").hidden = true; $("playhere").focus(); };
+$("replace").onclick = () => playHere();
+function playHere() {
   // From here the game goes on, in Play. The computer moves if it is its turn.
-  const {choices = []} = desk.shared ?? session.get("game") ?? {};
+  const there = session.get("game"), {choices = []} = desk.shared ?? there ?? {};
+  desk.rev = Math.max(desk.rev, there?.rev ?? 0);
   desk.shared = {below, auto: true, checked: null, choices, place: path(node)};
   hold();
-  location.href = "/";
-};
+  if (session.get("game")?.rev === desk.rev && desk.kept) { location.href = "/"; return; }
+  // Without storage the game goes along as text, with the line to this position as its first one, because Play goes to the end of that.
+  inAddress();
+  const way = new Set(); for (let n = node; n; n = n.parent) way.add(n);
+  const cut = n => { const c = {move: n.move, sign: signOn(n)?.sign, comment: n.comment}; c.children = n === node ? [] : [...n.children].sort((a, b) => way.has(b) - way.has(a)).map(x => Object.assign(cut(x), {parent: c})); return c; };
+  location.href = "/#game=" + encodeURIComponent(writeGame(root, cut(firstOf(node)), "*", firstOf(node).tags));
+}
 // How somebody likes the page. It stays on the device.
 const store = () => { try { localStorage.setItem("bench", JSON.stringify({lines, pointing: $("pointing").checked, hidden: $("hidden").checked, moments: $("moments").open})); } catch {} };
 function arrive() {
+  desk.rev = 0;
   let hash = location.hash; try { hash = decodeURIComponent(hash); } catch {}  // a link that was cut within a letter
   const [, kind, text] = /^#(fen|game|go)=?(.*)$/s.exec(hash) ?? [], saved = session.get("analysis"), played = session.get("game");
   if (hash) history.replaceState(history.state, "", location.pathname + location.search);
+  desk.own = saved?.rev ?? desk.own;
   try { recall(saved?.known); } catch { known.clear(); }  // written by another version of this page
   const fresh = () => { const fen = Rules.keyOf(START); open(START, grown(undefined, null, Rules.stateOf(fen))); };
   const take = ({top, ...rest}, place, options) => { const first = unpack(top); first.tags = rest.tags; open(rest.root, placeIn(first, place), {mine: false, ...options}); };
@@ -1057,9 +1136,10 @@ function arrive() {
     if (kind === "fen") { const fen = fits(readPosition(text) ?? ""); return open(fen, grown(undefined, null, Rules.stateOf(fen)), {on: true}); }
     if (kind === "game") { fresh(); return bring(() => readText(text)); }
     if (played && (kind === "go" || !saved || saved.shared)) {
-      const {top, root, tags, ...rest} = played, on = kind === "go" || !!saved?.on, here = kind === "go" || !saved ? rest : saved;
+      const {top, root, tags, rev = 0, ...rest} = played, on = kind === "go" || !!saved?.on, here = kind === "go" || !saved ? rest : saved;
       desk.shared = rest;
-      return take(played, here.place, {on, side: here.below ?? "W"});
+      take(played, here.place, {on, side: here.below ?? "W", came: kind === "go"});
+      return void Object.assign(desk, {rev, kept: shared()});
     }
     if (saved && !saved.shared) return take(saved, saved.place, {on: saved.on, side: saved.below});
   } catch (error) { desk.shared = null; fresh(); if (kind) write($("told"), () => error.text ? cause(error) : T("This link has no position that can be read.")); return; }
@@ -1068,13 +1148,19 @@ function arrive() {
 try { const liked = JSON.parse(localStorage.getItem("bench")); if (liked) { lines = Math.max(1, +liked.lines || 3); $("pointing").checked = liked.pointing !== false; $("hidden").checked = !!liked.hidden; $("moments").open = !!liked.moments; } } catch {}
 function relabel() {
   for (const li of rows.values()) li.text = "";
-  $("turning").kept = $("list").kept = $("judged").kept = $("strip").key = $("story").key = $("verdict").dataset.says = "";
+  $("turning").kept = $("list").kept = $("judged").kept = $("strip").key = $("story").key = $("verdict").dataset.says = $("trail").text = $("others").text = "";
   for (const [el, text] of texts) write(el, text);
   library.forEach((g, i) => { $("games").options[i].text = entry(g, i); });
   board.draw(); held = false; paint(); walked();
 }
 addEventListener("hashchange", () => { if (/^#(fen|game)=/.test(location.hash)) { hold(); arrive(); } });
 // Shown again as the browser kept it: Play may have gone on meanwhile.
-addEventListener("pageshow", e => { if (e.persisted) { engine.asleep = document.hidden; arrive(); } });
+addEventListener("pageshow", e => {
+  if (!e.persisted) return;
+  engine.asleep = document.hidden;
+  arrive();
+  // What Play has written last may be seen here only a moment later.
+  for (const ms of [50, 200, 600, 1500]) setTimeout(() => { if ((session.get("game")?.rev ?? 0) > desk.rev && desk.shared || (session.get("analysis")?.rev ?? 0) > desk.own) arrive(); }, ms);
+});
 arrive();
-new ResizeObserver(() => { ruler(); graph(); }).observe($("desk").parentElement);
+new ResizeObserver(() => { ruler(); graph(); cutOff(true); if (walk) followed(); }).observe($("desk").parentElement);

@@ -87,9 +87,13 @@ function give({memory, input}, bytes) {
 async function fetched(url, progress) {
   const answer = await fetch(url).catch(() => { throw new Error("The server cannot be reached. Please try again."); });
   if (!answer.ok) throw new Error(answer.status === 404 ? "The analysis is not built, see play/README.md." : "The server does not answer.");
-  const parts = [], reader = answer.body.getReader();
-  progress(0, +answer.headers.get("Content-Length"));
-  for (let part; !(part = await reader.read()).done;) { parts.push(part.value); progress(part.value.length, 0); }
+  // The length is that of what was sent, so of a file that the server has packed more comes out than it says, and some come without one:
+  // these count when they are there. So there is never more than all of it.
+  const parts = [], reader = answer.body.getReader(), length = +answer.headers.get("Content-Length");
+  let left = length, size = 0;
+  progress(0, length);
+  for (let part; !(part = await reader.read()).done;) { parts.push(part.value); size += part.value.length; const more = Math.min(left, part.value.length); left -= more; if (more) progress(more, 0); }
+  if (left || !length) progress(left || size, length ? 0 : size);
   // The website keeps them packed: its server packs only what it knows to be text.
   const file = new Blob(parts), [a, b] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   return new Response(a === 0x1f && b === 0x8b ? file.stream().pipeThrough(new DecompressionStream("gzip")) : file).arrayBuffer();
@@ -99,7 +103,7 @@ async function fetched(url, progress) {
 const room = () => +ask.get("table") || (/Android|iPhone|iPad|Mobi/.test(navigator.userAgent) || navigator.deviceMemory < 4 ? 64 : 128);
 
 async function load() {
-  if (!WebAssembly.validate(VECTORS)) throw new Error("This browser is too old for the analysis.");
+  if (!WebAssembly.validate(VECTORS) || typeof DecompressionStream === "undefined" || !Array.prototype.toSorted) throw new Error("This browser is too old for the analysis.");
   let loaded = 0, total = 0, last = 0;
   const progress = (more, all) => { loaded += more; total += all; if (now() - last > 100) { last = now(); postMessage({type: "loading", loaded, total}); } };
   const module = WebAssembly.validate(RELAXED) && !ask.has("plain") ? "/explorer.wasm" : "/explorer-plain.wasm";

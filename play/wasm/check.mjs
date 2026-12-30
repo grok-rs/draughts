@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['analysis.css','analysis.html','analysis.js','board.js','champion-endings.bin.gz','champion.bin.gz','composer.js','composer.wasm','explorer-plain.wasm','explorer.js','explorer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
+assert.deepEqual(readdirSync('public').sort(),['analysis.css','analysis.html','analysis.js','board.js','champion-endings.bin.gz','champion.bin.gz','composer.js','composer.wasm','explorer-plain.wasm','explorer.js','explorer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','known.js','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
   'rules.js','rvb.js','story.js','style.css','symbols.js','types.js','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 // A build with stand-ins can be checked like any other, but Vercel has to refuse it.

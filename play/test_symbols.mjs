@@ -24,7 +24,7 @@ is("??", {played: cp(-6), other: cp(477)}); is("??", {played: cp(-400), other: c
 is("?", {played: cp(10), other: cp(85)}); is("", {played: cp(0), other: cp(40)});
 is("", {played: cp(200), other: cp(600)}, "won is won"); is("", {played: win(60), other: win(8)}, "a slower win is no error"); is("", {played: win(-8), other: cp(-400)}, "nothing is left to lose");
 same(is("??", {played: cp(-6), other: cp(477)}).why, [["Gives away the win: {move} was winning", {move: "a1-b2"}]]);
-same(is("?", {played: cp(10), other: cp(85), chain: {given: 1, short: 1, gain: -1, king: false, moves: ["c3-d4", "e5:c3"]}}).why, [["Loses {n} {n|man|men} after {line}: {move} was better", {n: 1, line: "e5:c3", move: "a1-b2"}]]);
+same(is("?", {played: cp(10), other: cp(85), chain: {given: 1, short: 1, gain: -1, king: false, stays: true, moves: ["c3-d4", "e5:c3"]}}).why, [["Loses {n} {n|man|men} after {line}: {move} was better", {n: 1, line: "e5:c3", move: "a1-b2"}]]);
 
 // An only move gets a sign if it is not obvious.
 const only = {played: cp(0), other: cp(-400)}, late = {found: 6, wrong: 0, since: 6};
@@ -48,6 +48,13 @@ same([when(12, 1), when(13, 12), when(13, 11), when(15, 13), when(15, 12), when(
 assert.equal(when(14, 1), "likely");
 assert.equal(when(3, 1, {played: win(-5), other: {...cp(0, 3), exact: true}}), "sure", "what is proved needs no depth");
 assert.equal(sign({played: cp(10, 13), other: cp(85, 13)}).sign, "", "no pale ?"); assert.equal(sign({played: cp(10, 15), other: cp(85, 15)}).sign, "?");
+// A sign that was sure is pale while the comparison comes out new, and gone only when it is another one.
+{
+  const at = (depth, since, a, b) => ({moves: 6, move: "c3-d4", played: cp(a, depth), other: {move: "a1-b2", ...cp(b, depth)}, looked: {found: Infinity, wrong: depth, since}}), shown = s => [s.sign, s.state];
+  const sure = signOf(at(15, 1, -400, 0)), again = signOf(at(17, 17, -400, 0), sure), still = signOf(at(18, 18, -400, 0), again);
+  same([sure, again, still, signOf(at(17, 17, -400, 0))].map(shown), [["??", "sure"], ["??", "likely"], ["??", "likely"], ["??", "wait"]]); same(shown(signOf(at(18, 18, 0, 0), again)), ["", "wait"]);
+  const bad = signOf(at(15, 1, 10, 85)); same(shown(signOf(at(16, 16, 10, 85), bad)), ["?", "likely"]);
+}
 // A sign stays when the value moves a little around its limit.
 const edge = {played: cp(0), other: cp(-115), looked: late};
 assert.ok(points(edge.played) - points(edge.other) < LIMITS.changed); assert.equal(sign(edge).sign, ""); assert.equal(sign(edge, {sign: "!"}).sign, "!"); assert.equal(sign({...edge, other: cp(-40)}, {sign: "!"}).sign, "");
@@ -62,6 +69,14 @@ same(cut(chain("W:Wc3,d2,h2:Bb4,e7,f6", ["c3:a5", "f6-g5"])), [0, 0, 1, false, 1
 same(cut(chain("W:Wd4,h2:Be5,g7,b8", ["d4:f6", "g7:e5"])), [0, 0, 0, false, 2]);  // the opponent takes back: nothing was offered
 same(cut(chain("W:We5,a1:Bd6,b6,h6", ["e5:c7:a5", "h6-g5"])), [0, 0, 2, false, 1]);
 same(cut(chain("W:Wf6:Be7,b6,h2", ["f6:d8:a5"])), [0, 0, 4, false, 1]);
+
+// Men that come back a little later were not lost: the reason says so only if they are still gone some moves on, and if so many are known.
+{
+  const fen = "W:Wa3,c3,b2,h2:Bb8,d6,g7", lost = ["c3-d4", "d6-e5", "d4:f6", "g7:e5"], stays = (...more) => chain("W:Wc3,b2,h2,a1:Be5,h8,b8,a5", ["c3-d4", "e5:c3", ...more]).stays;
+  assert.equal(stays(), false, "nothing is known after it"); assert.equal(stays("h2-g3", "h8-g7", "b2:d4", "b8-a7", "g3-f4", "g7-h6", "f4-g5"), false, "one comes back");
+  assert.equal(stays("h2-g3", "h8-g7", "a1-b2", "g7-h6", "b2-a3", "b8-a7", "g3-h4", "a7-b6"), true); assert.equal(chain(fen, lost).stays, false);
+}
+is("?", {played: cp(10), other: cp(85), chain: {given: 1, short: 1, gain: -1, king: false, stays: false, moves: ["c3-d4", "e5:c3"]}});
 
 // The way to a result.
 const way = list => list.map(([depth, a, b]) => ({depth, played: cp(a), other: cp(b)}));

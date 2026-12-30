@@ -24,14 +24,17 @@
     </div>
     <div id="course">
       <div id="coursehead"><button id="whole">Analyse the whole game</button><p id="progress"></p><button id="playhere">Play from here</button></div>
+      <p id="asks" hidden role="status"><span>Another game is under way on the page for playing. This one will take its place.</span> <button id="replace">Replace it</button><button id="stay">Cancel</button></p>
       <div id="graph" role="img"></div>
       <div id="turning"></div>
     </div>
     <div id="walk" role="group" aria-label="Walk along a line" hidden>
       <p id="where"></p>
+      <div id="track"><b id="worth"></b><div id="trail"></div></div>
+      <p id="others"></p>
       <div id="does">
-        <button id="film">Show the moves</button><button id="playto">Play to here</button><button id="keepline">Keep as variation</button>
-        <button id="copyline">Copy line</button><button id="leave">Back to the game</button>
+        <button id="playto">Play to here</button><button id="keepline">Keep as variation</button><button id="besides" aria-label="More for this line" title="More for this line">⋯</button>
+        <button id="film">Show the moves</button><button id="copyline">Copy line</button><button id="leave">Back to the game</button>
       </div>
     </div>
     <div id="editor" role="group" aria-label="Position editor" hidden>
@@ -55,11 +58,13 @@
     <div id="answer">
       <h1 id="verdict">Analysis</h1>
       <p id="why"></p>
+      <p id="news"></p>
+      <p id="toward" hidden><button id="turnto"></button></p>
       <p id="help" hidden><button id="retry">Try again</button> <a href="/">Explore moves on the page for playing</a></p>
       <p id="aloud" class="unseen" role="status"></p>
     </div>
     <div id="drive">
-      <button id="go">Analyse</button>
+      <button id="go">Analyse</button><button id="sample" hidden>Show an example</button>
       <div id="gauge"><b id="depth"></b><span id="speed"></span></div>
     </div>
     <div id="ruler" role="img"></div>
@@ -68,9 +73,10 @@
     <ol id="lines" aria-label="Lines"></ol>
     <details id="moments"><summary>Key moments of the line</summary><div id="strip"></div></details>
     <div id="game">
-      <div id="gamehead"><h2>Moves</h2><p id="judged"></p></div>
+      <h2>Moves</h2>
       <p id="names"></p>
       <div id="list" aria-label="Moves and variations"></div>
+      <p id="judged"></p>
       <div id="example" class="row" hidden><button id="show">Show an example</button></div>
     </div>
     <details id="tale" hidden><summary>The game by its turning points</summary><div id="story"></div></details>
@@ -115,6 +121,6 @@
   </section>
 </main>
 <script>translate();</script>
-<script src="/board.js"></script><script src="/rvb.js"></script><script src="/symbols.js"></script><script src="/rules.js"></script><script src="/story.js"></script>
+<script src="/board.js"></script><script src="/rvb.js"></script><script src="/symbols.js"></script><script src="/rules.js"></script><script src="/known.js"></script><script src="/story.js"></script>
 <script src="/analysis.js"></script>
 </body></html>

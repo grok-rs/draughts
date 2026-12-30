@@ -86,7 +86,7 @@ def build(stand_ins=False):
         (OUT/f'public/library/{name}.json').write_text(json.dumps(content, separators=(',',':')))
     for asset in ('puzzles.html','analysis.html'):
         (OUT/'public'/asset).write_text(linked((PLAY/asset).read_text()))
-    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','symbols.js','rules.js','story.js','analysis.js','analysis.css','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
+    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','symbols.js','rules.js','known.js','story.js','analysis.js','analysis.css','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text()
     # The website has no prover: play.py starts it as a program beside the engine.

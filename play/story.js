@@ -67,20 +67,21 @@ const Story = (() => {
   const spotOf = (sq, below) => { const x = "abcdefgh".indexOf(sq[0]), y = sq[1] - 1; return below === "W" ? [x + .5, 7.5 - y] : [7.5 - x, y + .5]; };
   const DARK = Array.from({length: 32}, (_, i) => { const y = i >> 2, x = 2 * (i & 3) + (y % 2 ? 0 : 1); return `M${x} ${y}h1v1h-1z`; }).join("");
 
-  // A diagram: the position, and the move that is about to be made as an arrow.
-  function diagram(fen, move, below) {
-    const at = pieces(fen), way = move && move.split(/[-:]/).map(sq => spotOf(sq, below));
+  // A diagram: the position, and the move that is about to be made as an arrow. `better` is the move that should have been made.
+  function diagram(fen, move, below, better) {
+    const at = pieces(fen);
     const gone = move?.includes(":") ? squares(move).slice(1).flatMap((to, i) => between(squares(move)[i], to)).filter(sq => at[sq]) : [];
     const men = Object.entries(at).map(([sq, {color, king}]) => {
       const [x, y] = spotOf(sq, below), c = color === "W" ? "w" : "b";
       return `<g class="${c}${gone.includes(sq) ? " gone" : ""}"><circle cx="${x}" cy="${y}" r=".38"/>${king ? `<path transform="translate(${x - .22} ${y - .2}) scale(.44 .4)" d="M.09 .94H.91L1 .22 .73 .56 .5 0 .27 .56 0 .22z"/>` : ""}</g>`;
     }).join("");
-    let arrow = "";
-    if (way) {
+    const arrow = (move, kind) => {
+      if (!move) return "";
+      const way = move.split(/[-:]/).map(sq => spotOf(sq, below));
       const [a, b] = way.slice(-2), d = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d], tip = [b[0] + .1 * u[0], b[1] + .1 * u[1]], foot = [b[0] - .42 * u[0], b[1] - .42 * u[1]];
-      arrow = `<polyline points="${[...way.slice(0, -1), foot].map(p => p.join()).join(" ")}"/><path class="tip" d="M${tip}L${[foot[0] - .3 * u[1], foot[1] + .3 * u[0]]}L${[foot[0] + .3 * u[1], foot[1] - .3 * u[0]]}z"/>`;
-    }
-    return `<svg class="diagram" viewBox="0 0 8 8" aria-hidden="true"><path class="light" d="M0 0h8v8H0z"/><path class="dark" d="${DARK}"/>${men}${arrow}</svg>`;
+      return `<g class="${kind}"><polyline points="${[...way.slice(0, -1), foot].map(p => p.join()).join(" ")}"/><path class="tip" d="M${tip}L${[foot[0] - .3 * u[1], foot[1] + .3 * u[0]]}L${[foot[0] + .3 * u[1], foot[1] - .3 * u[0]]}z"/></g>`;
+    };
+    return `<svg class="diagram" viewBox="0 0 8 8" aria-hidden="true"><path class="light" d="M0 0h8v8H0z"/><path class="dark" d="${DARK}"/>${men}${arrow(move, better ? "error" : "")}${arrow(better, "")}</svg>`;
   }
   // How many men and kings of each side a position has.
   const left = fen => ({W: count(fen, "W"), B: count(fen, "B")});

@@ -11,9 +11,11 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   positions. A search for one move is as before.
 - **Analysis:** a page of its own, opened by *Analyse* under a game. The engine runs on the reader's device and looks deeper and deeper until it is
   stopped. The page shows the best lines, from one to all, how the best move changed with the depth, and small boards with the key moments of
-  a line. A line can be walked along, played, kept as a variation or copied.
+  a line. Every line opens to its end, and can be walked along, played, kept as a variation or copied. Whoever stops on the way sees the
+  best other moves of that position. A finished game is looked through at once.
 - **Analysis:** moves get signs, !!, !, ? and ??, each with its reason, and the whole game is told by its turning points. Copied games carry the
   signs, and *Import* reads them.
+- **Board:** notes and variations are no longer lost when somebody goes from one page to another with the browser's own *Back*.
 
 ## 30 December 2026
 
