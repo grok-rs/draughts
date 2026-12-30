@@ -96,7 +96,7 @@ pub struct Judge {
 
 impl Judge {
     pub fn new(tables: Option<Arc<Tables>>) -> Judge {
-        let options = Options { hash_kb: 8 << 10, tables: tables.clone(), ..Default::default() };
+        let options = Options { hash_kb: 8 << 10, tables: tables.clone(), tables_alone: true, ..Default::default() };
         Judge {
             ways: &ATTEMPTS,
             first: 20_000,
@@ -123,8 +123,9 @@ impl Judge {
         let plain = Options { hash_kb, ..Default::default() };
         self.solvers = vec![Engine::new(&plain).expect("memory for the search")];
         if network.is_some() {
+            let tables = self.tables.clone();
             let options =
-                Options { hash_kb: 8 << 10, tables: self.tables.clone(), network: network.clone(), ..Default::default() };
+                Options { hash_kb: 8 << 10, tables, tables_alone: true, network: network.clone(), ..Default::default() };
             self.second = Some(Engine::new(&options).expect("memory for the search"));
             self.solvers.push(Engine::new(&Options { network, ..plain }).expect("memory for the search"));
         }

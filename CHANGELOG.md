@@ -22,6 +22,10 @@ Nothing at the moment.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** with endgame tables it no longer gives up lost endings at once, and it tries to win drawn ones. Against a perfect
+  opponent it loses 0.8 half-moves sooner than it must, before 15.6, and of 300 drawn endings with more material it won 81
+  against a weak one, before 18. The tables still choose the moves that hold and say the score (#79). A program that only
+  asks for the score sets `Options::tables_alone`.
 
 ## 29 December 2026
 

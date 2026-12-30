@@ -1361,6 +1361,30 @@ pub fn root_moves(p: &Position, tables: Option<&Tables>) -> Vec<Move> {
     }
 }
 
+/// For a root that the tables of `shared` know as drawn or lost: the moves that keep the best result there is, and the score of it.
+/// The rules of draws are asked first, as in every search. But a draw that the tables know too is preferred to one that
+/// only a rule brings: nothing is given away on the last move before it.
+pub fn held<E: Evaluator>(
+    shared: &Shared,
+    memory: &mut Memory<E>,
+    root: &Position,
+    game: &[Board],
+    moves: Vec<Move>,
+) -> (Vec<Move>, i32) {
+    let budget = Budget { depth: 1, nodes: u64::MAX, soft: None, hard: None };
+    let mut score =
+        |m| search(shared, memory, Task { root, game, moves: vec![m], first_depth: 1, budget, main: false }, |_| {})[0].score;
+    let scored: Vec<_> = moves.into_iter().map(|m| (m, score(m))).collect();
+    let best = scored.iter().map(|&(_, score)| score).max().expect("the root has moves");
+    let kind = |score: i32| if is_decisive(score) { score.signum() } else { 0 };
+    let mut kept: Vec<_> = scored.into_iter().filter(|&(_, score)| kind(score) == kind(best)).map(|(m, _)| m).collect();
+    let safe = |m: &Move| !matches!(shared.tables.and_then(|t| t.outcome(&root.make(*m))), Some(Outcome::Win(_)));
+    if kept.iter().any(safe) {
+        kept.retain(safe);
+    }
+    (kept, best)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

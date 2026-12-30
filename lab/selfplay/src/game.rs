@@ -89,7 +89,9 @@ impl Player {
     pub fn new(rules: &Rules, options: &Options, small: bool) -> Result<Player, TryReserveError> {
         // At 5000 nodes a move, searches get as deep with 128 KiB as with 4 MiB,
         // and what fits into the second-level cache is 5% faster.
-        let sized = |nodes: u64| Options { hash_kb: (nodes / 40).clamp(128, 4096) as usize, ..options.clone() };
+        // Where the tables know the result, nothing is searched for: both sides hold it.
+        let sized =
+            |nodes: u64| Options { hash_kb: (nodes / 40).clamp(128, 4096) as usize, tables_alone: true, ..options.clone() };
         // A second engine, so that the games are the same as without it.
         let judge = (rules.visited > 0).then(|| Engine::new(&sized(rules.visited_nodes.max(rules.ending_doubt))));
         let bare = small.then(|| Engine::new(&Options { tables: None, ..sized(SMALL.2) }));
@@ -569,19 +571,20 @@ mod tests {
         assert!(long > 20 && short > 20, "{long} {short}");
     }
 
-    /// Tables of three pieces in a folder that `use_them` may read.
-    fn with_tables(name: &str, use_them: impl FnOnce(&Tables)) {
+    /// Tables of three pieces, and the options of an engine that has them.
+    fn with_tables(name: &str, use_them: impl FnOnce(&Tables, Options)) {
         let folder = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         shashki::egdb::build::build(&folder, 3, 2).unwrap();
-        use_them(&Tables::open(&folder).unwrap());
+        let tables = Arc::new(Tables::open(&folder).unwrap());
+        use_them(&tables, Options { tables: Some(tables.clone()), ..Default::default() });
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// A game ends where the tables begin, with their result.
     #[test]
     fn tables_end_the_game() {
-        with_tables("tables-end", |tables| {
+        with_tables("tables-end", |tables, _| {
             let few: Position = "W:WKa1,Ke1:Bh8".parse().unwrap();
             let rules = |tables_end| Rules { nodes: 300, tables_end, ..Rules::default() };
             let (mut on, mut ends) = (player(rules(0)), player(rules(3)));
@@ -604,10 +607,23 @@ mod tests {
         });
     }
 
+    /// No search goes on from a position that the tables know, so what they know is not among the visited boards.
+    #[test]
+    fn known_positions_are_not_searched() {
+        with_tables("known", |tables, options| {
+            let start: Position = "W:WKc1,Kg1:BKa1".parse().unwrap();
+            assert_eq!(tables.outcome(&start), Some(Outcome::Draw));
+            let mut player = Player::new(&Rules { nodes: 300, visited: 4, ..Rules::default() }, &options, false).unwrap();
+            player.starts = vec![start];
+            let game = player.play(Some(tables), &mut Random(1));
+            assert!(game.len() > 4 && game.iter().all(|s| !s.visited), "{}", game.len());
+        });
+    }
+
     /// Boards of few pieces come beside the same games, solved.
     #[test]
     fn small_boards_are_solved() {
-        with_tables("small-boards", |tables| {
+        with_tables("small-boards", |tables, _| {
             let rules = Rules { nodes: 400, ..Rules::default() };
             let start: Position = "W:Wc1,Kd2,e3:Bb8,c7,Kh8".parse().unwrap();
             let (mut plain, mut more) = (player(rules.clone()), Player::new(&rules, &Options::default(), true).unwrap());

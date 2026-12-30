@@ -4,8 +4,9 @@ mod common;
 
 use common::Rng;
 use shashki::board::{Color, DRAW_PLIES, Position};
-use shashki::egdb::{Tables, build::build};
+use shashki::egdb::{Outcome, Tables, build::build};
 use shashki::engine::{Engine, Limits, Options};
+use shashki::moves::Move;
 use shashki::params::Params;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -227,6 +228,64 @@ fn won_endings_are_won() {
         }
     }
     drop(engine);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// In a lost or drawn position the tables only choose the moves that hold and say the score. Among those moves the engine
+/// plays as it does without tables: it resists, and tries to win.
+#[test]
+fn tables_do_not_make_it_give_up() {
+    let dir = std::env::temp_dir().join(format!("shashki-resists-{}", std::process::id()));
+    build(&dir, 4, 2).unwrap();
+    let tables = Arc::new(Tables::open(&dir).unwrap());
+    let plain = Options { hash_kb: 1 << 10, endgame: true, ..Default::default() };
+    let engine = |tables| Engine::new(&Options { tables, ..plain.clone() }).unwrap();
+    let (mut with, mut without) = (engine(Some(tables.clone())), engine(None));
+    let search = |engine: &mut Engine, p: Position| {
+        engine.new_game();
+        engine.set_position(p, &[]);
+        engine.go(&Limits::nodes(1000), |_| {})
+    };
+    // It lasts 52 plies, but three of the moves lose the king at once. To the tables all are alike.
+    let p: Position = "B:Wg1,b6,f6:BKg3".parse().unwrap();
+    let info = search(&mut with, p);
+    assert!(info.score < -6900 && info.pv.len() == 1, "{info:?}");
+    assert!(!["g3-e5", "g3-c7", "g3-f2"].contains(&p.move_text(info.pv[0]).as_str()), "{info:?}");
+    // The next move ends the game by the five-move rule, also one that gives the king away. The tables do not rely on that.
+    let (start, mut moves): (Position, _) = ("W:WKd6:BKf6".parse().unwrap(), vec![]);
+    let last = "d6-c7 f6-g7 c7-b8 g7-h8 b8-c7 h8-g7 c7-d6 g7-f6".split(' ').fold(start, |p, text| {
+        moves.push(p.parse_move(text).unwrap());
+        p.make(moves[moves.len() - 1])
+    });
+    with.set_position(start, &moves);
+    let best = with.go(&Limits::nodes(1000), |_| {}).best().unwrap();
+    assert_eq!(tables.outcome(&last.make(best)), Some(Outcome::Draw), "{}", last.move_text(best));
+
+    let mut rng = Rng(79);
+    let (mut lost, mut free, mut narrow) = (0, 0, 0);
+    while lost < 100 || free < 100 || narrow < 100 {
+        // Any clock, as with few plies left a win of the other side may come too late.
+        let p = Position { quiet_plies: rng.below(DRAW_PLIES), ..random_position(&mut rng, 3, 4) };
+        let moves = p.legal_moves();
+        let result = match tables.outcome(&p) {
+            Some(result @ (Outcome::Loss(_) | Outcome::Draw)) if moves.len() > 1 => result,
+            _ => continue,
+        };
+        let holds = |m: Move| !matches!(tables.outcome(&p.make(m)), Some(Outcome::Win(_)));
+        let (info, alone) = (search(&mut with, p), search(&mut without, p));
+        let all = moves.iter().all(|&m| holds(m) == (result == Outcome::Draw));
+        if all {
+            assert_eq!((info.nodes, info.best()), (alone.nodes, alone.best()), "{p}");
+        }
+        if result == Outcome::Draw {
+            assert!(info.score.abs() < 100 && holds(info.pv[0]), "{p} {info:?}");
+            *(if all { &mut free } else { &mut narrow }) += 1;
+        } else {
+            assert!(info.score < -6900 && info.pv.len() == 1, "{p} {info:?}");
+            lost += 1;
+        }
+    }
+    drop((with, tables));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
