@@ -101,6 +101,9 @@ The sessions above train on what fits on a card. `bigtrain.py` trains the networ
 [collection](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions), and goes on in the next session where one had to
 stop. It needs no hub. `python bigtrain.py pack --out run.py -- --steps 600000 --passes 4 --seeds 0,1,2,3` writes one file for a Kaggle
 script with a GPU T4 x2, to which the datasets are attached. For the next session attach the output of the one before as well, and add `--resume`.
+`--held` names jobs that nobody learns from, best one of each recipe. Many of their boards are in other jobs, too, so each report has the loss on all of
+them and on those that were never on the card: only the second says how a network does on boards that it does not know. The last line is about the files that
+the engine plays.
 
 ## What the numbers mean
 

@@ -93,6 +93,7 @@ class Teacher:
         self.device, self.batch, self.search = device, batch, search
         self.recipe, self.group = endnet.student(base, 2e-3, device, LR_END=2e-5, EMA=.04)
         self.rates = self.group.lr, self.group.lr_end
+        self.group.first_buckets = 2  # up to 8 pieces
         with torch.no_grad():
             for weights in (self.group.weights, self.group.average):
                 for name, w in self.named(weights).items():
@@ -175,17 +176,11 @@ class Teacher:
         loss.backward()
         self.group.lr, self.group.lr_end = (rate*min(1, (self.group.steps + 1)/300) for rate in self.rates)
         self.group.step(progress, 1)
-        self.fit(self.group.weights)
         return loss.detach()
 
     def fit(self, weights):
         """The engine adds the first weights of a number of pieces and those of a case in 8 bits: they stay within that."""
-        w = self.named(weights)
-        with torch.no_grad():
-            before = w['before'].unflatten(2, (harness.BUCKETS, -1))[:, :, :2]  # up to 8 pieces
-            low, high = -designs.WEIGHT_LIMIT - before.amin(2), designs.WEIGHT_LIMIT - before.amax(2)
-            more = w['before centre']
-            more.copy_(more.clamp(low.repeat(1, 1, designs.HELD), high.repeat(1, 1, designs.HELD)))
+        designs.fit_first(self.group.names, weights[4:], self.group.first_buckets)
 
 
 def teach(base, folder, out, steps=STEPS, device='cuda', batch=BATCH, search=SEARCH):

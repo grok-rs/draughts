@@ -319,6 +319,19 @@ LIMITS = {"before": WEIGHT_LIMIT, "after": LAST_LIMIT, "end": LAST_LIMIT, "centr
 LIMITS |= {f"stack {i}": WEIGHT_LIMIT for i in range(1, 9)}
 
 
+def fit_first(names, weights, buckets=BUCKETS):
+    """Keeps what the engine adds up in 8 bits within them: a weight `before` of a number of pieces and one `before centre`. The
+    second gives way. Without this the sums grow with the steps, and the engine plays another network than was trained: after
+    600,000 steps it lost 3.5 to 4% more than the trained weights. `weights` are those of `names`; only the first `buckets` count."""
+    w = dict(zip(names, weights, strict=True))
+    if "before centre" not in w:
+        return
+    before = w["before"].detach().unflatten(2, (BUCKETS, -1))[:, :, :buckets]
+    low, high = -WEIGHT_LIMIT - before.amin(2, keepdim=True), WEIGHT_LIMIT - before.amax(2, keepdim=True)
+    centre = w["before centre"].detach().unflatten(2, (HELD, -1))
+    centre.copy_(centre.maximum(low).minimum(high))
+
+
 def adamw(weights, means, squares, batch, rate, decays, steps):
     """The step of the recipe's Group in one pass over the memory instead of a dozen. `rate`, on the device, and `decays`, a
     list as torch wants it, have a number for each member. Torch counts the steps in tensors: they are made anew from `steps`
@@ -358,6 +371,7 @@ def load_recipe(path, plans):
             self.designs = [plans[c["DESIGN"]] for _, c in members]
             single = [extras(plan, seed) for seed, _ in members]
             self.names = list(single[0])
+            self.first_buckets = BUCKETS  # for `fit_first`; a network for endings alone needs less
             assert self.names == extras_names(plan)
             extra = [torch.stack([s[n] for s in single]).to(device).requires_grad_() for n in self.names]
             self.weights += extra
@@ -395,6 +409,7 @@ def load_recipe(path, plans):
                     w.clamp_(-limit, limit)
                 if name == "after":
                     w.mul_(self.on)
+            fit_first(self.names, self.weights[4:], self.first_buckets)
 
         def export(self, paths):
             """Weights in floats; for a plain network also the engine's file."""
@@ -428,13 +443,18 @@ def load_recipe(path, plans):
     return recipe
 
 
+def read_exact(path):
+    """The plan and the weights of a .design.npz of `export`, as `read_engine_file` gives those of an engine file."""
+    with np.load(path) as f:
+        return json.loads(str(f["plan"])), [f[f"arr_{i}"] for i in range(len(f.files) - 1)]
+
+
 def values(path, records, rounded=True, chunk=8192):
     """Evaluation of a network of `export`, in the engine's points, for every record."""
     import torch
 
-    with np.load(path) as f:
-        plan = json.loads(str(f["plan"]))
-        weights = [torch.from_numpy(f[f"arr_{i}"].astype(np.float32))[None] for i in range(len(f.files) - 1)]
+    plan, weights = read_exact(path)
+    weights = [torch.from_numpy(w.astype(np.float32))[None] for w in weights]
     if not all(torch.isfinite(w).all() for w in weights):
         raise ValueError("weights are not finite")
     found = []
@@ -483,14 +503,17 @@ def engine_file(path, out):
     by_set = lambda x: x.reshape(inputs, -1, units).transpose(1, 0, 2)
     before = np.rint(by_set(w["before"]) * Q_WEIGHT)
     if centre:
-        # Training has no limit for these, and after many steps a few need more than 8 bits. The engine only uses sums of
-        # both kinds: what is too much for one goes to the other, and what fits neither is clipped, as the engine would.
+        # `fit_first` keeps their sums within 8 bits, but networks from before it have larger ones. The engine only uses the sums:
+        # what is too much for one goes to the other, as far as that has room, and what fits neither is clipped, as the engine would.
         more = np.rint(by_set(w["before centre"])[ours] * Q_WEIGHT)
         moved = np.maximum(more.max(0) - 127, 0) + np.minimum(more.min(0) + 128, 0)
+        moved = np.clip(moved, np.minimum(-128 - before.min(0), 0), np.maximum(127 - before.max(0), 0))
         wanted = before[:, None] + more
         before, more = np.clip(before + moved, -128, 127), np.clip(more - moved, -128, 127)
         if changed := int((np.clip(before[:, None] + more, -128, 127) != wanted).sum()):
             print(f"{Path(out).name}: {changed} of {wanted.size} sums of first weights clipped to 8 bits", flush=True)
+            if changed > wanted.size / 10_000:
+                print("WARNING: the engine will play another network than was trained. The .design.npz beside it has the real weights.", flush=True)
     parts += [whole(before, 1, "i1")]
     if centre:
         parts += [whole(more, 1, "i1")]

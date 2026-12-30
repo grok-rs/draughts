@@ -183,7 +183,7 @@ def test_first_layers_stay_within_what_the_engine_adds():
     steps(env, group, 2)
     before = group.weights[names.index("before")].reshape(1, 128, 6, 1, 32)
     centre = group.weights[names.index("before centre")].reshape(1, 128, 1, 128, 32)
-    assert (before + centre).abs().max() <= deepnet.FIRST_LIMIT + 1e-6
+    assert (before + centre).abs().max() <= designs.WEIGHT_LIMIT + 1e-6
 
 
 @pytest.mark.parametrize("design", deepnet.CHOICES)

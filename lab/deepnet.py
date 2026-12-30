@@ -40,7 +40,7 @@ from pathlib import Path
 import numpy as np
 
 import designs
-from harness import BUCKETS, OUTPUT_LIMIT, QA, QB
+from harness import OUTPUT_LIMIT, QA, QB
 
 BASE = "r0004-b0002"  # the recipe in use that `source_for` was written for
 CHOICES = ("deeper", "centre+deep")  # the designs the engine can play
@@ -50,7 +50,6 @@ TITLE = "Deep network: centre+deep of designs.py (SHNN0002)"
 OUTPUT_SUM = (2**31 - 1) // (QA * QA)
 # The engine adds the first-layer weights of the bucket and of the centre in 8 bits, with saturation (deep.rs, read).
 # Training keeps the sum within this, so that the engine computes what was trained.
-FIRST_LIMIT = designs.WEIGHT_LIMIT
 
 SETTING = '    "DESIGN": "",  # "centre+deep" or "deeper": a network of designs.py, see deepnet.py\n'
 HOOK = '    import deepnet\n\n    deepnet.install(globals())\n'
@@ -113,7 +112,7 @@ def design_group(plain, plan):
             self.names = list(single[0])
             assert self.names == designs.extras_names(plan)
             extra = [(torch.stack([s[n] for s in single]).to(device) * self.keep).requires_grad_() for n in self.names]
-            self.fit_first(extra)
+            designs.fit_first(self.names, extra)
             self.weights += extra
             for moments in (self.mean, self.square):
                 moments += [torch.zeros_like(w) for w in extra]
@@ -121,17 +120,6 @@ def design_group(plain, plan):
             self.decays = [float(c["WEIGHT_DECAY"]) for _, c in members]
             less = designs.CENTRE_LIMIT if plan["centre"] else 0.0
             self.output_limit = (OUTPUT_LIMIT - less * self.keep).to(device)
-
-        def fit_first(self, extra):
-            """Keeps the first-layer weights of bucket and centre together within what the engine adds up."""
-            if not self.plan["centre"]:
-                return
-            w = dict(zip(self.names, extra))
-            units, inputs = self.plan["units"], 2 * self.width
-            before = w["before"].detach().reshape(len(self.designed), inputs, BUCKETS, units)
-            low, high = -FIRST_LIMIT - before.amin(2, keepdim=True), FIRST_LIMIT - before.amax(2, keepdim=True)
-            centre = w["before centre"].detach().view(len(self.designed), inputs, designs.HELD, units)
-            centre.copy_(torch.minimum(torch.maximum(centre, low), high))
 
         @torch.no_grad()
         def step(self, progress, batch):
@@ -148,7 +136,7 @@ def design_group(plain, plan):
                 if name in designs.LIMITS:
                     w.clamp_(-designs.LIMITS[name], designs.LIMITS[name])
                 w.mul_(self.keep)
-            self.fit_first(self.weights[4:])
+            designs.fit_first(self.names, self.weights[4:])
 
         def export(self, paths):
             """SHNN0001 by `harness.export` for members without the design, SHNN0002 for the others."""

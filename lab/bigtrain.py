@@ -72,9 +72,12 @@ def rows_of(path):
 
 
 def shards(folder, held):
-    """Files to learn from in their order for good, and those of the jobs in `held`. Every file once, wherever it lies."""
+    """Files to learn from in their order for good, and those of the jobs in `held`, by number. Every file once, wherever it lies."""
     found = {p.name: p for p in sorted(Path(folder).rglob("big-*.zst"))}
-    names = [n for n in sorted(found) if n.split("-")[1].removesuffix(".zst") not in held]
+    job = lambda name: int(name.split("-")[1].removesuffix(".zst"))
+    if missing := sorted(set(held) - {job(n) for n in found}):
+        raise SystemExit(f"no file of the jobs {', '.join(map(str, missing))}, which are to be held back, below {folder}")
+    names = [n for n in sorted(found) if job(n) not in held]
     order = np.random.default_rng(1226).permutation(len(names))
     return [found[names[i]] for i in order], [p for n, p in sorted(found.items()) if n not in names]
 
@@ -88,17 +91,30 @@ def pieces(files):
     return found
 
 
+def recipe_of(path):
+    return path.stem.partition("-r")[2] or "1"
+
+
+def boards(white, black, kings):
+    """A number for each board."""
+    mixed = (white.long() & 0xFFFFFFFF | black.long() << 32) * 0x1E3779B97F4A7C15
+    return (mixed ^ (mixed >> 29) ^ (kings.long() & 0xFFFFFFFF)) * 0x3F58476D1CE4E5B9
+
+
 # What the network learns from.
 
 
 class Stream:
     """Pieces on the card. In each, positions of games come first and those from searches behind them."""
 
-    def __init__(self, parts, device, window, loads, loaded=0):
+    def __init__(self, parts, device, window, loads, loaded=0, unseen=None):
         """`loads`: how many more pieces come in while training, beside those that fill the window. `loaded`: how many had come
-        when a session before this one ended. The same ones are then in the same places again."""
+        when a session before this one ended. The same ones are then in the same places again. `unseen`: positions as `held_back`
+        gives them; `met` says which of them have been on the card, as many boards are in several jobs."""
         import torch
 
+        self.wanted, self.back = boards(*unseen[:3]).unique(return_inverse=True) if unseen else (None, None)
+        self.known = torch.zeros(len(self.wanted), dtype=torch.bool, device=device) if unseen else None
         self.torch, self.device, self.parts = torch, device, parts
         self.slots = min(window, len(parts))
         self.columns = {n: torch.zeros(self.slots, ROOM, dtype=torch.int32, device=device) for n in FIELDS}
@@ -148,6 +164,13 @@ class Stream:
         self.searches[slot] = int(visited.sum())
         self.games[slot] = rows - self.searches[slot]
         self.loaded += 1
+        if self.wanted is not None:
+            shown = boards(*(self.columns[n][slot, :rows] for n in FIELDS))
+            at = torch.searchsorted(self.wanted, shown).clamp(max=len(self.wanted) - 1)
+            self.known[at[self.wanted[at] == shown]] = True
+
+    def met(self):
+        return self.known[self.back]
 
     def keep_up(self, progress):
         """Loads what is due when `progress` of the training is over."""
@@ -181,7 +204,7 @@ def held_back(files, count, device):
     """At most `count` positions of games from these files and as many from searches, as `Stream.batch` gives them."""
     import torch
 
-    found = np.concatenate([unpack(f)[:, ::16] for f in files], 1).T.copy().view(harness.RECORD).reshape(-1)
+    found = np.concatenate([np.array(unpack(f)[:, ::16]) for f in files], 1).T.copy().view(harness.RECORD).reshape(-1)
     kinds = [np.flatnonzero(found["visited"] == 0), np.flatnonzero(found["visited"])]
     count, random = min(count, *map(len, kinds)), np.random.default_rng(5)
     part = found[np.concatenate([random.choice(kind, count, replace=False) for kind in kinds])]
@@ -217,15 +240,16 @@ def train(a):
     name = "s" + "-".join(map(str, seeds))
     state = resumed(torch, a, name, same, device)
 
-    data = Stream(parts, device, a.window, loads, state["loaded"] if state else 0)
+    exams = {kind: held_back([p for p in held if recipe_of(p) == kind], 262_144, device) for kind in sorted(set(map(recipe_of, held)))}
+    data = Stream(parts, device, a.window, loads, state["loaded"] if state else 0, [torch.cat(x) for x in zip(*exams.values())])
+    if state:
+        data.known |= state["known"].to(device)
     by_recipe = {}
     for path in {p[0] for p in parts}:
-        kind = path.stem.partition("-r")[2] or "1"
-        by_recipe[kind] = by_recipe.get(kind, 0) + rows_of(path)
+        by_recipe[recipe_of(path)] = by_recipe.get(recipe_of(path), 0) + rows_of(path)
     say(f"{len(parts)} pieces of {len({p[0] for p in parts})} files,", ", ".join(f"{n / 1e6:.0f} million rows of recipe {k}" for k, n in sorted(by_recipe.items())))
     say(f"{data.slots} pieces on the card, {data.loads} more while training; held back: {', '.join(p.name for p in held)}")
-    unseen = held_back(held, 262_144, device)
-    check, half = len(unseen[0]) // 2, a.batch // 2
+    half = a.batch // 2
 
     group = recipe.Group([(seed, common) for seed in seeds], device)
     loss_of = torch.compile(recipe.losses) if fast else recipe.losses
@@ -238,19 +262,38 @@ def train(a):
         return loss.detach()
 
     @torch.no_grad()
-    def loss_on(fields):
-        """Loss of the averaged weights; every part has the mixture of a batch."""
-        sums = 0
+    def loss_on(fields, some=None, weights=None):
+        """Loss of the averaged weights, or of `weights`; every part has the mixture of a batch. `some`: only these positions."""
+        middle, places = len(fields[0]) // 2, torch.arange(len(fields[0]), device=device)
+        kinds = [part if some is None else part[some[part]] for part in (places[:middle], places[middle:])]
+        check, sums = min(map(len, kinds)), 0
+        if not check:
+            return None
         for at in range(0, check, half):
-            rows = torch.cat([torch.arange(at, min(at + half, check)) + shift for shift in (0, check)]).to(device)
-            sums = sums + recipe.losses(group.average, *group.about, *recipe.inputs([f[rows] for f in fields]))
+            rows = torch.cat([kind[at : min(at + half, check)] for kind in kinds])
+            sums = sums + recipe.losses(weights or group.average, *group.about, *recipe.inputs([f[rows] for f in fields]))
         return (sums / (2 * check)).tolist()
 
+    def on_held(weights=None):
+        """For each recipe the loss on all positions held back, and on those whose boards were in no piece so far. Only the second
+        says how it is on boards that it does not know. `new`: how many of the positions from games and from searches these are."""
+        found, at = {}, 0
+        for kind, fields in exams.items():
+            new = ~data.met()[at : at + len(fields[0])]
+            at += len(new)
+            share = [round(x.float().mean().item(), 3) for x in new.chunk(2)]
+            found[kind] = dict(all=loss_on(fields, None, weights), unknown=loss_on(fields, new, weights), new=share)
+        return found
+
+    def told(found):
+        line = lambda x: recipe.line(x) if x else "none"
+        return "; ".join(f"recipe {k}: held {line(x['all'])}, unknown boards ({x['new'][0]:.0%} of games, {x['new'][1]:.0%} of searches) {line(x['unknown'])}" for k, x in found.items())
+
     def report(progress, mean):
-        known = loss_on(data.batch(data.draw(check, torch.Generator(device).manual_seed(7))))
-        row = dict(step=group.steps, loss=mean, trained=known, held=loss_on(unseen), waited=round(data.waited, 1), loaded=data.loaded)
+        known = loss_on(data.batch(data.draw(max(len(f[0]) // 2 for f in exams.values()), torch.Generator(device).manual_seed(7))))
+        row = dict(step=group.steps, loss=mean, trained=known, held=on_held(), waited=round(data.waited, 1), loaded=data.loaded)
         history.append(row)
-        say(f"{progress:4.0%} step {group.steps} loss {recipe.line(mean)} trained {recipe.line(known)} held {recipe.line(row['held'])} waited {data.waited:.0f} s")
+        say(f"{progress:4.0%} step {group.steps} loss {recipe.line(mean)} trained {recipe.line(known)} waited {data.waited:.0f} s | {told(row['held'])}")
         (out / f"history-{name}.json").write_text(json.dumps({**same, "history": history}))
 
     tensors = lambda: dict(weights=group.weights, mean=group.mean, square=group.square, average=group.average)
@@ -275,7 +318,7 @@ def train(a):
         """In one stroke, so that a session that is ended here leaves the state before."""
         path = out / f"state-{name}.pt"
         torch.save({**{k: [w.detach().cpu() for w in own] for k, own in tensors().items()}, "same": same, "steps": group.steps,
-                    "loaded": data.loaded, "averaged": averaged, "history": history, "random": random.get_state()}, path.with_suffix(".part"))
+                    "loaded": data.loaded, "averaged": averaged, "history": history, "known": data.known.cpu(), "random": random.get_state()}, path.with_suffix(".part"))
         path.with_suffix(".part").replace(path)
 
     start, saved, reported = time.monotonic(), hours(), len(history)
@@ -309,6 +352,14 @@ def train(a):
     group.export(nets)
     for net in nets:
         designs.engine_file(net.with_suffix(".design.npz"), net)
+    # What will play is the file, with weights and values in integers.
+    files = [designs.read_engine_file(net)[1] for net in nets]
+    exact, recipe.value = recipe.value, lambda w, _, views, k: designs.forward(plan, w, views, k, rounded=True)
+    row = on_held([torch.from_numpy(np.stack(w).astype(np.float32)).to(device) for w in zip(*files, strict=True)])
+    recipe.value = exact
+    history.append(dict(step=group.steps, files=row))
+    (out / f"history-{name}.json").write_text(json.dumps({**same, "history": history}))
+    say("the files for the engine |", told(row))
     (out / f"state-{name}.pt").unlink(missing_ok=True)
     say("saved", *(n.name for n in nets))
 
@@ -381,7 +432,7 @@ def arguments(given=None):
     p.add_argument("--passes", type=float, required=True, help="how often each position is met on average, if a batch took all of a piece")
     p.add_argument("--seeds", type=numbers, required=True)
     p.add_argument("--pieces", type=int, default=0, help="only so many pieces of 4 million; 0 is all")
-    p.add_argument("--held", type=lambda text: text.split(","), default=["50111", "50112"], help="jobs that nobody learns from")
+    p.add_argument("--held", type=numbers, default=[50111, 50112], help="jobs that nobody learns from, best one or two of each recipe")
     p.add_argument("--window", type=int, default=128, help="pieces on the card, 15 bytes a position: 7.8 GB")
     p.add_argument("--hours", type=float, default=11, help="a session stops after them")
     p.add_argument("--resume", action="store_true")

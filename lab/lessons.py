@@ -5,7 +5,7 @@
     python lessons.py ends BASE LABELS OUT                             the second network, for endings alone; 50 minutes of a T4
     python lessons.py submit NAME [--processors] [--kernels ..] [--datasets ..] -- main ...     any of them, privately on Kaggle
 
-BASE is a network file of the engine with the design of champion 6, LABELS the folder that `labels` has written, OUT a folder.
+BASE is a network file of the engine with the design of champion 6, or better its .design.npz with the weights before rounding, LABELS the folder that `labels` has written, OUT a folder.
 All of them and FILES may be patterns in quotes, such as "/kaggle/input/**/games-*.bin". What `submit` sends has to be in the
 work tree, not committed; its session finds the files of `--kernels` and `--datasets` in /kaggle/input.
 
@@ -28,6 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
+import designs
 import endnet
 import harness
 
@@ -138,10 +139,12 @@ def teach(built, base, folder, out, games, collection=(), steps=(23_600, 14_000)
     endnet.teach(recipe, group, endnet.examples(folder/'near.bin', *SHAPE), data, 0, SHARE, device, Steps(steps[0]))
     first = endnet.export(group, out/'first.bin')
     torch.manual_seed(823)
-    recipe, group = endnet.student(first, LR, device)
+    recipe, group = endnet.student(first.with_suffix('.design.npz'), LR, device)  # not rounded in between
     exact, draw, order = lost_endings(folder, device)
     endnet.teach(recipe, group, exact, data, 0, SHARE, device, Steps(steps[1]), draw, order)
     endnet.export(group, out/'main.bin')
+    if Path(base).suffix == '.npz':
+        designs.engine_file(base, base := out/'base.bin')
     report = {Path(net).name: held_out(built.selfplay, net, folder) for net in (base, first, out/'main.bin')}
     (out/'main.json').write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1), flush=True)

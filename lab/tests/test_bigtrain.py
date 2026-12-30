@@ -1,5 +1,6 @@
 """The training on the big collection: which rows it takes, and that a stop in the middle changes nothing."""
 
+import json
 import subprocess
 import sys
 
@@ -13,7 +14,7 @@ zstandard = pytest.importorskip("zstandard")
 
 import bigtrain
 
-RUN = "run", "--steps", "80", "--passes", "3", "--window", "2", "--width", "16", "--batch", "256", "--seeds", "0,1"
+RUN = "run", "--steps", "80", "--passes", "3", "--window", "2", "--width", "16", "--batch", "256", "--seeds", "0,1", "--held", "50111"
 
 
 def file_of(path, rows, seed):
@@ -59,7 +60,7 @@ def on_card(data, slot):
 
 def test_pieces_come_in_order_and_whole(collection):
     folder, records = collection
-    files, held = bigtrain.shards(folder / "input", ["50111"])
+    files, held = bigtrain.shards(folder / "input", [50111])
     parts = bigtrain.pieces(files)
     assert [p.name for p in held] == ["big-50111-00.zst"] and len(files) == 3 and len(parts) == 5
     assert all(bigtrain.rows_of(f) == len(records[f.name]) for f in files)
@@ -79,8 +80,30 @@ def test_pieces_come_in_order_and_whole(collection):
     assert all(np.array_equal(on_card(data, i), on_card(later, i)) for i in (0, 1))
 
 
+def test_boards_held_back_that_were_learned_do_not_count_as_unknown(collection):
+    """The jobs are named by number, and a board that is on the card once stays known, also after a stop."""
+    folder, records = collection
+    shared = np.concatenate([records["big-50111-00.zst"][:9000], records["big-00008-00.zst"], records["big-50001-00.zst"][::2]])
+    planes = shared.view(np.uint8).reshape(-1, 16).T.tobytes()
+    (folder / "input" / "big-00009-00-r3.zst").write_bytes(zstandard.ZstdCompressor(level=1).compress(planes))
+    with pytest.raises(SystemExit, match="no file of the jobs 63"):
+        bigtrain.shards(folder / "input", [9, 63])
+    files, held = bigtrain.shards(folder / "input", [9, 50111])
+    assert [p.name for p in held] == ["big-00009-00-r3.zst", "big-50111-00.zst"] and len(files) == 3
+    parts, cpu = bigtrain.pieces(files), torch.device("cpu")
+    unseen = bigtrain.held_back(held[:1], 10**6, cpu)
+    data = bigtrain.Stream(parts, cpu, window=2, loads=3, unseen=unseen)
+    numbers = lambda rows: {tuple(x) for x in np.stack([rows[n] for n in bigtrain.FIELDS], 1).tolist()}
+    asked = np.stack([x.numpy().view(np.uint32) for x in unseen[:3]], 1).tolist()
+    for progress in (0, 1):
+        data.keep_up(progress)
+        shown = set().union(*(numbers(records[p.name][o::s]) for p, s, o in parts[: data.loaded]))
+        assert data.met().tolist() == [tuple(x) in shown for x in asked]
+    assert data.loaded == 5 and 0.02 < data.met().float().mean() < 0.9
+
+
 def test_a_batch_is_half_from_games(collection):
-    files, _ = bigtrain.shards(collection[0] / "input", ["50111"])
+    files, _ = bigtrain.shards(collection[0] / "input", [50111])
     data = bigtrain.Stream(bigtrain.pieces(files), torch.device("cpu"), window=2, loads=0)
     places = data.draw(5000, torch.Generator().manual_seed(1))
     slot, row = places // bigtrain.ROOM, places % bigtrain.ROOM
@@ -116,6 +139,11 @@ def test_a_stop_changes_nothing(collection, request):
             assert all(np.array_equal(a[n], b[n]) for n in a.files)
         elif name.endswith(".bin"):
             assert (folder / "whole" / name).read_bytes() == (folder / "parts" / name).read_bytes()
+    whole, parts = (json.loads((folder / x / "history-s0-1.json").read_text())["history"] for x in ("whole", "parts"))
+    assert [x.get("held") for x in whole] == [x.get("held") for x in parts] and whole[-2]["held"]["1"]["new"] == [1, 1]
+    # The file that the engine plays is judged, too: near the weights, but not the same.
+    exact, file = whole[-2]["held"]["1"]["all"], whole[-1]["files"]["1"]["all"]
+    assert exact != file and np.allclose(exact, file, rtol=0.1)
     assert (folder / "whole" / "p5-k0-s0.bin").read_bytes() != (folder / "whole" / "p5-k0-s1.bin").read_bytes()
     (folder / "input" / "state-s0-1.pt").unlink()
     with pytest.raises(SystemExit, match="no state"):

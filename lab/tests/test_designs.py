@@ -340,3 +340,35 @@ def test_notebook(tmp_path):
     code = "".join(json.loads((tmp_path / "n.ipynb").read_text())["cells"][1]["source"])
     compile(code, "notebook", "exec")
     assert "hf_" not in code.split("SOURCES")[0]
+
+
+def test_first_weights_stay_within_8_bits(tmp_path, capsys):
+    """The step keeps what the engine adds up within its 8 bits, and a file of older weights gets as near as it can."""
+    recipe = designs.load_recipe(Path(designs.__file__).with_name("recipe.py"), {"centre+deep": {**designs.DESIGNS["centre+deep"], "width": 8}})
+    group = recipe.Group([(1, {**recipe.SETTINGS, **designs.SETTINGS, "HIDDEN": 8, "DESIGN": "centre+deep"})], "cpu")
+    at = {n: 4 + group.names.index(n) for n in ("before", "before centre")}
+    sums = lambda: group.weights[at["before"]].unflatten(2, (6, 1, -1)) + group.weights[at["before centre"]].unflatten(2, (1, designs.HELD, -1))
+    with torch.no_grad():
+        # As after a long training: `before` has not much room left, and one case in a hundred has a large weight.
+        group.weights[at["before"]].normal_(0, 0.6).clamp_(-1.9, 1.9)
+        centre = group.weights[at["before centre"]].normal_(0, 0.1)
+        centre[torch.rand_like(centre) < 0.01] = 3.0
+        for average, w in zip(group.average, group.weights):
+            average.copy_(w)
+    wanted = np.rint(sums()[0].detach().numpy() * designs.Q_WEIGHT)
+    group.export([tmp_path / "old.bin"])
+    designs.engine_file(tmp_path / "old.design.npz", tmp_path / "old.bin")
+    assert "WARNING" in capsys.readouterr().out
+    _, read = designs.read_engine_file(tmp_path / "old.bin")
+    before, centre = (np.asarray(read[i]) * designs.Q_WEIGHT for i in at.values())
+    played = np.clip(before.reshape(16, 6, 1, -1) + centre.reshape(16, 1, designs.HELD, -1), -128, 127)
+    assert (np.abs(played - np.clip(wanted, -128, 127)) > 1).mean() < 0.005  # 1 is the rounding of two weights
+    for w in group.weights:
+        w.grad = torch.zeros_like(w)
+    group.step(0.0, 1)
+    assert sums().abs().max() <= designs.WEIGHT_LIMIT + 1e-6
+    for average, w in zip(group.average, group.weights):
+        average.copy_(w.detach())
+    group.export([tmp_path / "new.bin"])
+    designs.engine_file(tmp_path / "new.design.npz", tmp_path / "new.bin")
+    assert "WARNING" not in capsys.readouterr().out

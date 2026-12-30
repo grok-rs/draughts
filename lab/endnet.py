@@ -74,11 +74,12 @@ def digest(path):
 
 
 def student(path, lr, device, seed=71, **more):
-    """A design group of one member that starts as the engine file at `path`. `more`: other settings of the recipe."""
+    """A design group of one member that starts as the network at `path`: an engine file or, better, the .design.npz beside it,
+    which has the weights before they were rounded. `more`: other settings of the recipe."""
     import torch
     import designs
     import harness
-    plan, weights = designs.read_engine_file(path)
+    plan, weights = (designs.read_exact if Path(path).suffix == '.npz' else designs.read_engine_file)(path)
     clock = harness.Clock
     recipe = designs.load_recipe(HERE/'recipe.py', {'centre+deep': plan})
     harness.Clock = clock  # load_recipe counts steps instead; here the time counts
