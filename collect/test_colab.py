@@ -49,7 +49,7 @@ def sh(*c,limit=0,**k):
     if c[1]=='new': w['open'][c[3]]=dict(n=0,done=False); return 0,'READY'
     if c[1]=='stop': w['open'].pop(c[3],None); return 0,''
     m=w['open'][c[3]]; f=Path(c[5])
-    if 'made' not in m: return 1,'404'
+    if 'made' not in m or m.get('silent'): return 1,'404'
     if c[4].endswith('log'): f.write_text('5 built\n'+''.join('T '+json.dumps(dict(job=1,recipe=m['made'],positions=2000*i,searches=1600*i,games=10*i,bytes=len(good)*i,shards=i,**(dict(small=few*i,small_bytes=len(tiny)*i) if m['made']==2 else {})))+'\n' for i in range(1,m['n']+1))+('exit 0\n' if m['done'] else ''))
     elif 'small-' in c[4]: b=bytearray(tiny); w.get('badsmall') and b.__setitem__(len(b)//2,b[len(b)//2]^255); f.write_bytes(b)
     else: b=bytearray(good[:len(good)//2] if w['cut'] else good); w['bad'] and b.__setitem__(len(b)//2,b[len(b)//2]^255); f.write_bytes(b)
@@ -59,7 +59,7 @@ def kaggle(*c,limit=0):
     if c[1]=='metadata': w.setdefault('pages',{})[c[5]]=json.loads((Path(c[4])/'dataset-metadata.json').read_text()); return 0,'successfully updated'
 L.sh,L.subprocess.Popen,L.P.kaggle,L.P.listed=sh,Popen,kaggle,lambda n:w['sets'].get(n,{}); L.log=lambda *t:None
 # The connection of `visit`, pretended: a machine knows how often somebody connected.
-def connect(url,header=(),timeout=0): assert 'X-Colab-Runtime-Proxy-Token: t' in header; n=url.split('/')[2]; assert not w.get('far'); w['open'][n]['visits']=w['open'][n].get('visits',0)+1; return types.SimpleNamespace(close=lambda:None)
+def connect(url,header=(),timeout=0): assert 'X-Colab-Runtime-Proxy-Token: t' in header; n=url.split('/')[2]; assert not w.get('far'); w['open'][n].update(visits=w['open'][n].get('visits',0)+1,kernel=url.split('/')[5]); return types.SimpleNamespace(close=lambda:None)
 def kernels(url,**k): m=w['open'][url.split('/')[2]]; return types.SimpleNamespace(json=lambda:[dict(id=str(i),execution_state=x) for i,x in enumerate(m.get('kernels',['busy' if 'made' in m and not m['done'] else 'idle']))])
 sys.modules.update(requests=types.SimpleNamespace(get=kernels),websocket=types.SimpleNamespace(create_connection=connect),colab_cli=types.ModuleType('colab_cli'))
 sys.modules['colab_cli.common']=types.SimpleNamespace(state=types.SimpleNamespace(get_session=lambda n,missing:types.SimpleNamespace(url=f'https://{n}/',token='t')))
@@ -83,7 +83,8 @@ age=lambda h:time.time()-h*3600; w['open'].clear(); w['lost']=3; w['cells']=0; L
 [m.update(start=age(1.5)) for m in s['machines'].values()]; L.tick(s); ok('the other at the next look, with less time for its job',w['cells']==5 and abs(a['hours']-6)<.02 and abs(b['hours']-7.5)<.02); more(); L.tick(s); L.tick(s); ok('and then none gets another',w['cells']==5 and all(x['got']==1 for x in s['machines'].values()))
 [m.update(done=True) for m in w['open'].values()]; L.tick(s); ok('both end well',not s['bad'] and len(w['open'])==2 and all(m['hours']>7.4 for m in w['open'].values()))
 w['open'].clear(); w['lost']=2; L.tick(s); [m.update(kernels=[]) for m in w['open'].values()]; w['cells']=0; [m.pop('made',None) for m in w['open'].values()]; L.tick(s); ok('one without any kernel gets it, too',w['cells']==2)
-w['cells']=0; [m.update(kernels=['idle','busy'],made=1) for m in w['open'].values()]; L.tick(s); ok('one that plays in its second kernel does not',w['cells']==0)
+w['cells']=0; [m.update(kernels=['idle','busy'],silent=True) for m in w['open'].values()]; L.tick(s); ok('one that is busy in its second kernel does not, before its first line, and is visited there',w['cells']==0 and all(m['kernel']=='1' for m in w['open'].values()))
+[m.update(kernels=['idle'],silent=False) for m in w['open'].values()]; L.tick(s); ok('nor does one that has written a line',w['cells']==0)
 w['open'].clear(); w['lost']=99; L.tick(s); old=set(w['open']); [m.update(start=age(2.6)) for m in s['machines'].values()]; L.tick(s); ok('those that never get it are closed after two and a half hours',not old&set(w['open']) and s['bad']==2); w['lost']=0; s['bad']=0
 w['open'].clear(); s['machines'].clear(); w['cells']=0
 for j in(50001,50002): w['open'][f'plays-{j}']=dict(n=5,done=False,made=1); s['machines'][f'plays-{j}']=dict(job=j,start=age(7.8),got=4,recipe=1,visited=age(.3),line='17315 11 15701 games',seen=age(.3))
