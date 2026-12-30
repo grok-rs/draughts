@@ -302,10 +302,12 @@ try {
     await choose("#players", "pp"); await press("#start"); await until("the game", "node && !busy"); assert.equal(await kept(), USUAL);
     const before = await places(); await explore(7); assert.equal(await places(), before, "something moves when exploring begins");
     for (const [width, height] of [[390, 664], [360, 640], [412, 730]]) { await phone(width, height); for (const side of ["White", "Black"]) { await together(`${width} x ${height}, ${side} below`); await run('$("rotate").click()'); } }
-    // A tap on a move, and one on "back", leave the page where it is.
+    // A tap on a move, one on "back" and those on the board leave the page where it is.
     await phone(360, 640); await together("before a move"); const at = await run("scrollY");
     await tap("#replies > button:last-child"); await until("the move on the board", "node.parent && board.now.last === node.move && node.replies?.every(r => r.estimate)"); assert.equal(await run("scrollY"), at); await together("after a move");
     await tap("#back"); await until("the start", "!node.parent"); assert.equal(await run("scrollY"), at);
+    for (const square of ["c3", "e3", "f4"]) { await tap(`#board [data-sq=${square}]`); assert.equal(await run("[document.activeElement.dataset.sq, scrollY].join()"), `${square},${at}`); }
+    await until("the man on f4", "node.move === 'e3-f4' && node.replies?.every(r => r.estimate)"); await together("after a move on the board"); await tap("#back"); await until("the start again", "!node.parent");
     // A long message above the moves, and more moves than the list has rows. A row that comes into sight is not under the board.
     await bring("W:WKb6:Bc7,e7,f4,g3,b4", 2); await tap("#board [data-sq=b6]"); await tap("#board [data-sq=a5]"); await text("#status", "a5"); await together("a message", 2);
     await bring("W:WKd4,Kf4,Ke1:BKh4", 30); await together("many moves"); await press("#tall"); await until("a taller list", 'document.querySelector("#moves.tall") && true');
@@ -318,6 +320,8 @@ try {
     // Sideways, in a window nearly as wide as high, and in a low one, everything is as without exploring. So it is in a wide one.
     for (const [width, height] of [[664, 390], [600, 800], [320, 480]]) { await phone(width, height); assert.equal(await kept(), USUAL, `${width} x ${height}`); }
     await phone(1280, 900); assert.equal(await kept(), "sticky static auto"); await phone(360, 640); await run('$("explore").click()'); assert.equal(await kept(), USUAL);
+    // Who begins a new game while exploring sees the page as it is before a game.
+    await run('$("explore").click()'); await until("the board in its place", 'getComputedStyle($("board")).position === "sticky"'); await run('$("new").click()'); assert.equal(await run('$("game").offsetHeight'), 0); assert.equal(await kept(), USUAL);
   });
   // A small phone: "Next" is seen without scrolling. "Back" closes the filters, or a type that is explained, and leaves the view as
   // it is, with what was chosen meanwhile. However they are closed, the next "back" leaves the view.
