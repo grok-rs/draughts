@@ -1,11 +1,14 @@
 // Reading and writing games as text.
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {DatabaseSync} from "node:sqlite";
 import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
-const {START, writeGame, readGame, readPosition, readFile, readText} = runInNewContext(
-  source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + source("rvb.js") + "\n;({START, writeGame, readGame, readPosition, readFile, readText})", {TextDecoder});
+const {START, looks, writeGame, readGame, readPosition, readFile, readText} = runInNewContext(
+  source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + source("rvb.js") + "\n;({START, looks, writeGame, readGame, readPosition, readFile, readText})", {TextDecoder});
 const shape = n => [n.move, n.comment, n.children.map(shape)];
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 
@@ -40,4 +43,31 @@ const cyrillic = new Uint8Array([...'[White "'].map(c => c.charCodeAt()).concat(
 assert.equal(readFile(cyrillic)[0].tags.White, "Иван");
 const noted = readGame("1. c3-b4"); noted.first.children[0].comment = "a } b { c";
 assert.equal(readGame(writeGame(noted.root, noted.first)).first.children[0].comment, "a ) b ( c");
-console.log("Passed reading and writing of games, positions, notes and moves.");
+
+// A database as the other program writes it, with who won, the day, and names in tables of their own. It has more games than fit on
+// one page of the file, and one game that is longer than a page.
+{
+  const folder = mkdtempSync(join(tmpdir(), "rvb-")), file = join(folder, "games.rvb"), base = new DatabaseSync(file), COUNT = 100, LONG = 50;
+  const moves = i => i === LONG ? Array(5000).fill(3) : [1 + i % 7, 2, 5];
+  base.exec(`BEGIN; CREATE TABLE P_name (Code INTEGER PRIMARY KEY, Name TEXT); CREATE TABLE Event (Code INTEGER PRIMARY KEY, Name TEXT); CREATE TABLE Site (Code INTEGER PRIMARY KEY, Name TEXT);
+    CREATE TABLE BParty (Code INTEGER PRIMARY KEY, w_name INTEGER, b_name INTEGER, Event_name INTEGER, Site_name INTEGER, data INTEGER, rnd INTEGER, result INTEGER, Pos_mas BLOB, Kom_name TEXT);
+    INSERT INTO P_name VALUES (1, 'Белов'), (2, 'Black'); INSERT INTO Event VALUES (7, 'Cup'); INSERT INTO Site VALUES (3, 'Kyiv')`);
+  const add = base.prepare("INSERT INTO BParty VALUES (?, 1, 2, 7, 3, ?, ?, ?, ?, 'a note@')");
+  // The men, a bit for each square from b8 to g1: White's, where the bit of b8 says that White begins, and Black's. Then no kings, and the
+  // moves, with a sign for the note after the second one.
+  for (let i = 1; i <= COUNT; i++)
+    add.run(i, 2026 << 20 | 1 + i % 12 << 16 | 29 << 11, 4 << 8 | 2, [0, 1, 2, 4][i % 4], new Uint8Array([1, 0, 0xf0, 0xff, 0xff, 0x0f, 0, 0, ...Array(8).fill(0), ...moves(i).toSpliced(2, 0, 0xfd)]));
+  base.exec("COMMIT"); base.close();
+  const games = readFile(new Uint8Array(readFileSync(file)));
+  rmSync(folder, {recursive: true});
+  assert.equal(games.length, COUNT);
+  for (const [k, {tags, result, read}] of games.entries()) {
+    const i = k + 1, {root, first, rest} = read(), line = [];
+    for (let [n] = first.children; n; [n] = n.children) line.push(n);
+    assert.deepEqual({...tags}, {Event: "Cup", Site: "Kyiv", Date: `2026.${String(1 + i % 12).padStart(2, "0")}.29`, Round: "4.2", White: "Белов", Black: "Black"});
+    assert.equal(result, ["*", "2-0", "1-1", "0-2"][i % 4]);  // "White wins" is 1 in the file, a draw 2 and "Black wins" 4
+    assert.equal(looks(root), looks(START)); assert.equal(root[0], "W"); assert.equal(rest, 0);
+    assert.deepEqual(line.map(n => n.move), moves(i).map(n => "#" + n)); assert.equal(line[1].comment, "a note");
+  }
+}
+console.log("Passed reading and writing of games, positions, notes and moves, and a database.");

@@ -21,6 +21,8 @@ const ROOTS: usize = 3;
 /// Puzzles of one life that are proved, and boards for one proof before other attempts are made.
 const HARVEST: usize = 30;
 const PROOF: u64 = 20_000;
+/// The same for a hard strike. A life seldom has more than one, and with 20,000 nearly half of them were lost here.
+const PROOF_HARD: u64 = 200_000;
 /// The life of a composer of hard strikes, which takes about as long: boards for a beginning, and then parents to go back
 /// from.
 const FIRST: u64 = 20_000;
@@ -170,6 +172,7 @@ impl Worker<'_> {
         // Where they are missed alike the more beautiful one stays first.
         found.sort_by(|x, y| y.0.total_cmp(&x.0));
         let mut proofs = 0;
+        self.checker.set_boards(PROOF);
         for (_, p) in found {
             if proofs == HARVEST {
                 break;
@@ -208,12 +211,19 @@ impl Worker<'_> {
         self.strikes.search(FIRST, late);
         climb::climb(back, &mut self.strikes, CLIMB, &late);
         self.shelf.lock().unwrap().tried += self.strikes.tried;
+        self.keep_steep(back);
+    }
+
+    /// Proves the best that the composer of strikes has, and keeps what is hard.
+    fn keep_steep(&mut self, back: &mut quiet::Composer) {
+        self.checker.set_boards(PROOF_HARD);
         let mut failures = 0;
         for p in self.strikes.best() {
             if failures == FAILURES {
                 break;
             }
-            if !self.is_steep(&p) {
+            // `climb` has had quick looks only. They are wrong about one or two steps in a hundred.
+            if !self.is_steep(&p) || !p.line.iter().all(|s| back.stands(s)) {
                 continue;
             }
             let p = Puzzle::new(back.polished(p.line));
@@ -262,4 +272,55 @@ pub fn fill(collection: Collection, plan: &Plan) -> Shelf {
         }
     });
     shelf.into_inner().unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proof::tests::tables;
+    use crate::solve::replay;
+    use shashki::Position;
+
+    /// With as many boards as an ordinary strike has, this one had no proof.
+    #[test]
+    fn a_hard_strike_has_time_for_its_proof() {
+        let Some(tables) = tables(4) else { return };
+        let file = std::env::temp_dir().join(format!("puzzles-{}-hard", std::process::id()));
+        let shelf = Mutex::new(Shelf {
+            collection: Collection::open(file.to_str().unwrap()).unwrap(),
+            lives: vec![0],
+            hard: 0,
+            tried: 0,
+        });
+        let plan = Plan {
+            end: Instant::now(),
+            threads: 1,
+            seed: 1,
+            order: Order::default(),
+            goals: vec![Types::default()],
+            floor: 1,
+            hard: 1.0,
+            quiet: 0.0,
+            tables: Some(tables.clone()),
+            network: None,
+        };
+        let mut worker = Worker {
+            plan: &plan,
+            shelf: &shelf,
+            strikes: Composer::new(1, Judge::new(Some(tables.clone())), plan.order),
+            checker: Checker::new(Some(tables.clone()), PROOF, &SHORT),
+            calm: None,
+            seed: 1,
+        };
+        let board = "W:Wb2,f2,d4,Ke5,c7,g7:Bd2,e3,b4,d6,b8,h8".parse::<Position>().unwrap().board;
+        let line = replay(&board, "f2-g3 h8:f6 d4:f2 d6:f4:h2 f2-g3 h2:f4 b2-a3 b8:d6 a3:c5:e7:g5:e3:c1".split(' ')).unwrap();
+        assert!(worker.checker.whole(&line).is_none());
+        worker.strikes.keep(Puzzle::new(line));
+        let mut back = quiet::Composer::new(tables, None);
+        // It climbs nowhere, and only sets how far Black may be behind.
+        climb::climb(&mut back, &mut worker.strikes, 0, &|| false);
+        worker.keep_steep(&mut back);
+        assert_eq!(shelf.lock().unwrap().collection.puzzles, 1);
+        std::fs::remove_file(file).unwrap();
+    }
 }

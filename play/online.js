@@ -501,30 +501,6 @@ const foe = () => room[seat[other[side()]]];
 const away = c => { const p = room[seat[c]], seen = room.seen?.[c] || room.state === "open" && room.created; return p && !p.bot && seen && serverNow() - seen > AWAY ? serverNow() - seen : 0; };
 const moves = () => pending ? [...room.moves, pending.move] : room.moves;
 
-// The squares that somebody can choose, and only those, are stops of the Tab key.
-class Table extends Board {
-  constructor(element, played) {
-    super(element, played);
-    element.addEventListener("click", e => { this.keys = !e.detail; }, true);  // a click that a key made has no count
-    element.addEventListener("keydown", e => {
-      if (e.key !== "Escape" || !this.picks) return;
-      const from = this.picks[0].path[0];
-      this.picks = null; this.draw(); element.querySelector(`[data-sq=${from}]`).focus();
-    });
-  }
-  draw() {
-    super.draw();
-    const chosen = this.picks?.[0].path[this.picks[0].at];
-    for (const sq of this.element.querySelectorAll("button")) {
-      sq.tabIndex = sq.matches(".can,.to,.sel") ? 0 : -1;
-      if (sq.dataset.sq === chosen) sq.ariaPressed = "true";
-      if (sq.matches(".to")) sq.ariaLabel += T(", move here");
-    }
-    // Whoever chose a piece with a key is taken to where it can go; Escape leads back.
-    if (this.keys && chosen) this.element.querySelector(".to")?.focus();
-  }
-}
-
 const sorted = fen => fen.split(":").slice(0, 3).map(part => part.slice(1).split(",").sort().join() + part[0]).join(":");
 let line = {key: "", fens: []};  // the positions of the game, worked out here so that looking back asks nobody
 function positions() {

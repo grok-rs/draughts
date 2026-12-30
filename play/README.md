@@ -46,6 +46,9 @@ If a player's only move is a capture it is made without a click, unless *Capture
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a
 search, when it has only one move.
 
+With the keyboard, Tab goes through the pieces that can move, Enter picks one up and leads to where it can go, and Escape leads
+back. A screen reader says these squares, and what the computer played.
+
 *Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
 without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is
@@ -214,8 +217,8 @@ node play/test_puzzles.mjs
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
 `networks.py` puts champion 5 in the place of the second, and `build.py --stand-ins` makes a book of all legal moves. All checks
 work on such a build, and so does `serve.mjs`. It says "(stand-ins)" on the page, and Vercel does not deploy it.
-`check-native.py` compares the module with the same engine built for this machine, and `check-pages.mjs` plays on the pages in
-Chrome or Chromium.
+`check-native.py` tests that the site and every bot have their networks and settings, and compares the module with the same engine
+built for this machine. `check-pages.mjs` plays on the pages in Chrome or Chromium.
 
 The scripts of a page share their names, and [Biome](https://biomejs.dev), which looks for faults in them, reads one file at a time.
 So `biome.jsonc` lists what each file takes from the others, and a new shared name needs its place there. `node play/test_pages.mjs`
