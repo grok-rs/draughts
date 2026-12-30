@@ -168,6 +168,33 @@ class Board {
   }
 }
 
+// The board of a game: the squares that somebody can choose, and only those, are stops of the Tab key.
+class Table extends Board {
+  constructor(element, played) {
+    super(element, played);
+    // A click that a key made has no count. Only while it lasts the focus may move, not when the board is drawn for another reason.
+    element.addEventListener("click", e => { this.keys = !e.detail; }, true);
+    element.addEventListener("click", () => { this.keys = false; });
+    element.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || !this.picks) return;
+      const from = this.picks[0].path[0];
+      this.picks = null; this.draw(); element.querySelector(`[data-sq=${from}]`).focus();
+    });
+  }
+  draw() {
+    super.draw();
+    if (this.setup) return;  // before a game any square may be chosen
+    const chosen = this.picks?.[0].path[this.picks[0].at];
+    for (const sq of this.element.querySelectorAll("button")) {
+      sq.tabIndex = sq.matches(".can,.to,.sel") ? 0 : -1;
+      if (sq.dataset.sq === chosen) sq.ariaPressed = "true";
+      if (sq.matches(".to")) sq.ariaLabel += T(", move here");
+    }
+    // Whoever chose a piece with a key is taken to where it can go; Escape leads back.
+    if (this.keys && chosen) this.element.querySelector(".to")?.focus();
+  }
+}
+
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
 const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 

@@ -39,13 +39,21 @@ pub struct Look {
     said: [ByBoard<(bool, Say)>; 2],
     /// `CLEAR`, or less.
     clear: i32,
+    /// So many times the positions. A composer has many boards to look at, `solution` has one.
+    pub effort: u64,
 }
 
 impl Look {
     /// The engine has no network: with one the same time gives less than half as many puzzles.
     pub fn new(tables: Arc<Tables>) -> Look {
         let options = Options { hash_kb: 8 << 10, tables: Some(tables.clone()), ..Default::default() };
-        Look { engine: Engine::new(&options).expect("memory for the search"), tables, said: Default::default(), clear: CLEAR }
+        Look {
+            engine: Engine::new(&options).expect("memory for the search"),
+            tables,
+            said: Default::default(),
+            clear: CLEAR,
+            effort: 1,
+        }
     }
 
     /// Asks for another lead of Black on full boards. What was said before does not count then.
@@ -82,7 +90,7 @@ impl Look {
         let (mut said, crowded) = (Say::Unsure, p.board.piece_count() > 9);
         for (nodes, high, low) in if long { LONG } else { QUICK } {
             self.engine.set_position(p, &[]);
-            let info = self.engine.go(&Limits::nodes(nodes), |_| ());
+            let info = self.engine.go(&Limits::nodes(self.effort * nodes), |_| ());
             let score = if white { info.score } else { -info.score };
             if score >= high {
                 said = Say::Win;
