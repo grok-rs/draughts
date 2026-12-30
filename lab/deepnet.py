@@ -118,6 +118,7 @@ def design_group(plain, plan):
             for moments in (self.mean, self.square):
                 moments += [torch.zeros_like(w) for w in extra]
             self.average += [w.detach().clone() for w in extra]
+            self.decays = [float(c["WEIGHT_DECAY"]) for _, c in members]
             less = designs.CENTRE_LIMIT if plan["centre"] else 0.0
             self.output_limit = (OUTPUT_LIMIT - less * self.keep).to(device)
 
@@ -142,14 +143,8 @@ def design_group(plain, plan):
             output.copy_(torch.minimum(torch.maximum(output, -self.output_limit), self.output_limit))
             # The rest as in designs.py.
             rate = self.lr * (self.lr_end / self.lr) ** progress
-            decay = 1 - rate * self.weight_decay
-            rate = rate / (1 - 0.9**self.steps)
-            for name, w, mean, square in zip(self.names, self.weights[4:], self.mean[4:], self.square[4:]):
-                gradient = w.grad / batch
-                mean.lerp_(gradient, 0.1)
-                square.lerp_(gradient * gradient, 0.001)
-                w.mul_(decay).sub_(rate * mean / ((square / (1 - 0.999**self.steps)).sqrt() + 1e-8))
-                w.grad = None
+            designs.adamw(self.weights[4:], self.mean[4:], self.square[4:], batch, rate, self.decays, self.steps)
+            for name, w in zip(self.names, self.weights[4:]):
                 if name in designs.LIMITS:
                     w.clamp_(-designs.LIMITS[name], designs.LIMITS[name])
                 w.mul_(self.keep)

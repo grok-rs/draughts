@@ -165,28 +165,32 @@ def extras(plan, seed):
     return found
 
 
-def by_case(hidden, weights, held, rows=64):
-    """`hidden`, (members, batch, inputs), times the weights of the case `held` of each position: (members, batch, units).
+def by_case(hidden, weights, cases, held, rows):
+    """`hidden`, (members, batch, inputs), times the weights of the case `held` of each position, which is one of `cases`:
+    (members, batch, units), for each of the list `weights`.
 
-    The product with the weights of all HELD cases and a choice afterwards is the same and throws nearly all of it away: nine
+    The product with the weights of all cases and a choice afterwards is the same and throws nearly all of it away: nine
     tenths of the multiplications of a network. So positions of one case are put together in chunks of `rows`, and each chunk
-    is multiplied by the weights of its case only. The number of chunks is always the same, as `torch.compile` wants it.
+    is multiplied by the weights of its case only. The number of chunks is always the same, as `torch.compile` wants it. Few
+    rows leave few places empty, many need fewer copies of the weights: best is about the root of batch * units / cases.
     """
     import torch
 
     members, batch, inputs = hidden.shape
     order = held.argsort()
     case = held[order]
-    count = torch.zeros(HELD, dtype=torch.long, device=held.device).index_add(0, held, torch.ones_like(held))
+    count = torch.zeros(cases, dtype=torch.long, device=held.device).index_add(0, held, torch.ones_like(held))
     chunks = (count + rows - 1) // rows  # of each case; the last one of a case is not full
     rank = torch.arange(batch, device=held.device) - (count.cumsum(0) - count)[case]  # within its case
     slot = ((chunks.cumsum(0) - chunks)[case] + rank // rows) * rows + rank % rows
-    most = batch // rows + HELD
+    most = batch // rows + cases
     of = torch.zeros(most, dtype=torch.long, device=held.device).index_copy(0, slot // rows, case)
-    packed = hidden.new_zeros(members, most * rows, inputs).index_copy(1, slot, hidden[:, order])
-    chosen = weights.reshape(members, inputs, HELD, -1)[:, :, of].transpose(1, 2)
-    found = (packed.reshape(members, most, rows, inputs) @ chosen).flatten(1, 2)[:, slot]
-    return torch.empty_like(found).index_copy(1, order, found)
+    # An empty place gets a copy of the first position. Nobody reads what comes of it, so it adds nothing to a gradient.
+    source = torch.zeros(most * rows, dtype=torch.long, device=held.device).index_copy(0, slot, order)
+    place = torch.empty_like(order).index_copy(0, order, slot)
+    packed = hidden[:, source].reshape(members, most, rows, inputs)
+    chosen = (w.reshape(members, inputs, cases, -1)[:, :, of].transpose(1, 2) for w in weights)
+    return [(packed @ w).flatten(1, 2)[:, place] for w in chosen]
 
 
 def forward(plan, weights, views, k, rounded=False):
@@ -218,8 +222,8 @@ def forward(plan, weights, views, k, rounded=False):
             result = (hidden * both.transpose(1, 2)).sum(2) + step(w["output bias"], harness.QA * harness.QB)[:, 0, choice]
             result = result + step(w["centre bias"], harness.QA * harness.QB)[:, 0, held]
         else:
-            more = (hidden @ w["centre"] + w["centre bias"]).float()
-            result = result + more.gather(2, held[None, :, None].expand(members, -1, 1))[..., 0]
+            more, *before_centre = by_case(hidden, [w[n] for n in ("centre", "before centre") if n in w], HELD, held, 64)
+            result = result + (more[..., 0].float() + w["centre bias"][:, 0, held])
 
     if plan["tables"]:
         # Numbers below 6561 need more than 16 bits, so no matrix product here.
@@ -236,18 +240,17 @@ def forward(plan, weights, views, k, rounded=False):
             vectors = vectors.reshape(members, batch, len(PATCHES), -1).sum(2)
 
     if plan["units"]:
-        units = down(hidden, Q_IN) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
-        units = units.float().unflatten(2, (BUCKETS, -1))
+        size = plan["units"]
+        sums = by_case(down(hidden, Q_IN), [step(w["before"], Q_WEIGHT)], BUCKETS, k, 256)[0].float()  # (members, batch, units)
+        sums = sums + step(w["before bias"], Q_IN * Q_WEIGHT).reshape(members, BUCKETS, size)[:, k]
         if plan["tables"] == 2:
-            units = units + vectors[:, :, None]
-        size = units.shape[3]
-        sums = units.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]  # (members, batch, units)
+            sums = sums + vectors
         if plan["centre"]:
             if rounded:
                 more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))
                 sums = sums + more.gather(2, held[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
             else:
-                sums = sums + by_case(hidden, w["before centre"], held).float()
+                sums = sums + before_centre[0].float()
         units = down(sums.clamp(0, 1), Q_IN)
         # The weights behind them are few: one row for each position is cheap.
         after = step(w["after"], Q_LAST).reshape(members, BUCKETS, -1)[:, k]
@@ -307,6 +310,23 @@ LIMITS = {"before": WEIGHT_LIMIT, "after": LAST_LIMIT, "end": LAST_LIMIT, "centr
 LIMITS |= {f"stack {i}": WEIGHT_LIMIT for i in range(1, 9)}
 
 
+def adamw(weights, means, squares, batch, rate, decays, steps):
+    """The step of the recipe's Group in one pass over the memory instead of a dozen. `rate`, on the device, and `decays`, a
+    list as torch wants it, have a number for each member. Torch counts the steps in tensors: they are made anew from `steps`
+    each time, so that a group is still nothing but its weights, moments and `steps`."""
+    import torch
+    from torch.optim.adamw import adamw
+
+    size = torch.full((), float(batch), device=rate.device)  # torch divides the gradients by it
+    for i, (lr, decay) in enumerate(zip(rate.flatten(), decays, strict=True)):
+        of = lambda tensors: [t[i] for t in tensors]
+        before = list(torch.full((len(weights),), steps - 1.0, device=rate.device))  # torch adds the step that it makes
+        adamw(of(weights), of([w.grad for w in weights]), of(means), of(squares), [], before, lr=lr, weight_decay=decay,
+              beta1=0.9, beta2=0.999, eps=1e-8, amsgrad=False, maximize=False, fused=True, grad_scale=size)
+    for w in weights:
+        w.grad = None
+
+
 def load_recipe(path, plans):
     """Recipe 4 for the designs of one group, `plans` by name, and with a clock that counts steps."""
     import torch
@@ -335,6 +355,7 @@ def load_recipe(path, plans):
             for moments in (self.mean, self.square):
                 moments += [torch.zeros_like(w) for w in extra]
             self.average += [w.detach().clone() for w in extra]
+            self.decays = [float(c["WEIGHT_DECAY"]) for _, c in members]
             # Units that a smaller member does not have never leave zero.
             sizes = torch.tensor([d["units"] for d in self.designs], device=device)
             self.on = (torch.arange(plan["units"], device=device) < sizes[:, None]).repeat(1, BUCKETS)[:, None].float()
@@ -356,14 +377,8 @@ def load_recipe(path, plans):
             rate = self.lr * (self.lr_end / self.lr) ** progress
             if plan["board"]:
                 rate = rate / 2  # it is deep and has nothing that keeps its numbers in order
-            decay = 1 - rate * self.weight_decay
-            rate = rate / (1 - 0.9**self.steps)
-            for name, w, mean, square in zip(self.names, self.weights[4:], self.mean[4:], self.square[4:]):
-                gradient = w.grad / batch
-                mean.lerp_(gradient, 0.1)
-                square.lerp_(gradient * gradient, 0.001)
-                w.mul_(decay).sub_(rate * mean / ((square / (1 - 0.999**self.steps)).sqrt() + 1e-8))
-                w.grad = None
+            adamw(self.weights[4:], self.mean[4:], self.square[4:], batch, rate, self.decays, self.steps)
+            for name, w in zip(self.names, self.weights[4:]):
                 if name in LIMITS:
                     w.clamp_(-LIMITS[name], LIMITS[name])
                 if name == "tables":
