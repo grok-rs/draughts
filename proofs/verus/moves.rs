@@ -86,6 +86,22 @@ impl Move {
     }
 
     #[inline(always)]
+    pub const fn from(self) -> /*@*/(r: /*@*/u32/*@*/)/*@*/
+        //@{
+        ensures
+            r == act(self).from,
+            r < 32,
+        //@}
+    {
+        //@{
+        proof {
+            let m = self.0;
+            assert((m >> 32) as u32 & 31 == (m >> 32) & 31 && (m >> 32) & 31 < 32) by (bit_vector);
+        }
+        //@}
+        (self.0 >> 32) as u32 & 31
+    }
+    #[inline(always)]
     pub const fn to(self) -> /*@*/(r: /*@*/u32/*@*/)/*@*/
         //@{
         ensures

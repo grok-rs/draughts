@@ -32,6 +32,8 @@ function after(fen, move) {
 class Board {
   // `played` gets the text of the move that the clicks choose.
   constructor(element, played) { this.element = element; this.played = played; this.picks = null; this.still = Promise.resolve(); }
+  // Several captures end on this square. A page can say here that the board now asks for the way.
+  unsure(square) {}
 
   // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
@@ -108,7 +110,7 @@ class Board {
   draw() {
     const {fen, legal, last, below, hint} = this.now, at = pieces(fen), picks = this.picks;
     const marked = last ? squares(last) : [], can = new Set(legal.map(m => m.slice(0, 2)));
-    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], p.path.at(-1)]).filter(Boolean));
+    const to = new Set((picks || []).flatMap(p => [p.path[p.at + 1], picks.asked ? null : p.path.at(-1)]).filter(Boolean));
     const here = picks && picks[0].path[picks[0].at];
     const keep = document.activeElement?.dataset?.sq;
     if (this.motion && this.motion.below !== below) this.rest();
@@ -134,7 +136,7 @@ class Board {
     }));
     const coming = this.motion && this.element.querySelector(`[data-sq=${this.motion.end}] .p`);
     if (coming) coming.style.visibility = "hidden";
-    if (keep) document.querySelector(`[data-sq=${keep}]`)?.focus();
+    if (keep) this.element.querySelector(`[data-sq=${keep}]`)?.focus();
     this.point(this.pointed);
   }
 
@@ -152,10 +154,13 @@ class Board {
     if (this.picks) {
       const done = this.picks.find(p => p.path[p.at] === name && p.at === p.path.length - 1);
       if (done) return this.make(done.text);
-      const next = this.picks.flatMap(p => p.path[p.at + 1] === name ? [{...p, at: p.at + 1}]
-        : p.path.at(-1) === name ? [{...p, at: p.path.length - 1}] : []);
+      // The end is enough for a capture, unless another one ends there, too, and takes other pieces. Then the way has to be
+      // shown square by square: a guess could lose the game.
+      const {asked} = this.picks, step = p => p.path[p.at + 1] === name, end = p => p.path.at(-1) === name, onWay = asked && this.picks.some(step);
+      if (!onWay && this.picks.filter(end).length > 1) { this.picks.asked = true; this.draw(); return this.unsure(name); }
+      const next = this.picks.flatMap(p => step(p) ? [{...p, at: p.at + 1}] : end(p) && !onWay ? [{...p, at: p.path.length - 1}] : []);
       if (next.length === 1) return this.make(next[0].text);
-      if (next.length) { this.picks = next; return this.draw(); }
+      if (next.length) { this.picks = Object.assign(next, {asked}); return this.draw(); }
     }
     const own = legal.filter(m => m.startsWith(name));
     this.picks = own.length ? own.map(text => ({text, path: squares(text), at: 0})) : null;
@@ -163,25 +168,47 @@ class Board {
   }
 }
 
+// The board of a game: the squares that somebody can choose, and only those, are stops of the Tab key.
+class Table extends Board {
+  constructor(element, played) {
+    super(element, played);
+    // A click that a key made has no count. Only while it lasts the focus may move, not when the board is drawn for another reason.
+    element.addEventListener("click", e => { this.keys = !e.detail; }, true);
+    element.addEventListener("click", () => { this.keys = false; });
+    element.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || !this.picks) return;
+      const from = this.picks[0].path[0];
+      this.picks = null; this.draw(); element.querySelector(`[data-sq=${from}]`).focus();
+    });
+  }
+  draw() {
+    super.draw();
+    if (this.setup) return;  // before a game any square may be chosen
+    const chosen = this.picks?.[0].path[this.picks[0].at];
+    for (const sq of this.element.querySelectorAll("button")) {
+      sq.tabIndex = sq.matches(".can,.to,.sel") ? 0 : -1;
+      if (sq.dataset.sq === chosen) sq.ariaPressed = "true";
+      if (sq.matches(".to")) sq.ariaLabel += T(", move here");
+    }
+    // Whoever chose a piece with a key is taken to where it can go; Escape leads back.
+    if (this.keys && chosen) this.element.querySelector(".to")?.focus();
+  }
+}
+
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
 const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 
+// Every browser has its own words for a lost connection, but all of them throw a TypeError. What stands before the server says
+// that it is late or down, and not in JSON.
+const reached = answer => answer.catch(error => {
+  throw error instanceof TypeError ? new Error("The server cannot be reached. Please try again.") : error instanceof SyntaxError ? new Error("The server does not answer.") : error;
+});
+
 async function ask(path, body, signal) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
-  const answer = await r.json();
+  const r = await reached(fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal}));
+  const answer = await reached(r.json());
   if (!r.ok) throw new Error(answer.error);
   return answer;
-}
-
-function listMoves(element, moves, startsBlack=false) {
-  if (startsBlack && moves.length) moves = ["…", ...moves];
-  element.replaceChildren(...moves.flatMap((m, i) => {
-    const cell = document.createElement("div"); cell.textContent = m;
-    if (i % 2) return [cell];
-    const n = document.createElement("span"); n.textContent = i / 2 + 1 + ".";
-    return [n, cell];
-  }));
-  element.scrollTop = 1e6;
 }
 
 // An error for people to read. `text` says it again when the language of the page has changed.
@@ -194,6 +221,10 @@ const START = "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b
 const TOKEN = /\{[^}]*\}|;[^\n]*|\[\s*\w+\s+"(?:[^"\\]|\\.)*"\s*\]|[()]|[^\s(){};]+/g;
 const RESULT = /^(\*|[012]-[012]|1\/2-1\/2|½-½)$/;
 const isTag = token => /^\[\s*\w+\s+"/.test(token);
+// What only looks like the sign of a move or a position becomes that sign: the long dashes of word processors, and Cyrillic letters.
+// One sign takes the place of one, so nothing in a text moves.
+const CYRILLIC = "асехкАВСЕНКХ", LATIN = "acexkABCEHKX";
+const latin = text => text.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[асехкАВСЕНКХ]/g, c => LATIN[CYRILLIC.indexOf(c)]);
 // The name of a square in numbers, where b8 is 1 and g1 is 32.
 const field = n => { const rank = 8 - (n - 1 >> 2); return (rank % 2 ? "aceg" : "bdfh")[(n - 1) % 4] + rank; };
 
@@ -219,11 +250,13 @@ function writeGame(root, first, result = "*", tags = {}) {
 
 // A position in the form the engine reads, or null.
 function readPosition(text) {
-  const fen = text.trim().replace(/\.$/, "").replace(/\s/g, "");
+  const fen = latin(text).trim().replace(/\.$/, "").replace(/\s/g, "");
   if (!/^[WB]:[WB][^:]*:[WB][^:]*(:[HF]\d+)*$/i.test(fen)) return null;
   const sides = {W: [], B: []};
   for (const part of fen.split(":").slice(1, 3)) {
-    for (const item of part.slice(1).split(",").filter(Boolean)) {
+    // Other programs write neighbours as a range: 9-12, or K9-12.
+    const items = part.slice(1).split(",").flatMap(item => { const [, king, from, to] = /^(K?)(\d{1,2})-(\d{1,2})$/i.exec(item) ?? []; return from ? Array.from({length: Math.max(0, to - from + 1)}, (_, i) => king + (+from + i)) : item || []; });
+    for (const item of items) {
       const [, king, square] = /^(K?)([a-h][1-8]|[1-9]|[12]\d|3[0-2])$/i.exec(item) || [];
       if (!square) throw fault(() => T("“{item}” is not a square. Squares are written like c3, and kings like Kc3.", {item}));
       sides[part[0].toUpperCase()].push((king ? "K" : "") + (/^\d/.test(square) ? field(+square) : square.toLowerCase()));
@@ -232,9 +265,13 @@ function readPosition(text) {
   return `${fen[0].toUpperCase()}:W${sides.W}:B${sides.B}`;
 }
 
+// A position at the beginning of a text. Its squares have commas between them, so the number of a first move behind it is none of them.
+const LEAD = (one => new RegExp(String.raw`^[WB]\s*:\s*[WB][^:]*:\s*[WB](${one}(\s*,${one})*|(\s*(K\s*)?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*)(\s*:\s*[HF]\s*\d+)*\.?(?=\s|$)`, "i"))(String.raw`\s*(K\s*)?\d+(\s*-\s*\d+)?`);
+
 // The texts of the games in a file. A game begins with headers, or after the result of the one before.
 function splitGames(text) {
-  text = text.replace(/^\uFEFF/, "");
+  // Headers and comments stay as they are written. A position in front loses its blanks: between two of them the range 1-2 would be a result.
+  text = text.replace(/^\uFEFF/, "").replace(TOKEN, t => isTag(t) || "{;".includes(t[0]) ? t : latin(t)).trimStart().replace(LEAD, fen => fen.replace(/\s/g, ""));
   const starts = [];
   let state = "", depth = 0;
   for (const {0: token, index} of text.matchAll(TOKEN)) {
@@ -267,8 +304,9 @@ function readGame(text) {
     root = readPosition(FEN);
     if (!root) throw fault(() => T("The position in the FEN header cannot be read."));
   }
-  const lead = /^[WB]:\s*[WB][^:]*:\s*[WB](\s*K?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*(:[HF]\d+)*\.?(?=\s|$)/i.exec(rest);
-  if (lead) { root = readPosition(lead[0]); rest = rest.slice(lead[0].length); }
+  // What only looks like a position is given to readPosition() as a whole: it says what is wrong there.
+  const lead = LEAD.exec(rest)?.[0] ?? rest, given = readPosition(lead);
+  if (given) { root = given; rest = rest.slice(lead.length); }
   const first = {parent: null, children: []}, open = [];
   let at = first;
   for (const token of rest.match(TOKEN) || []) {

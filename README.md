@@ -32,7 +32,7 @@ nobody knows yet.
 | Question | Short answer |
 |---|---|
 | [**Can it teach itself?**](#how-it-learns) | Yes. Six networks became champion one after the other, from 16 to 24 December 2026. The last one learned from 302 million positions, none from games of people, and takes 71 of 100 points from the same engine with the hand-written evaluation it all began with (**+152 ± 14 Elo**) |
-| [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 32 bugs planted on purpose, none got through |
+| [**Does it play by the rules?**](#can-we-trust-it) | That is **proved, not only tested**, for every position there can be. Of 34 bugs planted on purpose, none got through |
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
 | [**Can it play endings?**](#endings-what-it-had-to-be-taught) | Not from its own games alone: champion 5 caught a lone king with three in 8 of 500 hard starts. Today the engine wins **all of 312** hard won endings of four and five pieces with 3.2 million positions a move, 92% of them by the shortest way. With 25,000 it still lets 22 of 3,120 go |
@@ -62,7 +62,7 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 | | What you get | Needs |
 |---|---|---|
 | [**Play and analyse**](https://shashki-champion-4.vercel.app) | Champion 6 in the browser: openings, handicaps, a position editor, an estimate for every move, games as PDN and GIF. In English, Ukrainian and Russian | nothing |
-| [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 53 combinations to solve, each with one solution | nothing |
+| [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 3,616 combinations in 73 types to solve, each with one solution, with filters and a search | nothing |
 | [**Play online**](https://shashki-champion-4.vercel.app/online) | Games with a friend or a stranger, watching, and nine bots | nothing, not even an account |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve puzzles, and measure the six champions yourself | a Kaggle account to run it |
 | [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about half an hour without a GPU | a Kaggle account to run it |
@@ -97,7 +97,7 @@ Champion 6 with both networks, on one thread of a laptop (Intel Core Ultra 7 155
 | **Weighs** | 1.2 MB for the program, after `strip`, and 4.8 MB for each of its two networks |
 | **Is written in** | about 7,000 lines of Rust, without tests and comments |
 | **Knows the moves** | counts all 110,917,189 ways to play the first 11 half-moves in 0.5 s, with the generator that is proved |
-| **Solves puzzles** | finds the first move of 52 of [our 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
+| **Solves puzzles** | finds the first move of 52 of [our first 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
 
 How these numbers were taken, and how to repeat them: [shashki](shashki#measured).
 
@@ -240,10 +240,10 @@ flowchart LR
 ```
 
 Only the first arrow is a person's word, and the tools themselves are [taken on trust](proofs/README.md#what-is-taken-on-trust).
-A proof that accepts everything would be worthless, so `check.py --bugs` plants 32 bugs, one at a time. Verus rejects them all.
+A proof that accepts everything would be worthless, so `check.py --bugs` plants 34 bugs, one at a time. Verus rejects them all.
 
 <details>
-<summary><b>Eight of the 32 bugs</b></summary>
+<summary><b>Eight of the 34 bugs</b></summary>
 <br>
 
 | In | What was broken | What it would do |
@@ -675,7 +675,7 @@ are written down before it is trained.
 | [lab/endings](lab/endings) | The research on won endings, its exam and every try |
 | [lab/notebooks](lab/notebooks) | The three notebooks on Kaggle |
 | [proofs](proofs) | The rules of the game, and the proofs in Lean 4 and Verus |
-| [puzzles](puzzles) | Composes combinations with one proved solution |
+| [puzzles](puzzles) | Composes combinations and quiet wins, each with one proved solution |
 | [collect](collect) | Keeps the machines playing for the next champion, and counts the positions |
 | [play](play) | The board in the browser, on your own computer or as a website |
 

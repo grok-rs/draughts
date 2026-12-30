@@ -75,7 +75,7 @@ impl Judge {
 pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let (mut data, mut out, mut from, mut count) = (None, None, 0usize, usize::MAX);
     let (mut nodes, mut threads) = (20_000u64, 1usize);
-    let mut options = Options::default();
+    let mut options = Options { tables_alone: true, ..Default::default() };
     for pair in args.chunks(2) {
         let [flag, value] = pair else { return Err(USAGE.into()) };
         let number = || value.parse::<u64>().map_err(|_| format!("bad value for {flag}: {value}"));

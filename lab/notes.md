@@ -486,3 +486,20 @@ Lost endings, half-moves given up, below 0 is better: -0.17 ± 0.14 (1,440), +0.
 - Checked again later that day, 25,000 nodes, by the exact tables: 800 starts of three kings against one, all won, 0.64 ± 0.07 half-moves above
   the shortest (before 796 and 3.09 ± 0.35). Principles alone, no second network, 480 starts against a lone king: 6.20 ± 0.65 before, 2.41 ± 0.29 now.
 - The third middlegame position of `judge.py` was illegal until now, so the middlegame work of the log rests on two.
+
+## 28 December 2026: training by cases, 1.8 times faster
+
+A `centre+deep` network has 128 sets of weights before its small layers, one for each case of seven central squares held by the opponent.
+Training multiplied every position by all of them and kept one. Now positions of one case are put together in chunks of 64, and each chunk
+meets the weights of its case only (`by_case` in `designs.py`).
+
+Measured on a T4 of Kaggle with two members of width 512, 16 bits and `torch.compile`, batches of 16,384 real positions:
+
+| | before | now |
+|---|---|---|
+| steps a second, measured twice | 16.47, 16.43 | 30.33, 29.75 |
+| memory of the training step | 1.32 GB | 0.99 GB |
+
+It learns the same. Loss and gradients of one batch differ by 5e-7 in 32 bits and 2e-4 in 16 bits. Over 1,000 steps from equal seeds the
+losses differ by at most 0.25%, on average by 0.07%. No games were played for it: the mathematics is the same. What an engine computes is
+unchanged, as the rounded pass still multiplies by all cases.
