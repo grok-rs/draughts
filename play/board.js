@@ -238,10 +238,13 @@ function readPosition(text) {
   return `${fen[0].toUpperCase()}:W${sides.W}:B${sides.B}`;
 }
 
+// A position at the beginning of a text. Its squares have commas between them, so the number of a first move behind it is none of them.
+const LEAD = (one => new RegExp(String.raw`^[WB]\s*:\s*[WB][^:]*:\s*[WB](${one}(\s*,${one})*|(\s*(K\s*)?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*)(\s*:\s*[HF]\s*\d+)*\.?(?=\s|$)`, "i"))(String.raw`\s*(K\s*)?\d+(\s*-\s*\d+)?`);
+
 // The texts of the games in a file. A game begins with headers, or after the result of the one before.
 function splitGames(text) {
-  // Headers and comments stay as they are written.
-  text = text.replace(/^\uFEFF/, "").replace(TOKEN, t => isTag(t) || "{;".includes(t[0]) ? t : latin(t));
+  // Headers and comments stay as they are written. A position in front loses its blanks: between two of them the range 1-2 would be a result.
+  text = text.replace(/^\uFEFF/, "").replace(TOKEN, t => isTag(t) || "{;".includes(t[0]) ? t : latin(t)).trimStart().replace(LEAD, fen => fen.replace(/\s/g, ""));
   const starts = [];
   let state = "", depth = 0;
   for (const {0: token, index} of text.matchAll(TOKEN)) {
@@ -262,9 +265,6 @@ function readTags(text) {
     if (isTag(token)) { const [, name, value] = /^\[\s*(\w+)\s+"(.*)"\s*\]$/s.exec(token); tags[name] = value.replace(/\\(.)/gs, "$1"); }
   return tags;
 }
-
-// A position at the beginning of a text. Its squares have commas between them, so the number of a first move behind it is none of them.
-const LEAD = (one => new RegExp(String.raw`^[WB]\s*:\s*[WB][^:]*:\s*[WB](${one}(\s*,${one})*|(\s*(K\s*)?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*)(\s*:\s*[HF]\s*\d+)*\.?(?=\s|$)`, "i"))(String.raw`\s*(K\s*)?\d+(\s*-\s*\d+)?`);
 
 // The tree in a text: PDN, moves alone, or a position with or without moves. Moves are as written, not yet checked.
 // Of several games the first is read.

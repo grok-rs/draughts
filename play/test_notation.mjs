@@ -41,7 +41,7 @@ assert.equal(readGame(writeGame(START, readGame("1. c3-b4").first, "1-1", {White
 const line = ({first}) => { const moves = []; for (let [n] = first.children; n; [n] = n.children) moves.push(n.move); return moves.join(" "); };
 for (const [text, root] of [
   ["W:W21-32:B1-12", "W:Wa3,c3,e3,g3,b2,d2,f2,h2,a1,c1,e1,g1:Bb8,d8,f8,h8,a7,c7,e7,g7,b6,d6,f6,h6"], ["w:wa1:bc3", "W:Wa1:Bc3"], ["W:Wa1, c1:Bc3", "W:Wa1,c1:Bc3"],
-  ["W:Bc3:Wa1", "W:Wa1:Bc3"], ["W:Wa1:Bc3:H3:F5", "W:Wa1:Bc3"], ["W:Wa1:Bc3,", "W:Wa1:Bc3"], ["W:W21,22,K5:B1,2", "W:Wa3,c3,Ka7:Bb8,d8"], ["W:WK29:B 12", "W:WKa1:Bh6"],
+  ["W:Bc3:Wa1", "W:Wa1:Bc3"], ["W:Wa1:Bc3:H3:F5", "W:Wa1:Bc3"], ["W:Wa1:Bc3,", "W:Wa1:Bc3"], ["W:W21,22,K5:B1,2", "W:Wa3,c3,Ka7:Bb8,d8"], ["W:WK29:B 12", "W:WKa1:Bh6"], ["W:WK29 : B 1-2", "W:WKa1:Bb8,d8"],
   ["b : b 1 – 3, k5 : w K 29,\n30 : H0 : F1.", "B:WKa1,c1:Bb8,d8,f8,Ka7"], ["В:Wа1,Кc1:Вс3,е5:Н0", "B:Wa1,Kc1:Bc3,e5"],  // В, а, К, с, е and Н are Cyrillic
 ]) {
   assert.equal(readPosition(text), root); assert.equal(readGame(`[FEN "${text}"]`).root, root);
