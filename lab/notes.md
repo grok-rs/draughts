@@ -520,3 +520,41 @@ So the third is left out: it saves the most multiplications and costs more in co
 
 Same loss and gradients for one batch, within 4e-7 in 32 bits and 2.5e-4 in 16. Over 3,220 steps the losses of single batches
 drift apart by 1.8% on average, as rounding differs; no run of the old version against itself with other rounding was made.
+
+## More positions and longer training, in games (28 and 29 December 2026)
+
+Issue 42. The network of champion 6 (`centre+deep`, 512 wide, recipe 4), trained by `bigtrain.py` on positions of recipe 1. The jobs 50111 and
+50112 were held back. Loss on boards that are in no training file, mean of two seeds:
+
+| Learned from | 110,000 steps | 330,000 steps |
+|---|---:|---:|
+| 300 million (`r75`) | 0.005932 | 0.005734 |
+| 1.75 billion (`r437`) | 0.005737 | 0.005321 |
+| Base of champion 6 (`w512`), 302 million older ones | 0.005872 | |
+
+The rule, fixed before the first game: go on to #48 if the best pair wins at least 2 Elo against the base of champion 6 at 25,000 nodes a move,
+and at 100,000 the margin does not lie wholly below 0. The match (`netmatch.py`, plan `ladder`, tables of six pieces on both sides, 44,000 games on
+Kaggle), new seed against old seed:
+
+| | Nodes | Games each | s0-s0 | s0-s1 | s1-s0 | s1-s1 | Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| r437-k330 against w512 | 25,000 | 5,000 | +11.5 | +5.8 | +9.6 | +8.6 | **+8.9 ± 1.1** |
+| the same | 100,000 | 1,000 | +3.5 | +1.7 | +2.8 | +3.5 | **+2.9 ± 2.0** |
+| more positions: r437-k330 against r75-k330 | 25,000 | 5,000 | +4.8 | | | +1.9 | +3.4 ± 1.6 |
+| longer: r437-k330 against r437-k110 | 25,000 | 5,000 | +4.9 | | | +6.6 | +5.8 ± 1.5 |
+
+**Go.** Then 3.6 billion positions, 600,000 steps, four seeds (`r901-k600`, 5.9 hours on two T4). On positions held back the loss of games fell by another
+4.4% and that of searches by 4.8%. 40,000 games, 2,000 for each pairing at 25,000 nodes and 1,000 at 100,000:
+
+| Mean of eight pairings | 25,000 | 100,000 |
+|---|---:|---:|
+| against w512 | +10.9 ± 1.3 (+8.3 to +13.9) | +5.0 ± 1.4 (+2.1 to +8.3) |
+| against r437-k330 | +3.2 ± 1.1 (-0.2 to +4.9) | |
+
+- **The margins are too small.** They are those of `shashki arena`, which then opened with 6 random moves and repeated many of them (#80). For 2,500 pairs
+  they should be about 1.7 times as wide, for 1,000 less. The rule was met also then: +8.9 ± 1.9.
+- The gain shrinks with more nodes, from 9 to 3 and from 11 to 5 Elo.
+- On the older benchmark of the lab the best pair is 6% worse than `w512` on positions from games, and still wins. So that number does not
+  tell which network plays better.
+- These networks never saw fewer than seven pieces. Without tables they need the lessons on endings first (#46).
+- Not done: positions scored again with 20,000 nodes (`rescore.py`).

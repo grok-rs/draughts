@@ -637,9 +637,10 @@ More than 3 billion of these positions are [there to download](https://www.kaggl
 Each has the score of a search. Those from games also have the result of the game, those from inside a search have none.
 
 Will they make a stronger network? Eight networks were trained to see. With 1.75 billion positions instead of 300 million the loss fell by 7.2%, if the
-training was long enough. None of them has played a game yet, and [only games decide](#what-failed). So
-[matches come first](https://github.com/grok-rs/draughts/issues/42), and the [rules for champion 7](https://github.com/grok-rs/draughts/issues/48)
-are written down before it is trained.
+training was long enough. [Only games decide](#what-failed), so they played: 84,000 games, with endgame tables on both sides. The best of them won by 9 Elo
+against the base of champion 6, and four networks trained for twice as many steps by 11. More positions brought about 3 Elo of that, and longer
+training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-28-and-29-december-2026)). The
+[rules for champion 7](https://github.com/grok-rs/draughts/issues/48) are written down before it is trained.
 
 ## Open questions
 

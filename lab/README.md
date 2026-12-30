@@ -95,6 +95,13 @@ match. If it wins, matches and self-play use it from then on; `status` shows the
 the engine. Tune at most a dozen numbers at once, with steps that cost an Elo or two. With `config tune_every 5` it
 happens by itself after every fifth champion.
 
+## The big collection
+
+The sessions above train on what fits on a card. `bigtrain.py` trains the network of champion 6 on the whole
+[collection](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions), and goes on in the next session where one had to
+stop. It needs no hub. `python bigtrain.py pack --out run.py -- --steps 600000 --passes 4 --seeds 0,1,2,3` writes one file for a Kaggle
+script with a GPU T4 x2, to which the datasets are attached. For the next session attach the output of the one before as well, and add `--resume`.
+
 ## What the numbers mean
 
 - A GPU trains a group of networks at once, for little more than the price of one. A candidate is the best of its group
@@ -111,6 +118,7 @@ happens by itself after every fifth champion.
 | `recipe.py` | how a network is trained: the only file research changes |
 | `harness.py` | data, network format, score: fixed |
 | `worker.py` | a session |
+| `bigtrain.py` | a training on more positions than a card can hold, see above |
 | `planner.py` | what to do next, and the layout of the hub |
 | `propose.py` | which numbers of the recipe to try next |
 | `tuning.py` | how games move the numbers of the search |
