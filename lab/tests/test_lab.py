@@ -76,7 +76,7 @@ def test_no_turn_of_a_match_repeats_openings(tmp_path, monkeypatch):
     monkeypatch.setattr(netmatch, "build", lambda work: Programs())
     for name in ("centre-deep-s1", "student-2"):
         (tmp_path / f"{name}.bin").touch()
-    netmatch.run(SimpleNamespace(plan="site", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1))
+    netmatch.run(SimpleNamespace(plan="site", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1, part="1/1", starts=None))
     turns = {limit: [(a["--seed"], a["--skip"]) for a in asked if a["--nodes"] == limit] for limit in (25_000, 100_000)}
     assert turns == {25_000: [(1000, 0), (1000, 500), (1000, 1000)], 100_000: [(1001, 0), (1001, 500)]}
 
