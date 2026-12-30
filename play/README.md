@@ -189,9 +189,10 @@ as the analyst and only inspect losses. Keep these review games out of training.
 The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a position with few pieces gets
-more: 3.2 million nodes with up to five, 1.6 million with six or seven. *Explore moves* searches 25,000 nodes for each move, with
-one request for a position; `play.py` is asked move by move. The local proof
-checker is excluded. Late-game moves can differ from the
+more: 3.2 million nodes with up to five, 1.6 million with six or seven. *Explore moves* asks once for
+a position: 150,000 nodes go to the position itself, fewer if its best move is clear and up to 330,000 if it is not, and then
+10,000 to each of the moves, with the option `analysis`, which finds sacrifices sooner. `play.py` is asked move by move, 0.15
+seconds for each. The local proof checker is excluded. Late-game moves can differ from the
 table-assisted engine. With up to five pieces a second network says how long a win
 takes, for the side that wins and the one that loses. With more, the side that is winning goes by
 principles (`shashki/src/eval/endgame.rs`, the `Endgame` option): three or more kings

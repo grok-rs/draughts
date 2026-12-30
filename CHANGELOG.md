@@ -6,7 +6,13 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Explore:** a sacrifice that wins reads as a win far more often. For 158 puzzles with a rating of 2300 or more the
+  solution gets +3.00 or better in 88% instead of 11%. It was nearly always the first of the list there; of 453 harder
+  positions it is in 91% instead of 87. On the website the position itself is searched first and each of its moves after
+  that, by an analysis that looks further where a piece is offered and where a side has few moves. On positions from games
+  this takes 10 to 20% more time, and for a few positions several times as much as before.
+- **Engine:** the option `analysis` (0 or 1) switches that search on. It is for looking at positions and not for games, where
+  it plays worse, so it is off unless it is asked for.
 
 ## 30 December 2026
 

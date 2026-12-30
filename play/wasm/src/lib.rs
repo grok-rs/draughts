@@ -59,6 +59,9 @@ enum Style {
     /// Also what champion 6 brought: more nodes for a move that is in doubt, and
     /// a network of its own for endings.
     Champion6,
+    /// The same for somebody who asks what is in a position. It finds sacrifices
+    /// sooner and would play worse, see `Params::analysis`.
+    Analysis,
 }
 
 /// The weakest first, in the order of bots.mjs.
@@ -78,8 +81,15 @@ static BOTS: [Bot; 9] = [
 /// too, its style, and `pace`.
 type Kind = (Option<*const Net>, bool, Style, bool);
 /// What champion 6 needs on the front page: with a single move or a choice, and
-/// with the network for endings or without. Each takes 6 or 8 MB.
-const MOST_KEPT: usize = 4;
+/// with the network for endings or without. And one for Explore. Each takes 6 or 8 MB.
+const MOST_KEPT: usize = 5;
+
+/// The nodes for Explore: for the position itself, for each of its moves, and for all moves together, as there can be 70.
+/// `Params::pace` makes a quarter of it when nothing is in doubt and twice as many when much is. On 216 positions from
+/// games that was 224,000 altogether and 517,000 at most.
+const WHOLE: u64 = 150_000;
+const EACH: u64 = 10_000;
+const MOVES: u64 = 200_000;
 
 const SIZE: usize = 32768;
 thread_local! {
@@ -122,6 +132,50 @@ pub extern "C" fn think(len: usize, bot: usize) -> usize {
     })
 }
 
+/// For Explore: a line for each move of the position, in the order of `solve`, with its worth to the side that answers it,
+/// a score and the kind of it. Where a move ends the game, they mean nothing.
+///
+/// First comes one search of the position itself. It compares the moves and looks deepest where that matters. What it has
+/// learned stays in the table, so a short search will do for each of the other moves. With 25,000 nodes for every move and
+/// nothing else, which is as much work, a sacrifice that wins in the end read as the loss of three men (`BOYKO` below). Of
+/// 453 hard wins the winning move came first in 91% instead of 87, and with a score of 300 or more in 62% instead of 21.
+#[unsafe(no_mangle)]
+pub extern "C" fn explore(len: usize) -> usize {
+    answer(len, |request| {
+        let (history, mut moves) = replay(request)?;
+        if game::result(&history).is_some() {
+            return None;
+        }
+        let (start, p) = (history[0], *history.last()?);
+        let legal = p.legal_moves();
+        let each = EACH.min(MOVES / legal.len() as u64);
+        let worth = lent(start, &moves.clone(), Some(&NET), Style::Analysis, |engine| {
+            let whole = go(engine, WHOLE);
+            // The position after a move is a ply nearer to a win than the one before it.
+            let best = -(whole.score + score::per_ply(whole.score));
+            legal
+                .iter()
+                .map(|&m| {
+                    if whole.best() == Some(m) {
+                        return best;
+                    }
+                    moves.push(m);
+                    engine.set_position(start, &moves);
+                    moves.pop();
+                    let said = go(engine, each).score;
+                    // The longer search found no better move, so this one only looks better. A win or a loss does not.
+                    if said < best && !score::is_decisive(said) { best + !score::is_decisive(best) as i32 } else { said }
+                })
+                .collect::<Vec<_>>()
+        })?;
+        let line = |score| {
+            let (shown, kind) = shown(score);
+            format!("{shown} {kind}")
+        };
+        Some(worth.into_iter().map(line).collect::<Vec<_>>().join("\n"))
+    })
+}
+
 /// Writes what `work` makes of the request to the output. The length, 0 if
 /// there is no answer.
 fn answer(len: usize, work: impl FnOnce(&str) -> Option<String>) -> usize {
@@ -136,7 +190,7 @@ fn answer(len: usize, work: impl FnOnce(&str) -> Option<String>) -> usize {
 /// ending has to be won. `lab/exam`, `men`, against a perfect defender, with the
 /// network endnet-300-75: king and two men against king and man fail in 6 of 100
 /// games at 100,000 nodes; three pieces against king and man in 2 of 175 at
-/// 3,200,000. Small searches stay small, for they rate every move of a game.
+/// 3,200,000. Small searches stay small, for they are asked for to be quick.
 fn enough(p: &Position, nodes: u32) -> u64 {
     let least = match p.board.occupied().count_ones() {
         _ if nodes < 100_000 => 0,
@@ -167,20 +221,37 @@ fn replay(request: &str) -> Option<(Vec<Position>, Vec<Move>)> {
 }
 
 fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Style, nodes: u64) -> Option<Info> {
+    lent(start, moves, net, style, |engine| go(engine, nodes))
+}
+
+fn go(engine: &mut Engine, nodes: u64) -> Info {
+    engine.go(&Limits { until_won: true, ..Limits::nodes(nodes) }, |_| {})
+}
+
+/// Lets `work` have an engine at this position, which has learned nothing yet.
+fn lent<T>(
+    start: Position,
+    moves: &[Move],
+    net: Option<&'static Net>,
+    style: Style,
+    work: impl FnOnce(&mut Engine) -> T,
+) -> Option<T> {
     let mut params = Params::default();
     let mut end_network = None;
     let mut choice = true;
-    if style == Style::Champion6 {
+    if let Style::Champion6 | Style::Analysis = style {
         let p = moves.iter().fold(start, |p, &m| p.make(m));
+        let analysis = style == Style::Analysis;
         // With `pace` a search ends at depth 1 when there is one move. That is
-        // enough to play it, but Explore needs its score: a sacrifice that wins
-        // would read as a loss.
-        choice = p.legal_moves().len() > 1;
+        // enough to play it, but whoever asks for its score needs more: a
+        // sacrifice that wins would read as a loss.
+        choice = analysis || p.legal_moves().len() > 1;
         params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
+        params.set("analysis", analysis as i32);
         // Only endings of up to five pieces ask it, and of six with a weaker
-        // side, so the others need not wait for it.
-        if p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
+        // side, so the others need not wait for it. An analysis asks always.
+        if analysis || p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
             end_network = Some(ENDINGS.get()?);
         }
     }
@@ -211,7 +282,7 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
         .ok()?
     };
     engine.set_position(start, moves);
-    let info = engine.go(&Limits { until_won: true, ..Limits::nodes(nodes) }, |_| {});
+    let found = work(&mut engine);
     if style != Style::Plain {
         KEPT.with_borrow_mut(|all| {
             if all.len() == MOST_KEPT {
@@ -220,7 +291,7 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
             all.push((kind, engine));
         });
     }
-    Some(info)
+    Some(found)
 }
 
 fn solve(request: &str, nodes: u32) -> Option<String> {
@@ -236,16 +307,20 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     }
     // Endgames by principle, such as Petrov's triangle, instead of tables.
     let info = search(start, &moves, Some(&NET), Style::Champion6, enough(&p, nodes))?;
-    let kind = if score::is_decisive(info.score) {
-        "win"
-    } else if info.score.abs() >= shashki::eval::endgame::WON {
-        "method"
-    } else {
-        "cp"
-    };
-    // A win counts plies, as in the protocol of the engine.
-    let shown = if kind == "win" { (score::WIN - info.score.abs()) * info.score.signum() } else { info.score };
+    let (shown, kind) = shown(info.score);
     Some(format!("{}\n{}\n{shown}\n{kind}", p.move_text(info.best()?), info.depth))
+}
+
+/// A score as the page gets it, and of what kind it is.
+fn shown(score: i32) -> (i32, &'static str) {
+    if score::is_decisive(score) {
+        // A win counts plies, as in the protocol of the engine.
+        ((score::WIN - score.abs()) * score.signum(), "win")
+    } else if score.abs() >= shashki::eval::endgame::WON {
+        (score, "method")
+    } else {
+        (score, "cp")
+    }
 }
 
 /// check-native.py compares the module with this same code, so a wrong setting would be on both sides there. Here the
@@ -264,6 +339,9 @@ mod tests {
         "W:WKa1,c3,Ke1,g1:Bh6,Kb8",
         "B:WKa1,c3,g3:BKb8,f6",
     ];
+    /// By Sergey Boyko, https://64-100.com/kudesnik-kombinatsiy. Only 2.c1-b2 wins now: White gives four men for one
+    /// and the new king, and then every move of Black loses. 2.f4-g5 looks natural and is a draw.
+    const BOYKO: &str = "W:Wa1,c1,g1,h2,a3,e3,g3,f4,a5:Bd2,h6,a7,c7,e7,g7,b8,h8\ng1-f2\nd2-e1";
 
     fn plain(file: Option<&str>) -> Options {
         Options { hash_kb: 4096, network: file.map(read), ..Options::default() }
@@ -330,5 +408,40 @@ mod tests {
             let start = |text: &str| text.lines().take(2).map(String::from).collect::<Vec<_>>();
             assert_eq!(start(&said), start(&champion), "{nodes} {fen}");
         }
+    }
+
+    /// Of the best move Explore says what one search of the position says: champion 6.1 with `analysis`. No other looks better.
+    #[test]
+    fn explore_is_an_analysis_by_champion_6() {
+        for request in POSITIONS.into_iter().chain([BOYKO]) {
+            let mut options = champion6();
+            options.params.set("analysis", 1);
+            let ((history, moves), mut engine) = (replay(request).unwrap(), Engine::new(&options).unwrap());
+            engine.set_position(history[0], &moves);
+            let whole = go(&mut engine, WHOLE);
+            let said = asked(request, |len| explore(len));
+            let worth: Vec<(i32, &str)> =
+                said.lines().map(|line| line.split_once(' ').unwrap()).map(|(n, kind)| (n.parse().unwrap(), kind)).collect();
+            let legal = history.last().unwrap().legal_moves();
+            assert_eq!(worth.len(), legal.len(), "{request}");
+            let best = worth[legal.iter().position(|&m| Some(m) == whole.best()).unwrap()];
+            assert_eq!(best, shown(-(whole.score + score::per_ply(whole.score))), "{request}");
+            // The scores are those of the other side.
+            assert!(worth.iter().all(|&(n, kind)| kind != "cp" || best.1 != "cp" || n >= best.0), "{request}: {said}");
+        }
+    }
+
+    /// The analysis comes to 2.c1-b2 with 71,000 nodes and sees the win with 155,000; it may take 330,000 here. As in a game
+    /// the engine plays 2.f4-g5 with two million, and Explore said -2.85 for 2.c1-b2.
+    #[test]
+    fn explore_sees_a_sacrifice_that_wins() {
+        let said = asked(BOYKO, |len| explore(len));
+        let p = *replay(BOYKO).unwrap().0.last().unwrap();
+        let worth = |text: &str| -> i32 {
+            let at = p.legal_moves().iter().position(|&m| p.move_text(m) == text).unwrap();
+            -said.lines().nth(at).unwrap().strip_suffix(" cp").unwrap().parse::<i32>().unwrap()
+        };
+        assert!(worth("c1-b2") >= 300, "{said}");
+        assert!(worth("f4-g5").abs() < 100, "{said}");
     }
 }
