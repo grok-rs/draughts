@@ -6,6 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+Nothing at the moment.
+
+## 30 December 2026
+
 - **Board:** loading the page again keeps the game, with its variations and notes, and the computer goes on if it was its turn. It
   stays in its tab until *New game* (#86).
 - **Board:** *Take back*, *‹*, the left arrow and *Delete from here* no longer lead one decision too far back while a move is on its
@@ -21,9 +25,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Website:** three men against a king are played by the network for endings, too, as all other endings of up to five pieces. Such
   an ending reads as won when it is, and far fewer wins and draws are given away (#94).
 - **Website:** a won position is answered sooner, because the search ends soon after it has found the win (#101).
-
-## 30 December 2026
-
 - **Puzzles:** 3,616 instead of 53, each composed here and proved to have one solution. 709 end in zugzwang, 1,974 begin with a king
   on the board, and 431 are hard: a rating of 2100 or more, at least 12 pieces, and even sides.
 - **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
