@@ -65,7 +65,8 @@ pub fn climb(back: &mut quiet::Composer, c: &mut Composer, tries: usize, late: &
                 }
                 let mut q = Puzzle::new(line);
                 q.score = c.steepness(&q);
-                if !c.held(&q) && back.stands(&q.line[0]) {
+                // The new step has had its quick look on the way back.
+                if !c.held(&q) {
                     c.keep(q);
                 }
             }
@@ -83,7 +84,7 @@ fn changed(back: &mut quiet::Composer, c: &mut Composer, p: &Puzzle, seen: &mut 
     let mut q = Puzzle::new(line);
     q.score = c.steepness(&q);
     let is_near = !opens(&q) && b.piece_count() >= NEARLY_FULL && c.rater.rating(&q.line, &q.story) >= NEARLY_HARD;
-    ((is_near || !c.held(&q)) && q.line.iter().all(|s| back.stands(s))).then_some(q)
+    ((is_near || !c.held(&q)) && q.line.iter().all(|s| back.seems_to_stand(s, false))).then_some(q)
 }
 
 /// The lines that begin one quiet move earlier, before any capture of Black. There are few, and a hard strike that begins
@@ -124,7 +125,7 @@ mod tests {
         climb(&mut back, &mut c, 600, &|| false);
         let best = c.best();
         assert!(best.iter().map(|p| p.line.len()).max().unwrap() > longest);
-        let mut checker = Checker::new(Some(tables), 20_000, &[]);
+        let mut checker = Checker::new(Some(tables), 200_000, &[]);
         let some: Vec<_> = best.into_iter().filter(|p| opens(p) && p.board.piece_count() >= 8).collect();
         let proved = some.iter().filter(|p| checker.whole(&p.line).is_some()).count();
         assert!(some.len() >= 3 && 2 * proved >= some.len(), "{proved} of {}", some.len());

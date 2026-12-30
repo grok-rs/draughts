@@ -177,8 +177,13 @@ impl Composer {
 
     /// Whether a step stands: White's move is the only one that wins, and no answer is better than Black's.
     pub(crate) fn stands(&mut self, s: &Step) -> bool {
-        self.others_fail(&s.before, Color::White, s.white, true)
-            && s.black.is_none_or(|b| self.others_fail(&s.middle(), Color::Black, b, true))
+        self.seems_to_stand(s, true)
+    }
+
+    /// The same, after a quick look if it is not a long one.
+    pub(crate) fn seems_to_stand(&mut self, s: &Step, long: bool) -> bool {
+        self.others_fail(&s.before, Color::White, s.white, long)
+            && s.black.is_none_or(|b| self.others_fail(&s.middle(), Color::Black, b, long))
     }
 
     /// Some of the captures back.
