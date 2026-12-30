@@ -60,6 +60,11 @@ def texts():
     # Whoever is far ahead wins, the side to move or the other. A wrong sign does not pass, not even that of the lost games alone, but a few odd games do.
     r['visited'][:1800]=1; r['score'][1800:2700]=[500,-500]*450; right=np.sign(r['score'])
     for what,result,fine in(('right',right,True),('swapped',-right,False),('wrong where the game was lost',abs(right),False),('wrong in one of 20',np.where(np.arange(3000)%20,right,-right),True)): r['result']=result; assert all(good(n)==fine for n in R.RECIPES),f'results {what}'
+    # Positions from searches have no result, so the side with two pieces more has the good score.
+    u=r.copy(); r['result']=right; two=lambda y:sum(1<<q.square(x,y) for x in range(y%2,4,2)); r['white'][:1000]=two(2); r['black'][1000:1800]=two(5)
+    for what,score,fine in(('right',[-400]*1000+[400]*800,True),('swapped',[400]*1000+[-400]*800,False),('all 0',[0]*1800,False),('mixed up',[400,-400]*900,False)): r['score'][:1800]=score; assert all(good(n)==fine for n in R.RECIPES),f'scores of searches {what}'
+    r['score'][:1800]=[-400]*1000+[400]*800; r['result'][0]=1; assert not any(map(good,R.RECIPES)),'a position from a search with a result'
+    print('ok   a shard with wrong scores in the positions from searches is refused'); r=u
     r['score']//=2; r['score'][1800:1820]=600; r['result'][1800:1820]=[-1,1]*10; assert all(map(good,R.RECIPES)),'few positions far ahead, and an odd game'
     print('ok   a shard in which the side far ahead mostly loses is refused')
 def main():

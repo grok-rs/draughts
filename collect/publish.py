@@ -32,6 +32,11 @@ def check(f):
     # of the scores, even for one side only, makes it 28,000 and more. The ten are for small files, where one odd game counts for much.
     s=g['score'].astype(int); far=np.abs(s)>300; lost=int((far&(s*g['result']<0)).sum())
     if lost>10+far.sum()/10: raise ValueError(f'{f.name} fails the check: the side far ahead lost in {lost/far.sum():.0%} of its positions, is a sign wrong?')
+    # Positions from searches have no result to compare with, so the men and kings on the board are asked: in real files the side with two more has a score above 100
+    # in 91 to 97% and below -100 in 0.3 to 1.3%. Scores of the wrong sign, mixed up, or all 0 are far outside. A result they do not have, so theirs says 0.
+    v=r[r['visited']!=0]; more=np.bitwise_count(v['white']).astype(int)-np.bitwise_count(v['black']); s=np.sign(more)*v['score'].astype(int); s=s[abs(more)>1]
+    if v['result'].any(): raise ValueError(f'{f.name} fails the check: positions from searches have a result')
+    if len(s) and ((s>100).mean()<.8 or (s<-100).mean()>.1): raise ValueError(f'{f.name} fails the check: with two pieces more the score is good in {(s>100).mean():.0%} and bad in {(s<-100).mean():.0%} of the positions from searches')
     return len(r)
 def few(files,to):
     """Joins files of small boards, each board once. Returns what a part remembers of them."""
@@ -58,6 +63,23 @@ def index(parts):
     made=lambda p:p.get('recipe',1); rows=''.join(f"| [Part {int(n)}](https://www.kaggle.com/datasets/{ref(n)}) | {made(p)} | {p['positions']:,} | {sum(p['files'].values())/1e9:.2f} GB |\n" for n,p in done.items()); colab=collect.growth.colab(); rows+=''.join(f"| [Colab part {k}](https://www.kaggle.com/datasets/{INDEX}-colab-{int(k):03}) | {made(x['total'])} | {x['total']['positions']:,} | {x['total']['bytes']/1e9:.2f} GB |\n" for k,x in colab.items()); total=sum(p['positions'] for p in done.values())+sum(x['total']['positions'] for x in colab.values())
     tiny=sum((p.get('small') or {}).get('boards',0) for p in done.values())+sum(x['total'].get('small',0) for x in colab.values()); tiny=f'\nBeside them, and not counted here: {tiny:,} boards of 2 to 6 pieces with the exact result, in files of their own named `small-`.\n' if tiny else ''
     ways=''.join(f"- **Recipe {k}:** {R.RECIPES[k]['short']}.\n" for k in sorted({made(p) for p in done.values()}|{made(x['total']) for x in colab.values()})); f=WORK/'index'; f.mkdir(parents=True,exist_ok=True); meta(f,INDEX,m['title'],m['subtitle'],t.replace('## Files\n',f'## The parts: {total:,} positions\n\n| | Recipe | Positions | Packed |\n|---|---:|---:|---:|\n{rows}\n{ways}{tiny}\n## Files here\n',1)); c,o=kaggle('datasets','metadata','--update','-p',f,INDEX); assert c==0 and 'successfully' in o,o[-300:]
+def fetch(j,want,to):
+    """The shards of a finished job, checked: the big ones with their positions, and the small ones."""
+    shutil.rmtree(to,ignore_errors=True); c,o=kaggle('kernels','output','dromix/'+collect.name(j),'-p',to,limit=7200); z=sorted(to.glob('big-*.zst')); y=sorted(to.glob('small-*.zst'))
+    if c: raise OSError(f'{collect.name(j)} could not be fetched: {o[-200:]}')
+    assert len(z)==want['shards'] and sum(x.stat().st_size for x in z)==want['bytes'],f'{collect.name(j)}: not the files its log names {o[-200:]}'
+    assert {R.of(x.name) for x in z}=={want.get('recipe',1)},f'{collect.name(j)}: not the recipe its log names'; n_={x.name:check(x) for x in z}; assert sum(n_.values())==want['positions'],f'{collect.name(j)}: not the positions its log names'
+    assert [x.name for x in y]==([R.small(x.name) for x in z] if 'small' in want else []) and sum(x.stat().st_size for x in y)==want.get('small_bytes',0) and sum(map(check_small,y))==want.get('small',0),f'{collect.name(j)}: not the small boards its log names'
+    return z,y,n_
+def look(jobs):
+    """publish.py look 63 64: the same checks for jobs that wait, before their recipe leaves HOLD. Publishes nothing and changes no state."""
+    state=json.loads(subprocess.run(['git','show','origin/stats:state.json'],cwd=D,capture_output=True,text=True,check=True).stdout); bad=[]
+    for j in jobs:
+        t=WORK/f'look-{j}'
+        try: z,y,n_=fetch(j,state[j]['total'],t); log(collect.name(j),'is good:',len(z),'files,',f'{sum(n_.values()):,} positions,',len(y),'files of small boards')
+        except Exception as e: bad.append(j); log('BAD' if not isinstance(e,OSError) else 'NOT FETCHED',collect.name(j),e)
+        finally: shutil.rmtree(t,ignore_errors=True)
+    return bad
 def go(n,p,parts,state):
     f=WORK/n; f.mkdir(parents=True,exist_ok=True); tiny=WORK/f'{n}-small'
     if p['state']=='checked' and not listed(ref(n)) and not all((f/x).exists() for x in everything(p)): p['state']='chosen'
@@ -67,11 +89,7 @@ def go(n,p,parts,state):
         files={}; rows={}; shutil.rmtree(tiny,ignore_errors=True); tiny.mkdir()
         for j in list(p['jobs']):
           try:
-            t=WORK/'job'; shutil.rmtree(t,ignore_errors=True); c,o=kaggle('kernels','output','dromix/'+collect.name(j),'-p',t,limit=7200); z=sorted(t.glob('big-*.zst')); y=sorted(t.glob('small-*.zst')); want=state[j]['total']
-            if c: raise OSError(f'{collect.name(j)} could not be fetched: {o[-200:]}')
-            assert len(z)==want['shards'] and sum(x.stat().st_size for x in z)==want['bytes'],f'{collect.name(j)}: not the files its log names {o[-200:]}'
-            assert {R.of(x.name) for x in z}=={want.get('recipe',1)}=={p.get('recipe',1)},f'{collect.name(j)}: not the recipe its log names'; n_={x.name:check(x) for x in z}; assert sum(n_.values())==want['positions'],f'{collect.name(j)}: not the positions its log names'
-            assert [x.name for x in y]==([R.small(x.name) for x in z] if 'small' in want else []) and sum(x.stat().st_size for x in y)==want.get('small_bytes',0) and sum(map(check_small,y))==want.get('small',0),f'{collect.name(j)}: not the small boards its log names'
+            t=WORK/'job'; want=state[j]['total']; assert want.get('recipe',1)==p.get('recipe',1),f'{collect.name(j)}: not the recipe of the part'; z,y,n_=fetch(j,want,t)
             rows.update(n_)
             for x in y: x.replace(tiny/x.name)
             for x in z: files[x.name]=x.stat().st_size; x.replace(f/x.name)
@@ -114,6 +132,7 @@ def main():
             n=str(len(parts)+1); parts[n]=dict(state='chosen',recipe=collect.made(state[jobs[0]]),jobs=jobs); save(parts); log('part',n,'of recipe',parts[n]['recipe'],'from jobs',jobs)
         if not go(n,parts[n],parts,state): return
 if __name__=='__main__':
+    if sys.argv[1:2]==['look']: raise SystemExit(bool(look(sys.argv[2:])))
     try: main(); what=None
     except Exception as e: what=f'publishing: {type(e).__name__} {str(e)[-300:]}'
     old=json.loads((collect.growth.OUT/'health.json').read_text()).get('publishing',{}).get('what') if (collect.growth.OUT/'health.json').exists() else None; due=collect.health('publishing',what)
