@@ -392,6 +392,10 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             if self.main && self.budget.soft.is_some_and(|t| list.len() == 1 || Instant::now() >= t) {
                 break;
             }
+            // The report may have ended the search.
+            if self.shared.stop.load(Relaxed) {
+                break;
+            }
         }
         self.flush();
         list

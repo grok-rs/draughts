@@ -7,6 +7,7 @@ use shashki::board::{Color, DRAW_PLIES, Position};
 use shashki::egdb::{Tables, build::build};
 use shashki::engine::{Engine, Limits, Options};
 use shashki::params::Params;
+use shashki::score::WIN;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -117,6 +118,32 @@ fn time_limits_are_kept() {
         let spent = start.elapsed();
         assert!(spent >= Duration::from_millis(ms) && spent < Duration::from_millis(ms + 25), "{spent:?}");
     }
+}
+
+/// With `until_won` a search ends some plies after the length of the win that it has found, and says what a search to that
+/// depth says. Who loses goes on, as there may be a longer defence.
+#[test]
+fn a_win_in_sight_ends_the_search() {
+    let mut engine = Engine::new(&Options { hash_kb: 4 << 10, ..Default::default() }).unwrap();
+    let mut run = |fen: &str, limits: &Limits| {
+        engine.new_game();
+        engine.set_position(fen.parse().unwrap(), &[]);
+        let info = engine.go(limits, |_| {});
+        (info.depth, info.score, info.nodes, info.pv)
+    };
+    let all = Limits::nodes(200_000);
+    let short = Limits { until_won: true, ..all.clone() };
+    for (fen, plies) in [("W:Wh2,f4,h4,Kd8:BKa1,h6", 9), ("W:WKa1,Kc1,c3:BKh8,h6", 5)] {
+        let (long, quick) = (run(fen, &all), run(fen, &short));
+        assert!(quick.0 >= plies + 4 && quick.2 < long.2, "{fen}: depth {}, {} nodes of {}", quick.0, quick.2, long.2);
+        assert_eq!((quick.1, &quick.3), (long.1, &long.3), "{fen}");
+        assert_eq!(quick.1, WIN - plies as i32, "{fen}");
+        assert_eq!(quick, run(fen, &Limits::depth(quick.0)), "{fen}");
+    }
+    let lost = "B:Wh2,f4,g5,Kd8:BKa1,h6";
+    let told = run(lost, &short);
+    assert_eq!(told.1, 8 - WIN);
+    assert_eq!(told, run(lost, &all));
 }
 
 #[test]

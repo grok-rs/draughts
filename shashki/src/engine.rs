@@ -28,6 +28,10 @@ pub struct Limits {
     pub nodes: Option<u64>,
     /// Exact time for this move.
     pub move_time: Option<Duration>,
+    /// The search also ends when it has found a win and more depth would hardly
+    /// find a shorter one. That is for programs that want a move: without it a
+    /// search does the same work whatever it finds.
+    pub until_won: bool,
     /// Remaining time and increment of the side to move; the engine decides
     /// how much of it to spend.
     pub clock: Option<(Duration, Duration)>,
@@ -66,6 +70,11 @@ impl Limits {
         budget
     }
 }
+
+/// By so many plies a finished depth has to exceed the length of a win before no shorter one is looked for: late moves are
+/// searched less deep. In 1,749 won positions with 4 to 17 pieces this saves 64% of the nodes, and the win was longer than after
+/// all of them in one. With 0 plies it would be 75%, and a longer win in 37.
+const SPARE: i32 = 4;
 
 /// `None` where the platform has no clock.
 fn now() -> Option<Instant> {
@@ -399,6 +408,9 @@ impl Job<'_> {
             let list = search(&shared, first, task, |it| {
                 last = Info { depth: it.depth, score: it.best.score, nodes: it.nodes, time: elapsed(), pv: it.best.pv.clone() };
                 report(&last);
+                if limits.until_won && last.score >= WIN - last.depth as i32 + SPARE {
+                    shared.stop.store(true, Relaxed);
+                }
             });
             list.into_iter().next().expect("the root has moves")
         });

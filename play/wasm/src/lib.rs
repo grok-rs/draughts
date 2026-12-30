@@ -190,7 +190,7 @@ fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Sty
     })
     .ok()?;
     engine.set_position(start, moves);
-    Some(engine.go(&Limits::nodes(nodes), |_| {}))
+    Some(engine.go(&Limits { until_won: true, ..Limits::nodes(nodes) }, |_| {}))
 }
 
 fn solve(request: &str, nodes: u32) -> Option<String> {
