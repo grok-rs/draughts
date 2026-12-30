@@ -221,7 +221,7 @@ jobs:
       - name: Endings against a perfect opponent
         if: success() || steps.compare.outcome == 'failure'
         run: |
-          base=$RUNNER_TEMP/base
+          base=$RUNNER_TEMP/base nets=shashki/nets
           exam=$base/lab/exam
           if [ ! -f "$exam/src/bin/endings.rs" ]; then exam=lab/exam; fi
           cargo build --release --locked --quiet --manifest-path "$exam/Cargo.toml" --bin endings
@@ -229,7 +229,7 @@ jobs:
           { echo '### Endings: main | this change'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           bad=0
           "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
-            --engine shashki/target/release/shashki --option Champion=shashki/nets/champion.bin --positions 50 \
+            --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --positions 50 \
             --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
             tee -a "$GITHUB_STEP_SUMMARY" || bad=1
           echo '```' >> "$GITHUB_STEP_SUMMARY"
