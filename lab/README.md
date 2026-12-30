@@ -117,7 +117,7 @@ happens by itself after every fifth champion.
 | `health.py` | what `status` says about the last day and week |
 | `hub.py`, `stats.py`, `engine.py` | storage, match statistics, running the Rust programs |
 | `selfplay/` | Rust: plays the games, evaluates stored positions |
-| `exam/` | Rust: how well endings are played, by solved ones; `endings` compares two engines, and CI runs it |
+| `exam/` | Rust: how well endings are played, by solved ones; `endings` compares two engines, and CI runs it. `men --champion FILE` takes champion 6 with both networks |
 | `lab.py` | commands for your computer |
 | `program.md` | instructions for the research agent |
 
