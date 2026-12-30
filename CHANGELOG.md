@@ -46,6 +46,8 @@ Nothing at the moment.
   win that the engine announces there no longer ends as a draw (#95).
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** `shashki starts` prints positions that a search calls level, for matches in which nobody begins worse off. In
+  `shashki arena` the second engine can have another number of positions (`--nodes2`), and `--out` keeps every game (#44).
 - **Engine:** a match of `shashki arena` can also open with the official tables (`--table`) and with flying men (`--flying`). Both
   are mixed with random moves, and the report tells the score for each kind.
 - **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
