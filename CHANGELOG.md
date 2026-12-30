@@ -6,6 +6,7 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Puzzles:** a puzzle that somebody has offered names who that was (#141).
 - **Explore:** on a phone held upright the board and the buttons for going back and forward stay in sight above the possible
   moves (#91).
 - **Explore:** on the website the estimates of a position come in little more than half the time, with one request instead

@@ -662,6 +662,8 @@ are written down before it is trained.
 - **Send a change.** A change of the engine is tested by itself in 1,600 endings against a perfect opponent, and a change of the search also in games of the
   old engine against the new one.
   [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+- **Offer hard puzzles.** Let your computer look for them, or make your own: [puzzles/offers](puzzles/offers/README.md) has the commands, and a
+  program checks every one.
 - **Found something, or have a stronger network?** Open an issue.
 
 **If you like the idea of a small engine that proves its rules and publishes its failures, a star helps others to find it.**

@@ -34,7 +34,7 @@ puzzles/target/release/puzzles check "${new[@]}" --most 50 --threads "$(nproc)" 
   fi
   names=$(sed -n 's/.*"by" *: *"\([A-Za-z0-9-]*\)".*/\1/p' "${new[@]}" | sort -u | grep -vixF -- "${AUTHOR:-}" | paste -sd ' ' || true)
   if [ -n "$names" ]; then echo "**A person has to look:** \`by\` names somebody else than who has sent this: $names"; echo; fi
-  sed 's/^/    /' "$work/said"  # as code: nothing in it is a link or a heading
+  sed "s|$work/before/||g; s/^/    /" "$work/said"  # as code: nothing in it is a link or a heading
 } | tee "$work/report" >> "$summary"
 # Nothing that is printed here is a command to GitHub.
 stop=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')

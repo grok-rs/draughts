@@ -15,6 +15,8 @@ cd ../puzzles && cargo build --release
 target/release/puzzles fill --hard 0.1 --quiet 0.9 --floor 10 --network ../shashki/nets/web-champion.bin --seed 20261230 --minutes 60 --threads 8 --out found.jsonl
 ```
 
+Few of the puzzles that it finds are good enough: in a minute with 8 threads it was 1 of 224.
+
 Take a seed of your own, any number: with the same one you find what others have found. `fill --types` asks for certain
 types, see [puzzles](../README.md#run). A puzzle of your own is a line with the position and the moves, all of them, also Black's:
 

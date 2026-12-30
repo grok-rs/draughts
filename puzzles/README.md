@@ -152,10 +152,12 @@ new            no: the same as 53
 New means that `join` would find a place for it, next to the collection and to the good ones before it in the files. `--out` writes
 what is good in all of these. The status is 0 if that is everything, and 1 if not. The engine looks at 400 million
 positions at most for the proof and the rating of a puzzle, twice what any here needs, and at as many again for spare pieces. With the same tables the answers are the same, with any number of
-threads. See
-[#141](https://github.com/grok-rs/draughts/issues/141).
+threads. `--accepted` names a file or a folder with offers that people have accepted and that are not in the collection yet: they
+keep others away, too. `--by` and `--source` are written into the lines that do not have them. **To send puzzles of your own, see
+[offers](offers/README.md)**.
 
-`join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type gets
+`join` takes from such files, and from offers, what the collection misses. An offer keeps its `by`, and each one that is left out
+is named with the reason. First come all hard puzzles that find a place. Then every type gets
 its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
 difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof, or with a
 spare piece, is named and left out. It works out all ratings itself, so it needs `--network`. The collection only grows, and
