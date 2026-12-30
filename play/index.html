@@ -364,7 +364,7 @@ const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
 // The depth that a deeper search was asked for counts too: one that ended at its time limit is not repeated at every click.
 const due=(at,depth)=>(at.replies||[]).filter(r=>deepens(r)&&Math.max(r.depth||0,r.tried||0)<depth);
 // Nothing while every move has the depth that was asked of it: by a deeper search, or else by the baseline as it is set now.
-const reached=at=>{
+const reachedDepth=at=>{
   const moves=(at.replies||[]).filter(deepens), asked=r=>Math.max(r.tried||0,+$("depth").value), d=moves.map(r=>r.depth||0), low=Math.min(...d), high=Math.max(...d);
   if(!moves.some(r=>(r.depth||0)<asked(r)))return "";
   const of={n:low===high?""+low:low+"–"+high,m:Math.max(...moves.map(asked))};
@@ -439,7 +439,7 @@ function replies(){
   if(box.hidden){board.point("");return;}
   // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
-  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&!deep&&reached(at);
+  const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&!deep&&reachedDepth(at);
   if(depths){$("reached").textContent=depths;$("reached").hidden=false;}
   for(const b of $("deeper").querySelectorAll("button")){b.disabled=!ready||!due(at,+b.value).length;b.classList.toggle("running",deep?.depth===+b.value);}
   Object.assign($("tall"),{textContent:tall?T("Shorter##list"):T("Taller##list"),title:tall?T("Shorter list"):T("Taller list")});
