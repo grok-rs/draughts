@@ -1,5 +1,5 @@
-"""Network designs. Needs torch, and RECIPE4, the file of the frozen recipe 4. The comparison with the engine also needs
-`selfplay`, built in `lab/selfplay` or named by SELFPLAY."""
+"""Network designs. Needs torch. With RECIPE4, the file of the frozen recipe 4, they are tested with that. The comparison
+with the engine also needs `selfplay`, built in `lab/selfplay` or named by SELFPLAY."""
 
 import importlib.util
 import json
@@ -12,10 +12,11 @@ import pytest
 import designs
 import harness
 from designs import BASE, CEILING, DESIGNS, FREE, WIDE
-from test_rescore import SELFPLAY, records
+from test_rescore import SELFPLAY, needs_recipe, records
 
 torch = pytest.importorskip("torch")
-pytestmark = pytest.mark.skipif("RECIPE4" not in os.environ, reason="requires the frozen recipe")
+# The frozen recipe 4 is not public. That of today makes the same networks, from batches with one field more.
+RECIPE = os.environ.get("RECIPE4", Path(designs.__file__).with_name("recipe.py"))
 ADDED = [n for n in DESIGNS if n not in (BASE, WIDE)]
 
 
@@ -29,7 +30,7 @@ def small(monkeypatch):
 
 
 def group_of(*names, seed=3):
-    recipe = designs.load_recipe(os.environ["RECIPE4"], {n: DESIGNS[n] for n in names})
+    recipe = designs.load_recipe(RECIPE, {n: DESIGNS[n] for n in names})
     common = {**recipe.SETTINGS, **designs.SETTINGS, "HIDDEN": DESIGNS[names[0]]["width"]}
     return recipe, recipe.Group([(seed, {**common, "DESIGN": n}) for n in names], "cpu")
 
@@ -46,7 +47,8 @@ def batch(recipe, n=512, seed=0):
     r = mixed(n, seed)
     fields = [torch.from_numpy(r[f].astype(np.int32)) for f in ("white", "black", "kings")]
     chance = torch.from_numpy(harness.sigmoid(r["score"] / 100).astype(np.float32))
-    return recipe.inputs((*fields, chance, chance, torch.from_numpy(r["visited"] != 0)))
+    copies = [torch.ones(n)] if hasattr(recipe, "copies") else []  # how often each position is in the data
+    return recipe.inputs((*fields, chance, chance, torch.from_numpy(r["visited"] != 0), *copies))
 
 
 def steps(recipe, group, count):
@@ -72,14 +74,14 @@ def test_geometry():
 
 
 def test_plain_is_recipe_4():
-    spec = importlib.util.spec_from_file_location("original4", os.environ["RECIPE4"])
+    spec = importlib.util.spec_from_file_location("original4", RECIPE)
     old = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(old)
     plain = old.Group([(3, {**old.SETTINGS, **designs.SETTINGS, "HIDDEN": DESIGNS[BASE]["width"]})], "cpu")
     recipe, group = group_of(BASE, "units 8")
     steps(old, plain, 12), steps(recipe, group, 12)
     for a, b in zip(plain.weights, group.weights):
-        assert torch.allclose(a[0], b[0], atol=2e-6)
+        assert torch.allclose(a[0], b[0], atol=2e-5)  # another processor rounds otherwise, which alone makes up to 4e-6
     assert not group.weights[6][0].any()  # no second layer
 
 
@@ -147,7 +149,8 @@ def test_centre_outputs():
     assert designs.forward(DESIGNS["centre"], weights, views, torch.zeros(4).long())[0].tolist() == [8, 1, 64, 0]
 
 
-def test_export_and_values(tmp_path):
+def test_export_and_values(tmp_path, monkeypatch):
+    monkeypatch.setitem(designs.SETTINGS, "EMA", 0.2)  # the averages are not the last weights
     for names in ((BASE, "units 8", "units 32"), *((n,) for n in ADDED[2:])):
         recipe, group = group_of(*names)
         steps(recipe, group, 10)
@@ -212,6 +215,7 @@ def test_engine_file_with_large_weights_by_centre(tmp_path, capsys):
     assert f"edited.bin: {harness.BUCKETS} of" in capsys.readouterr().out
 
 
+@needs_recipe  # it is long, and `run` takes no other
 def test_whole_run(tmp_path, monkeypatch, capsys):
     """In miniature, on two processors instead of GPUs. With POSITIONS on real ones."""
     hub, real = tmp_path / "hub", os.environ.get("POSITIONS")

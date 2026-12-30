@@ -168,6 +168,33 @@ class Board {
   }
 }
 
+// The board of a game: the squares that somebody can choose, and only those, are stops of the Tab key.
+class Table extends Board {
+  constructor(element, played) {
+    super(element, played);
+    // A click that a key made has no count. Only while it lasts the focus may move, not when the board is drawn for another reason.
+    element.addEventListener("click", e => { this.keys = !e.detail; }, true);
+    element.addEventListener("click", () => { this.keys = false; });
+    element.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || !this.picks) return;
+      const from = this.picks[0].path[0];
+      this.picks = null; this.draw(); element.querySelector(`[data-sq=${from}]`).focus();
+    });
+  }
+  draw() {
+    super.draw();
+    if (this.setup) return;  // before a game any square may be chosen
+    const chosen = this.picks?.[0].path[this.picks[0].at];
+    for (const sq of this.element.querySelectorAll("button")) {
+      sq.tabIndex = sq.matches(".can,.to,.sel") ? 0 : -1;
+      if (sq.dataset.sq === chosen) sq.ariaPressed = "true";
+      if (sq.matches(".to")) sq.ariaLabel += T(", move here");
+    }
+    // Whoever chose a piece with a key is taken to where it can go; Escape leads back.
+    if (this.keys && chosen) this.element.querySelector(".to")?.focus();
+  }
+}
+
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
 const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
 
@@ -194,6 +221,10 @@ const START = "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b
 const TOKEN = /\{[^}]*\}|;[^\n]*|\[\s*\w+\s+"(?:[^"\\]|\\.)*"\s*\]|[()]|[^\s(){};]+/g;
 const RESULT = /^(\*|[012]-[012]|1\/2-1\/2|½-½)$/;
 const isTag = token => /^\[\s*\w+\s+"/.test(token);
+// What only looks like the sign of a move or a position becomes that sign: the long dashes of word processors, and Cyrillic letters.
+// One sign takes the place of one, so nothing in a text moves.
+const CYRILLIC = "асехкАВСЕНКХ", LATIN = "acexkABCEHKX";
+const latin = text => text.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[асехкАВСЕНКХ]/g, c => LATIN[CYRILLIC.indexOf(c)]);
 // The name of a square in numbers, where b8 is 1 and g1 is 32.
 const field = n => { const rank = 8 - (n - 1 >> 2); return (rank % 2 ? "aceg" : "bdfh")[(n - 1) % 4] + rank; };
 
@@ -219,7 +250,7 @@ function writeGame(root, first, result = "*", tags = {}) {
 
 // A position in the form the engine reads, or null.
 function readPosition(text) {
-  const fen = text.trim().replace(/\.$/, "").replace(/\s/g, "");
+  const fen = latin(text).trim().replace(/\.$/, "").replace(/\s/g, "");
   if (!/^[WB]:[WB][^:]*:[WB][^:]*(:[HF]\d+)*$/i.test(fen)) return null;
   const sides = {W: [], B: []};
   for (const part of fen.split(":").slice(1, 3)) {
@@ -234,9 +265,13 @@ function readPosition(text) {
   return `${fen[0].toUpperCase()}:W${sides.W}:B${sides.B}`;
 }
 
+// A position at the beginning of a text. Its squares have commas between them, so the number of a first move behind it is none of them.
+const LEAD = (one => new RegExp(String.raw`^[WB]\s*:\s*[WB][^:]*:\s*[WB](${one}(\s*,${one})*|(\s*(K\s*)?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*)(\s*:\s*[HF]\s*\d+)*\.?(?=\s|$)`, "i"))(String.raw`\s*(K\s*)?\d+(\s*-\s*\d+)?`);
+
 // The texts of the games in a file. A game begins with headers, or after the result of the one before.
 function splitGames(text) {
-  text = text.replace(/^\uFEFF/, "");
+  // Headers and comments stay as they are written. A position in front loses its blanks: between two of them the range 1-2 would be a result.
+  text = text.replace(/^\uFEFF/, "").replace(TOKEN, t => isTag(t) || "{;".includes(t[0]) ? t : latin(t)).trimStart().replace(LEAD, fen => fen.replace(/\s/g, ""));
   const starts = [];
   let state = "", depth = 0;
   for (const {0: token, index} of text.matchAll(TOKEN)) {
@@ -269,8 +304,9 @@ function readGame(text) {
     root = readPosition(FEN);
     if (!root) throw fault(() => T("The position in the FEN header cannot be read."));
   }
-  const lead = /^[WB]:\s*[WB][^:]*:\s*[WB](\s*K?[a-h][1-8]\s*(,|(?=[\s.:]|$)))*(:[HF]\d+)*\.?(?=\s|$)/i.exec(rest);
-  if (lead) { root = readPosition(lead[0]); rest = rest.slice(lead[0].length); }
+  // What only looks like a position is given to readPosition() as a whole: it says what is wrong there.
+  const lead = LEAD.exec(rest)?.[0] ?? rest, given = readPosition(lead);
+  if (given) { root = given; rest = rest.slice(lead.length); }
   const first = {parent: null, children: []}, open = [];
   let at = first;
   for (const token of rest.match(TOKEN) || []) {

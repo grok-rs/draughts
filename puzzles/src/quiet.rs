@@ -4,6 +4,7 @@
 //! composer goes on from it. In the end `check` proves the whole puzzle, without the pieces it does not need.
 
 use crate::check::Checker;
+use crate::climb::BEHIND;
 use crate::compose::Puzzle;
 use crate::random::Random;
 use crate::rating::{self, Rater};
@@ -53,6 +54,11 @@ const TAIL: u32 = 5;
 const PROOF: u64 = 800;
 /// The same for a line that is worth it.
 const PATIENT: u64 = 30_000;
+
+/// White moves in a solution that is looked for, and answers of Black that are tried for it. Of 172 puzzles none took more
+/// than 1,300.
+const FAR: usize = 16;
+const ANSWERS: u32 = 3_000;
 
 /// The board after the last move of a line.
 fn end_of(line: &[Step]) -> Board {
@@ -177,8 +183,13 @@ impl Composer {
 
     /// Whether a step stands: White's move is the only one that wins, and no answer is better than Black's.
     pub(crate) fn stands(&mut self, s: &Step) -> bool {
-        self.others_fail(&s.before, Color::White, s.white, true)
-            && s.black.is_none_or(|b| self.others_fail(&s.middle(), Color::Black, b, true))
+        self.seems_to_stand(s, true)
+    }
+
+    /// The same, after a quick look if it is not a long one.
+    pub(crate) fn seems_to_stand(&mut self, s: &Step, long: bool) -> bool {
+        self.others_fail(&s.before, Color::White, s.white, long)
+            && s.black.is_none_or(|b| self.others_fail(&s.middle(), Color::Black, b, long))
     }
 
     /// Some of the captures back.
@@ -532,6 +543,48 @@ impl Composer {
         }
         Some(puzzle)
     }
+}
+
+/// The solution of a board as far as looks can tell: only one move wins at each step, and at the end Black has no move or is
+/// in zugzwang. `check` has the last word. The looks take `effort` times as long as those of a composer, which has many
+/// boards to look at.
+pub fn solution(board: &Board, tables: Arc<Tables>, effort: u64) -> Option<Vec<Step>> {
+    let mut look = Look::new(tables);
+    look.set_clear(-BEHIND);
+    look.effort = effort;
+    let moves = moves_of_white(board);
+    let mut first: Vec<(Say, Step)> =
+        moves.iter().map(|&w| Step::new(*board, w)).map(|s| (look.say(&s.middle(), Color::Black, true), s)).collect();
+    first.retain(|x| x.0 != Say::No);
+    // A move that wins comes before those that may, but of two that win neither is a solution.
+    first.sort_by_key(|x| x.0 != Say::Win);
+    if first.get(1).is_some_and(|x| x.0 == Say::Win) {
+        return None;
+    }
+    first.into_iter().find_map(|(_, step)| Some(line_from(&mut look, step, FAR, &mut { ANSWERS })?.1))
+}
+
+/// The line that goes on from a white move and asks the most of White, with the number of his moves that are not forced.
+fn line_from(look: &mut Look, step: Step, far: usize, left: &mut u32) -> Option<(usize, Vec<Step>)> {
+    let middle = step.middle();
+    let mut best = (step.replies == 0 || look.is_zugzwang(&middle, true)).then(|| (0, vec![step]));
+    for &black in moves_of_black(&middle).iter() {
+        if far <= 1 || *left == 0 {
+            break;
+        }
+        *left -= 1;
+        let before = middle.make::<Black>(black);
+        let list = moves_of_white(&before);
+        let mut wins = list.iter().filter(|&&w| look.say(&before.make::<White>(w), Color::Black, true) != Say::No);
+        let (Some(&white), None) = (wins.next(), wins.next()) else { continue };
+        let Some((count, mut line)) = line_from(look, Step::new(before, white), far - 1, left) else { continue };
+        let count = count + (list.len() > 1) as usize;
+        if best.as_ref().is_none_or(|b| count > b.0) {
+            line.insert(0, Step { black: Some(black), ..step });
+            best = Some((count, line));
+        }
+    }
+    best
 }
 
 #[cfg(test)]

@@ -3,12 +3,14 @@
 //!
 //! Every opening is played twice with colours swapped, and the pair of games
 //! is the unit of the statistics: the two results are not independent, pairs
-//! are. The arena owns the rules; an illegal move, a crash or an exhausted
-//! clock loses the game and is reported. Engine scores never adjudicate a game.
+//! are, as long as no opening comes twice. The arena owns the rules; an illegal
+//! move, a crash or an exhausted clock loses the game and is reported. Engine
+//! scores never adjudicate a game.
 
-use shashki::board::{Color, Position};
+use shashki::board::{Board, Color, Position};
 use shashki::engine::{Engine, Limits, Options};
 use shashki::moves::Move;
+use std::collections::HashSet;
 use std::error::Error;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -23,11 +25,14 @@ usage: shashki arena --engine <command> --engine <command> [options]
   --concurrency N                games at a time, default 1
   --cpus LIST                    pin game i to the i-th CPU, e.g. 8,9,10,11
   --nodes N | --movetime MS | --depth N | --tc SEC+INC
-  --random-plies N               random moves that open each pair, default 6
+  --random-plies N               random moves that open each pair, default 10
   --opening-bias N               largest advantage an opening may give, in points
                                  of the hand-written evaluation, default 80
   --sprt ELO0,ELO1               stop when one hypothesis is accepted (5% errors)
-  --seed N                       opening seed, default 1
+  --seed N                       opening seed, default 1. It alone decides the openings
+                                 and their order, and none comes twice in a match
+  --skip N                       leave out the first N openings of the seed, which
+                                 an earlier match of N pairs has had, default 0
   --verbose                      print every game";
 
 #[derive(Clone)]
@@ -47,6 +52,7 @@ struct Config {
     opening_bias: i32,
     sprt: Option<(f64, f64)>,
     seed: u64,
+    skip: usize,
     verbose: bool,
 }
 
@@ -58,10 +64,11 @@ fn parse(args: &[String]) -> Result<Config, String> {
         concurrency: 1,
         cpus: Vec::new(),
         pace: Pace::Fixed("nodes 10000".into()),
-        random_plies: 6,
+        random_plies: 10,
         opening_bias: 80,
         sprt: None,
         seed: 1,
+        skip: 0,
         verbose: false,
     };
     let mut words = args.iter();
@@ -98,6 +105,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 c.sprt = Some((a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?));
             }
             "--seed" => c.seed = number()? as u64,
+            "--skip" => c.skip = number()?,
             _ => return Err(format!("unknown option: {flag}\n{USAGE}")),
         }
     }
@@ -319,26 +327,61 @@ fn random(state: &mut u64) -> u64 {
     z ^ z >> 31
 }
 
-/// A random opening that a short search considers playable for both sides.
-fn opening(judge: &mut Engine, plies: usize, bias: i32, seed: &mut u64) -> Vec<Move> {
-    loop {
-        let mut p = Position::START;
-        let mut moves = Vec::new();
-        while moves.len() < plies {
-            let legal = p.legal_moves();
-            if legal.is_empty() {
-                break;
+/// The openings of a match: random moves to a position that a short search
+/// considers playable for both sides. No two end in the same position, because
+/// with a fixed number of nodes the games from it are copies: they say nothing
+/// new, and the margin counts them. The seed alone decides the list, and a longer
+/// one begins with the shorter. It is made before the first game, so that too few
+/// are noticed in time.
+fn openings(count: usize, plies: usize, bias: i32, mut seed: u64, workers: usize) -> Result<Vec<Vec<Move>>, String> {
+    /// So many random lines in a row to nothing new mean that there is no more.
+    const TRIES: usize = 10_000;
+    let judge = |_| Engine::new(&Options { hash_kb: 2 << 10, ..Default::default() });
+    let mut judges = (0..workers).map(judge).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let (mut lines, mut seen, mut tries) = (Vec::new(), HashSet::new(), 0);
+    while lines.len() < count && tries < TRIES {
+        let mut new = Vec::new();
+        while new.len() < 16 * workers && tries < TRIES {
+            tries += 1;
+            let mut p = Position::START;
+            let mut moves = Vec::new();
+            while moves.len() < plies {
+                let legal = p.legal_moves();
+                if legal.is_empty() {
+                    break;
+                }
+                let m = legal[random(&mut seed) as usize % legal.len()];
+                moves.push(m);
+                p = p.make(m);
             }
-            let m = legal[random(seed) as usize % legal.len()];
-            moves.push(m);
-            p = p.make(m);
+            // After as many moves the same side is to move, so the board is enough.
+            if moves.len() == plies && seen.insert(p.board) {
+                tries = 0;
+                new.push((moves, p, false));
+            }
         }
-        judge.set_position(p, &[]);
-        let info = judge.go(&Limits::depth(9), |_| {});
-        if moves.len() == plies && info.score.abs() <= bias {
-            return moves;
-        }
+        std::thread::scope(|scope| {
+            for (judge, part) in judges.iter_mut().zip(new.chunks_mut(16)) {
+                scope.spawn(move || {
+                    for (_, p, level) in part {
+                        judge.new_game();
+                        judge.set_position(*p, &[]);
+                        *level = judge.go(&Limits::depth(9), |_| {}).score.abs() <= bias;
+                    }
+                });
+            }
+        });
+        lines.extend(new.into_iter().filter(|(.., level)| *level).map(|(moves, ..)| moves));
     }
+    if lines.len() < count {
+        return Err(format!(
+            "too few openings: {count} are needed, and {plies} random moves give only {} within {bias} points. \
+             Raise --random-plies",
+            lines.len()
+        ));
+    }
+    lines.truncate(count);
+    Ok(lines)
 }
 
 /// Results of game pairs from the first engine's point of view.
@@ -405,6 +448,8 @@ struct Tally {
     score: Score,
     usage: [Usage; 2],
     faults: u64,
+    /// The boards after the openings.
+    openings: HashSet<Board>,
 }
 
 fn summary(c: &Config, t: &Tally) -> String {
@@ -429,10 +474,12 @@ fn summary(c: &Config, t: &Tally) -> String {
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let config = parse(args)?;
-    let tally = Mutex::new(Tally { score: Score::default(), usage: Default::default(), faults: 0 });
+    let pairs = config.games.div_ceil(2);
+    let (plies, bias, workers) = (config.random_plies, config.opening_bias, config.concurrency.min(pairs).max(1));
+    let lines = &openings(config.skip + pairs, plies, bias, config.seed << 32, workers)?[config.skip..];
+    let tally = Mutex::new(Tally { score: Score::default(), usage: Default::default(), faults: 0, openings: HashSet::new() });
     let next = AtomicUsize::new(0);
     let done = AtomicBool::new(false);
-    let pairs = config.games.div_ceil(2);
     // log((1 - 0.05) / 0.05)
     let bound = 19f64.ln();
 
@@ -440,16 +487,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         let cpu = (!config.cpus.is_empty()).then(|| config.cpus[slot % config.cpus.len()].as_str());
         let start = |i: usize| Player::start(&config.commands[i], &config.options[i], cpu);
         let mut engines = [start(0)?, start(1)?];
-        let mut judge = Engine::new(&Options { hash_kb: 2 << 10, ..Default::default() }).map_err(|e| e.to_string())?;
         loop {
             let pair = next.fetch_add(1, Relaxed);
             if pair >= pairs || done.load(Relaxed) {
                 return Ok(());
             }
-            // The opening depends on the pair alone, not on the scheduling.
-            let mut seed = config.seed << 32 ^ pair as u64;
-            judge.new_game();
-            let line = opening(&mut judge, config.random_plies, config.opening_bias, &mut seed);
+            let line = &lines[pair];
             let mut results = [0.0; 2];
             let mut usage = [Usage::default(); 2];
             let mut faults = 0;
@@ -458,7 +501,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 // `by_color[0]` belongs to White.
                 let mut by_color = [Usage::default(); 2];
                 let order = if game == 0 { [first, second] } else { [second, first] };
-                let outcome = play(order, &line, &config.pace, &mut by_color)?;
+                let outcome = play(order, line, &config.pace, &mut by_color)?;
                 *result = if game == 0 { outcome.white } else { 1.0 - outcome.white };
                 for (color, u) in by_color.iter().enumerate() {
                     let total = &mut usage[color ^ game];
@@ -481,6 +524,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             let mut t = tally.lock().expect("no panics while tallying");
             t.score.add_pair(results);
             t.faults += faults;
+            t.openings.insert(line.iter().fold(Position::START, |p, &m| p.make(m)).board);
             for (total, u) in t.usage.iter_mut().zip(usage) {
                 total.moves += u.moves;
                 total.nodes += u.nodes;
@@ -500,12 +544,13 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         }
     };
     std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..config.concurrency.min(pairs)).map(|i| scope.spawn(move || worker(i))).collect();
+        let handles: Vec<_> = (0..workers).map(|i| scope.spawn(move || worker(i))).collect();
         handles.into_iter().try_for_each(|h| h.join().map_err(|_| "a game thread panicked".to_string())?)
     })?;
 
     let t = tally.into_inner().expect("no panics while tallying");
     println!("final: {}", summary(&config, &t));
+    println!("openings: {} different in {} pairs", t.openings.len(), t.score.pairs.iter().sum::<u64>());
     for (i, u) in t.usage.iter().enumerate() {
         let moves = u.moves.max(1);
         println!(
@@ -543,6 +588,13 @@ mod tests {
             score.add_pair([game(), game()]);
         }
         score
+    }
+
+    /// The next part of a match skips what the parts before have played.
+    #[test]
+    fn a_longer_list_of_openings_begins_with_the_shorter() {
+        let list = |count, workers| openings(count, 10, 80, 1 << 32, workers).unwrap();
+        assert!(list(90, 3).starts_with(&list(40, 1)));
     }
 
     #[test]

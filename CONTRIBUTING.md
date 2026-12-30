@@ -14,7 +14,8 @@ Pull requests are welcome, also from forks and as drafts. Small ones are read so
 - A change of the engine must not make it weaker. If it searches as before, a node may not take 5% more time. If not, the
   job `strength` plays the old engine against the new one, for up to half an hour, and is red when it loses about 5 Elo. One
   harmless change in 20 is red by chance: run the job again. If a loss is worth it, say why. The same job then lets both
-  engines win and defend 1,600 endings against a perfect opponent, and is red when the new one does it clearly worse.
+  engines win and defend 1,600 endings against a perfect opponent, without endgame tables and with them, and is red when the
+  new one does it clearly worse.
 - It also gets an **Engine report** in the summary of its run, with the cost of a node in detail. No merge waits for it.
 - CI has no secrets and no file that is not public. `python3 play/wasm/networks.py` and then
   `python3 play/wasm/build.py --stand-ins` build the website without them, for tests.
