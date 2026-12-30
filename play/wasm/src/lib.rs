@@ -86,8 +86,8 @@ thread_local! {
     /// Engines of earlier requests, the one asked last at the end. `new_game` empties
     /// all that an answer could depend on. What the networks said about boards stays,
     /// for that is always true, and questions about one game meet many of the same
-    /// boards: a tenth less work for Explore, a fifth less for a move of champion 5 or
-    /// 6. The bots before them remember nothing of the kind, so they are not here.
+    /// boards: 5 to 25% less work, more where both sides of a game are asked about.
+    /// The bots before champion 5 remember nothing of the kind, so they are not here.
     static KEPT: RefCell<Vec<(Kind, Engine)>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<[u8;SIZE]> = const { RefCell::new([0;SIZE]) };
     static OUTPUT: RefCell<String> = const { RefCell::new(String::new()) };
