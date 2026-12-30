@@ -1,7 +1,9 @@
 //! Labels for the lessons on endings of `lab/lessons.py`, from endings solved to the end of the game.
 //!
-//!     lessons lost TABLES TEACHER HELD OUT BOARDS PAIRS     how long lost endings last, for a network that plays everything
-//!     lessons ends PIECES OUT PER_MILLION FAMILIES          all endings, for the second network, see `ends.rs`
+//! ```text
+//! lessons lost TABLES TEACHER HELD OUT BOARDS PAIRS     how long lost endings last, for a network that plays everything
+//! lessons ends PIECES OUT PER_MILLION FAMILIES          all endings, for the second network, see `ends.rs`
+//! ```
 //!
 //! `lost` writes files of records as selfplay does, their score being what the network should say. `all.bin` and
 //! `held.bin`: the boards of `selfplay teacher TABLES TEACHER HELD SEED PERCENT --distance` with new labels. `lost.bin`:
