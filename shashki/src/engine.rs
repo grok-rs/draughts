@@ -1,7 +1,7 @@
 //! The public face of the engine.
 
 use crate::board::{Black, Board, Color, Position, White};
-use crate::egdb::Tables;
+use crate::egdb::{Outcome, Tables};
 use crate::eval::Evaluator;
 use crate::eval::cached::Cached;
 use crate::eval::endgame::{Endgame, Who, gate, weaker};
@@ -10,8 +10,8 @@ use crate::eval::hce::Handcrafted;
 use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
 use crate::params::Params;
-use crate::score::{MAX_PLY, WIN};
-use crate::search::{Budget, Memory, OwnLine, Shared, Task, root_moves, search};
+use crate::score::{MAX_PLY, WIN, is_decisive};
+use crate::search::{Budget, Memory, OwnLine, RootMove, Shared, Task, held, root_moves, search};
 use crate::tt::Table;
 use std::collections::TryReserveError;
 use std::mem::DropGuard;
@@ -28,12 +28,16 @@ pub struct Limits {
     pub nodes: Option<u64>,
     /// Exact time for this move.
     pub move_time: Option<Duration>,
+    /// The search also ends when it has found a win and more depth would hardly
+    /// find a shorter one. That is for programs that want a move: without it a
+    /// search does the same work whatever it finds.
+    pub until_won: bool,
     /// Remaining time and increment of the side to move; the engine decides
     /// how much of it to spend.
     pub clock: Option<(Duration, Duration)>,
-    /// The search ends soon after this flag is set, from any thread or from
-    /// the report. The engine never changes it: one that is set already ends
-    /// the search as soon as there is a move to play.
+    /// The search ends soon after this flag is set from any thread, and at once
+    /// if the report sets it. The engine never changes it: one that is set
+    /// already ends the search as soon as there is a move to play.
     pub stop: Option<Arc<AtomicBool>>,
 }
 
@@ -67,6 +71,11 @@ impl Limits {
     }
 }
 
+/// By so many plies a finished depth has to exceed the length of a win before no shorter one is looked for: late moves are
+/// searched less deep. In 1,749 won positions with 4 to 17 pieces this saves 64% of the nodes, and the win was longer than after
+/// all of them in one. With 0 plies it would be 75%, and a longer win in 37.
+const SPARE: i32 = 4;
+
 /// `None` where the platform has no clock.
 fn now() -> Option<Instant> {
     cfg_select! {
@@ -83,6 +92,11 @@ pub struct Options {
     pub hash_kb: usize,
     /// Endgame tables. Any number of engines can share them.
     pub tables: Option<Arc<Tables>>,
+    /// Plays a drawn or lost position that the tables know by them alone, for
+    /// programs that only want its score or its result. Without it the tables
+    /// choose the moves that hold, and a search without them finds the one that
+    /// resists the longest or sets the other side a task.
+    pub tables_alone: bool,
     /// Shared like the tables; `None` uses the hand-written evaluation.
     pub network: Option<Arc<Network>>,
     /// A second network, for endings of at most `end_pieces` pieces: it takes
@@ -101,8 +115,8 @@ pub struct Options {
     /// With `end_network`: it is asked only in searches of the weaker side of an
     /// ending of at most 6 pieces.
     pub end_weaker: bool,
-    /// With `end_weaker`: the stronger side asks it too, once at most
-    /// `end_pieces` pieces are left.
+    /// With `end_weaker`: the stronger side asks it too, and both of equal ones,
+    /// once at most `end_pieces` pieces are left.
     pub end_stronger: bool,
     /// Numbers of the search.
     pub params: Params,
@@ -140,6 +154,7 @@ impl Default for Options {
             threads: 1,
             hash_kb: 64 << 10,
             tables: None,
+            tables_alone: false,
             network: None,
             end_network: None,
             end_pieces: 5,
@@ -201,6 +216,7 @@ enum Threads {
 pub struct Engine {
     table: Table,
     tables: Option<Arc<Tables>>,
+    tables_alone: bool,
     threads: Threads,
     position: Position,
     /// Boards of the game before `position`.
@@ -249,6 +265,7 @@ impl Engine {
         Ok(Engine {
             table: Table::new(options.hash_kb)?,
             tables: options.tables.clone(),
+            tables_alone: options.tables_alone,
             threads,
             position: Position::START,
             game: Vec::new(),
@@ -343,7 +360,13 @@ impl Engine {
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
         self.reached = reached;
-        let job = Job { table: &self.table, tables: self.tables.as_deref(), position: &self.position, game: &self.game };
+        let job = Job {
+            table: &self.table,
+            tables: self.tables.as_deref(),
+            tables_alone: self.tables_alone,
+            position: &self.position,
+            game: &self.game,
+        };
         match &mut self.threads {
             Threads::Network(t) => job.run(t, start, limits, report),
             Threads::Deep(t) => job.run(t, start, limits, report),
@@ -356,6 +379,7 @@ impl Engine {
 struct Job<'a> {
     table: &'a Table,
     tables: Option<&'a Tables>,
+    tables_alone: bool,
     position: &'a Position,
     game: &'a [Board],
 }
@@ -375,15 +399,32 @@ impl Job<'_> {
             last.score = -WIN;
             return last;
         }
-        let shared = Shared {
+        let shared = |tables| Shared {
             table: self.table,
-            tables: self.tables,
+            tables,
             cancel: limits.stop.as_deref(),
             stop: AtomicBool::new(false),
             nodes: OwnLine(AtomicU64::new(0)),
         };
         let budget = limits.budget(start);
         let (first, helpers) = threads.split_first_mut().expect("at least one thread");
+        // The tables count to the next capture or man move and not to the end, so to them all moves of a lost position look
+        // alike, and all that keep a draw. They choose the moves and say the score, and the rest is searched without them. A won
+        // position is not: that search may let the win go.
+        let outcome = self.tables.filter(|_| !self.tables_alone).and_then(|t| t.outcome(self.position));
+        let known = matches!(outcome, Some(Outcome::Draw | Outcome::Loss(_)));
+        let (moves, verdict) = if known {
+            let (moves, score) = held(&shared(self.tables), first, self.position, self.game, moves);
+            (moves, Some(score))
+        } else {
+            (moves, None)
+        };
+        let shared = shared(self.tables.filter(|_| !known));
+        // A loss by the tables has a line of one move: a longer one would pass for the way to the end.
+        let said = |m: &RootMove| match verdict {
+            Some(score) => (score, if is_decisive(score) { vec![m.mv] } else { m.pv.clone() }),
+            None => (m.score, m.pv.clone()),
+        };
         let best = std::thread::scope(|scope| {
             // The scope waits for the helpers, which run until they are told
             // to stop. That must happen even if this thread panics.
@@ -401,8 +442,12 @@ impl Job<'_> {
             }
             let task = Task { root: self.position, game: self.game, moves, first_depth: 1, budget, main: true };
             let list = search(&shared, first, task, |it| {
-                last = Info { depth: it.depth, score: it.best.score, nodes: it.nodes, time: elapsed(), pv: it.best.pv.clone() };
+                let (score, pv) = said(it.best);
+                last = Info { depth: it.depth, score, nodes: it.nodes, time: elapsed(), pv };
                 report(&last);
+                if limits.until_won && last.score >= WIN - last.depth as i32 + SPARE {
+                    shared.stop.store(true, Relaxed);
+                }
             });
             list.into_iter().next().expect("the root has moves")
         });
@@ -410,8 +455,7 @@ impl Job<'_> {
         last.time = elapsed();
         // An unfinished iteration may already have found something better.
         if last.pv.first() != Some(&best.mv) {
-            last.pv = best.pv;
-            last.score = best.score;
+            (last.score, last.pv) = said(&best);
         }
         last
     }

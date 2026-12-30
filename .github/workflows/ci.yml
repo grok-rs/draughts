@@ -226,13 +226,16 @@ jobs:
           if [ ! -f "$exam/src/bin/endings.rs" ]; then exam=lab/exam; fi
           cargo build --release --locked --quiet --manifest-path "$exam/Cargo.toml" --bin endings
           "$base/shashki/target/release/shashki" tables build --pieces 4 --threads 4 --out "$RUNNER_TEMP/db"
-          { echo '### Endings: main | this change'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           bad=0
-          "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
-            --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --positions 50 \
-            --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
-            tee -a "$GITHUB_STEP_SUMMARY" || bad=1
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          # Without tables, as on the website, and with them, as at home: there they choose the moves that hold.
+          for tables in '' "$RUNNER_TEMP/db"; do
+            { echo "### Endings${tables:+ with tables}: main | this change"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
+              --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --option "Tables=$tables" \
+              --positions 50 --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
+              tee -a "$GITHUB_STEP_SUMMARY" || bad=1
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
           exit $bad
 
 

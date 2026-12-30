@@ -211,7 +211,8 @@ impl Ends {
 
     fn step(&self, at: State, p: &Position, m: Move) -> State {
         let board = p.make(m).board;
-        let runs = self.five_moves && five(&at.board) && five(&board);
+        // A capture begins another ending.
+        let runs = self.five_moves && five(&at.board) && five(&board) && !m.is_capture();
         State { board, count: if runs { at.count + (p.side == Color::White) as u8 } else { 0 } }
     }
 

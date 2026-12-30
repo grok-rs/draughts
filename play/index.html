@@ -107,6 +107,8 @@ let tool="W";         // what a click puts on the board in the position editor: 
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
 let run=0;            // goes up with everything the player does, and what was begun before is then dropped
+let broken=false;     // `auto` went off only because a request failed: also when the page is left, for the browser drops what is on its way
+let sending=0;        // the run of a move that the board shows already and the server has not answered: `node` is the position before it
 // What the code writes on the page is given as a function and kept, so that it can be written again in another language.
 const texts=new Map(), write=(el,text=()=>"")=>{texts.set(el,text);el.textContent=text();};
 // A screen reader says the status, too, and before it what `news` tells: in one text, because of two at once it may leave out one.
@@ -209,7 +211,7 @@ async function enter(n,id){
   }
   // A new answer to "No answer" takes its place here, before the moves are drawn.
   if(n.replies?.every(r=>r.estimate))arrange(n);
-  node=n;
+  node=n; sending=0; broken=false;
   // "No answer" is asked about again when its position is entered, not at every drawing, and after the questions that are still out.
   const again=()=>node===n&&exploring&&!over()&&evaluate(n,true);
   n.estimates?n.estimates.then(again):again();
@@ -234,7 +236,7 @@ async function show(n){
     }
   }catch(err){
     if(id!==run)return;
-    auto=false; if(node)render(); say(()=>cause(err));
+    sending=0; broken=auto; auto=false; if(node)render(); say(()=>cause(err));
   }
 }
 async function think(){
@@ -472,12 +474,21 @@ function tree(){
 function play(move){
   board.now.legal=[];  // one move at a time
   if(players()!=="cc")auto=!exploring;
-  return show(child(node,move));
+  const next=child(node,move);
+  show(next);
+  if(next.state)return;
+  // Until the answer all ways back lead to `node`, also from the first move, and nothing lies ahead. Then render() decides again.
+  const id=sending=run;
+  for(const way of ["begin","back","undo","cut"])$(way).disabled=false;
+  $("ahead").disabled=$("end").disabled=true;
+  setTimeout(()=>{if(id===run&&unheard())say(()=>T("Sending your move…"));},700);
 }
+const unheard=()=>sending===run;
 // Looking at a position keeps the computer from moving there.
 function look(n){if(n){auto=false;return show(n);}}
 // Where "Take back" leads: to the last decision of a player, or a single move back.
 function before(){
+  if(unheard())return node;
   let n=node.parent;
   if(!exploring)while(n&&(computer(turnAt(n))?players()==="pc":forced(n)))n=n.parent;
   return n;
@@ -497,11 +508,12 @@ $("start").onclick=e=>task(async()=>{
   show({parent:null,children:[],state});
 });
 $("begin").onclick=()=>look(first());
-$("back").onclick=()=>look(node.parent);
+$("back").onclick=()=>look(unheard()?node:node.parent);
 $("ahead").onclick=()=>look(following());
 $("end").onclick=()=>look(last(node));
 $("undo").onclick=()=>look(before());
 $("cut").onclick=()=>{
+  if(unheard())return look(node);
   const {parent}=node;
   if(!parent)return;
   parent.children.splice(parent.children.indexOf(node),1);
@@ -680,6 +692,8 @@ async function check({root,first,rest}){
   if(rest)top.problem??=()=>T("The end of this game has signs that cannot be read, so it is left out.");
   return top;
 }
+// A game may end where the rules do not end it. Who wrote it down says how.
+function ends(n,result){n.said=result;if(n.state.result==="*")n.note=()=>T("Result: {result}",{result});}
 // The games of the last import. Each keeps its tree, so what was added to one is still there when it is opened again.
 let library=[], current=-1;
 const versus=({White,Black,Event})=>White||Black?(White||"?")+" – "+(Black||"?"):Event||"";
@@ -698,7 +712,7 @@ async function take(i){
       const read=game.read(), top=await check(read);
       let end=top;while(end.children.length)end=end.children[0];
       top.tags=game.tags; game.root=read.root; game.node=end; game.problem=top.problem;
-      if(game.result!=="*"&&!top.problem&&end.parent){end.said=game.result;if(end.state.result==="*")end.note=()=>T("Result: {result}",game);}
+      if(game.result!=="*"&&!top.problem&&end.parent)ends(end,game.result);
     }
     if(library[current])library[current].node=node;
     current=i;
@@ -737,9 +751,9 @@ $("players").onchange=$("side").onchange=e=>{
 };
 document.addEventListener("keydown",e=>{
   if(editing||e.altKey||e.ctrlKey||e.metaKey||e.target.matches("select,input,textarea,summary"))return;
-  const go={ArrowLeft:()=>node.parent,ArrowRight:following,Home:first,End:()=>last(node)}[e.key];
-  if(!go)return;
-  e.preventDefault(); look(go());
+  const way={ArrowLeft:"back",ArrowRight:"ahead",Home:"begin",End:"end"}[e.key];
+  if(!way)return;
+  e.preventDefault(); $(way).click();
 });
 
 // Not a `task`: the game goes on while the proof is looked for, and the answer stays with its position.
@@ -832,7 +846,8 @@ $("clear").onclick=()=>{layout={};preview();};
 $("fill").onclick=()=>{layout=pieces(initial);preview();};
 $("tools").onclick=e=>{const b=e.target.closest("button");if(b){choose(b.dataset.tool);preview();}};
 $("load").onclick=()=>task(async()=>{
-  const s=await ask("/state",{fen:$("input").value.trim(),moves:[]});
+  // The server knows only the form that readPosition() makes, and says so about everything else.
+  const text=$("input").value.trim(), s=await ask("/state",{fen:readPosition(text)??text,moves:[]});
   layout=pieces(s.fen);$("first").value=s.fen[0];preview();
 });
 choose(tool);
@@ -846,8 +861,40 @@ function relabel(){
   if(node){replies();range();}
   board.draw();
 }
+// The game stays in this tab when the page is loaded again: by the reload button, on the way back from another page, or by a phone that
+// had dropped the tab. It is written when the page is left or hidden, so nothing that changes the game has to think of it.
+const CHOICES=[["players","value"],["side","value"],["ms","value"],["vary","checked"],["capture","checked"]];
+function hold(){
+  const pack=({move,state,comment,said,next,children})=>({move,state,comment,said,next:children.indexOf(next),children:children.map(pack)});
+  try{
+    // First of all, or the game before comes back when there is no room for this one.
+    sessionStorage.removeItem("game");
+    if(node)sessionStorage.setItem("game",JSON.stringify({root,below,auto:auto||broken,checked,tags:first().tags,top:pack(first()),place:path(node),choices:CHOICES.map(([id,what])=>$(id)[what])}));
+  }catch{}  // the browser allows no storage, or not so much
+}
+addEventListener("pagehide",hold); document.addEventListener("visibilitychange",hold);
+function resume(){
+  try{
+    const kept=JSON.parse(sessionStorage.getItem("game"));
+    if(!kept)return;
+    const grow=({move,state:{fen,moves,result},comment,said,next,children},parent)=>{
+      const n={move,parent,state:{fen,moves,result},comment};
+      n.children=children.map(c=>grow(c,n)); n.next=n.children[next];
+      if(said)ends(n,said);
+      return n;
+    };
+    let at=grow(kept.top,null); at.tags=kept.tags;
+    for(const move of kept.place)at=at.children.find(c=>c.move===move);
+    // The website and play.py offer other values for the same choice.
+    CHOICES.forEach(([id,what],i)=>{const el=$(id), was=el[what];el[what]=kept.choices[i]??was;if(el.selectedIndex<0)el[what]=was;});
+    ({root,below,auto,checked}=kept); node=at;
+    begin(); render();
+  }catch{below="W";reset();return;}  // blocked, damaged, or written by another version of this page
+  show(node);
+}
 // A game that another page sends here to be looked at.
 const sent=/^#game=(.+)/.exec(location.hash);
 if(sent){history.replaceState(null,"","/");bring(async()=>readText(decodeURIComponent(sent[1])));}
+else resume();
 </script>
 </body></html>

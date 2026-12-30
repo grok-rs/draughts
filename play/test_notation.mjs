@@ -39,6 +39,23 @@ assert.equal(readGame("1.22-18 11-16").first.children[0].children[0].move, "f6-g
 assert.equal(readPosition("W:W32,K1:B8,21"), "W:Wg1,Kb8:Bg7,a3");
 assert.equal(readPosition("W:W31-32,K1-2:B1"), readPosition("W:W31,32,K1,K2:B1")); assert.throws(() => readPosition("W:W31-33:B1"));
 assert.equal(readGame(writeGame(START, readGame("1. c3-b4").first, "1-1", {White: 'A "B" \\'})).tags.White, 'A "B" \\');
+// Positions as people and programs write them. The editor and the search of the puzzles take them by readPosition(). In Import they stand
+// in a header, by themselves, or before the moves.
+const line = ({first}) => { const moves = []; for (let [n] = first.children; n; [n] = n.children) moves.push(n.move); return moves.join(" "); };
+for (const [text, root] of [
+  ["W:W21-32:B1-12", "W:Wa3,c3,e3,g3,b2,d2,f2,h2,a1,c1,e1,g1:Bb8,d8,f8,h8,a7,c7,e7,g7,b6,d6,f6,h6"], ["w:wa1:bc3", "W:Wa1:Bc3"], ["W:Wa1, c1:Bc3", "W:Wa1,c1:Bc3"],
+  ["W:Bc3:Wa1", "W:Wa1:Bc3"], ["W:Wa1:Bc3:H3:F5", "W:Wa1:Bc3"], ["W:Wa1:Bc3,", "W:Wa1:Bc3"], ["W:W21,22,K5:B1,2", "W:Wa3,c3,Ka7:Bb8,d8"], ["W:WK29:B 12", "W:WKa1:Bh6"], ["W:WK29 : B 1-2", "W:WKa1:Bb8,d8"],
+  ["b : b 1 – 3, k5 : w K 29,\n30 : H0 : F1.", "B:WKa1,c1:Bb8,d8,f8,Ka7"], ["В:Wа1,Кc1:Вс3,е5:Н0", "B:Wa1,Kc1:Bc3,e5"],  // В, а, К, с, е and Н are Cyrillic
+]) {
+  assert.equal(readPosition(text), root); assert.equal(readGame(`[FEN "${text}"]`).root, root);
+  for (const [tail, moves] of [["", ""], [" 1. a1-b2 c3:a1 *", "a1-b2 c3:a1"], ["\n1.32-28", "g1-h2"], [" ab2", "ab2"]]) {
+    const game = readGame(text + tail); assert.equal(game.root, root, text + tail); assert.equal(line(game), moves, text + tail);
+  }
+}
+assert.equal(readGame("W:Wa1:Bc3,21").root, "W:Wa1:Bc3,a3"); assert.throws(() => readGame("W:W21:B1,33"), /“33” is not a square/);
+// Long dashes and Cyrillic letters in moves and results. Headers and comments stay as they are.
+const [typed] = readText('[White "Ас — Хан"]\n1. с3–d4 {с3–d4: хорошо} d6—с5 2. С3−В4 fхe5 2–0\n1. a3-b4');
+same([typed.tags.White, typed.result, typed.read().first.children[0].comment, line(typed.read())], ["Ас — Хан", "2-0", "с3–d4: хорошо", "c3-d4 d6-c5 c3-b4 fxe5"]);
 const cyrillic = new Uint8Array([...'[White "'].map(c => c.charCodeAt()).concat([0xc8, 0xe2, 0xe0, 0xed], [...'"] 1. c3-b4 *'].map(c => c.charCodeAt())));
 assert.equal(readFile(cyrillic)[0].tags.White, "Иван");
 const noted = readGame("1. c3-b4"); noted.first.children[0].comment = "a } b { c";

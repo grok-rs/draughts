@@ -32,7 +32,7 @@ const SMALL: (usize, usize, u64, u32) = (2, 2, 1000, 12);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rules {
     pub nodes: u64,
-    /// Positions from each search, and the nodes for each.
+    /// Positions from each search, and about how many nodes for each.
     pub visited: usize,
     pub visited_nodes: u64,
     /// Fewest and most random moves of an opening.
@@ -43,7 +43,7 @@ pub struct Rules {
     pub tables_end: u32,
     /// Percent of the games that start from an ending.
     pub endings: u64,
-    /// In those games: up to so many nodes for a visited position in doubt.
+    /// In those games: about so many nodes for a visited position in doubt.
     pub ending_doubt: u64,
 }
 
@@ -89,7 +89,9 @@ impl Player {
     pub fn new(rules: &Rules, options: &Options, small: bool) -> Result<Player, TryReserveError> {
         // At 5000 nodes a move, searches get as deep with 128 KiB as with 4 MiB,
         // and what fits into the second-level cache is 5% faster.
-        let sized = |nodes: u64| Options { hash_kb: (nodes / 40).clamp(128, 4096) as usize, ..options.clone() };
+        // Where the tables know the result, nothing is searched for: both sides hold it.
+        let sized =
+            |nodes: u64| Options { hash_kb: (nodes / 40).clamp(128, 4096) as usize, tables_alone: true, ..options.clone() };
         // A second engine, so that the games are the same as without it.
         let judge = (rules.visited > 0).then(|| Engine::new(&sized(rules.visited_nodes.max(rules.ending_doubt))));
         let bare = small.then(|| Engine::new(&Options { tables: None, ..sized(SMALL.2) }));
@@ -273,15 +275,19 @@ impl Player {
     }
 }
 
-/// The score of a search with `nodes`, or with up to `doubt` if it needs them.
+/// The score of a search with `nodes`, or with `doubt` if it needs them. It ends after a depth: with a limit alone a
+/// quarter of the nodes, and a seventh of those in doubt, went into a last depth that was not finished.
 fn judged(judge: &mut Engine, board: Board, nodes: u64, doubt: u64) -> Info {
     let stop = Arc::new(AtomicBool::new(false));
-    let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(nodes.max(doubt)) };
+    // Twice as many, for a depth that takes far longer than those before.
+    let limits = Limits { stop: Some(stop.clone()), ..Limits::nodes(nodes.max(doubt).saturating_mul(2)) };
     judge.set_position(Position { board, side: Color::White, quiet_plies: 0 }, &[]);
     judge.go(&limits, |info| {
-        // From half of the nodes on another depth would hardly be finished.
         let clear = doubt > nodes && info.nodes >= nodes / 2 && !DOUBT.contains(&info.score.abs());
-        stop.store(clear || is_decisive(info.score), Relaxed);
+        // No new depth after this. Compared with searches of 200,000 nodes and more, labels are as good as with a limit
+        // alone, for 20% fewer nodes, and for 7% fewer in doubt. There 11/20 would be too early.
+        let spent = info.nodes >= if doubt > nodes { doubt / 20 * 13 } else { nodes / 20 * 11 };
+        stop.store(clear || spent || is_decisive(info.score), Relaxed);
     })
 }
 
@@ -543,45 +549,49 @@ mod tests {
         assert!(starts.iter().collect::<HashSet<_>>().len() + 1 >= starts.len());
     }
 
-    /// More nodes only where they are needed, and without `doubt` the old number.
+    /// More nodes only where they are needed, and none for a depth that is not finished.
     #[test]
     fn doubt_takes_more_nodes() {
         let mut engine = Engine::new(&Options { hash_kb: 128, ..Default::default() }).unwrap();
         let mut random = Random(8);
-        let (mut long, mut short) = (0, 0);
+        let (mut long, mut short, mut cut) = (0, 0, 0);
         for _ in 0..400 {
             let board = own_view(&placement(&mut random));
             if has_capture::<White>(&board) || !has_quiet::<White>(&board) {
                 continue;
             }
-            engine.new_game();
-            assert!(judged(&mut engine, board, 500, 0).nodes <= 501);
-            engine.new_game();
-            let info = judged(&mut engine, board, 500, 5000);
-            assert!(info.nodes <= 5001);
-            if info.nodes == 5000 {
-                long += 1;
-            } else {
-                assert!(!DOUBT.contains(&info.score.abs()), "{info:?}");
-                short += 1;
+            for (doubt, most, enough) in [(0, 1000, 275), (5000, 10_000, 3250)] {
+                engine.new_game();
+                let info = judged(&mut engine, board, 500, doubt);
+                assert!(info.nodes <= most);
+                if info.nodes >= enough {
+                    long += (doubt > 0) as u32;
+                } else {
+                    assert!(is_decisive(info.score) || doubt > 0 && !DOUBT.contains(&info.score.abs()), "{info:?}");
+                    short += (doubt > 0) as u32;
+                }
+                engine.new_game();
+                engine.set_position(Position { board, side: Color::White, quiet_plies: 0 }, &[]);
+                cut += (engine.go(&Limits::depth(info.depth), |_| {}).nodes != info.nodes) as u32;
             }
         }
-        assert!(long > 20 && short > 20, "{long} {short}");
+        assert!(long > 20 && short > 20 && cut < 5, "{long} {short} {cut}");
     }
 
-    /// Tables of three pieces in a folder that `use_them` may read.
-    fn with_tables(name: &str, use_them: impl FnOnce(&Tables)) {
+    /// Tables of three pieces, and the options of an engine that has them.
+    fn with_tables(name: &str, use_them: impl FnOnce(&Tables, Options)) {
         let folder = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         shashki::egdb::build::build(&folder, 3, 2).unwrap();
-        use_them(&Tables::open(&folder).unwrap());
+        let tables = Arc::new(Tables::open(&folder).unwrap());
+        use_them(&tables, Options { tables: Some(tables.clone()), ..Default::default() });
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// A game ends where the tables begin, with their result.
     #[test]
     fn tables_end_the_game() {
-        with_tables("tables-end", |tables| {
+        with_tables("tables-end", |tables, _| {
             let few: Position = "W:WKa1,Ke1:Bh8".parse().unwrap();
             let rules = |tables_end| Rules { nodes: 300, tables_end, ..Rules::default() };
             let (mut on, mut ends) = (player(rules(0)), player(rules(3)));
@@ -614,10 +624,23 @@ mod tests {
         });
     }
 
+    /// No search goes on from a position that the tables know, so what they know is not among the visited boards.
+    #[test]
+    fn known_positions_are_not_searched() {
+        with_tables("known", |tables, options| {
+            let start: Position = "W:WKc1,Kg1:BKa1".parse().unwrap();
+            assert_eq!(tables.outcome(&start), Some(Outcome::Draw));
+            let mut player = Player::new(&Rules { nodes: 300, visited: 4, ..Rules::default() }, &options, false).unwrap();
+            player.starts = vec![start];
+            let game = player.play(Some(tables), &mut Random(1));
+            assert!(game.len() > 4 && game.iter().all(|s| !s.visited), "{}", game.len());
+        });
+    }
+
     /// Boards of few pieces come beside the same games, solved.
     #[test]
     fn small_boards_are_solved() {
-        with_tables("small-boards", |tables| {
+        with_tables("small-boards", |tables, _| {
             let rules = Rules { nodes: 400, ..Rules::default() };
             let start: Position = "W:Wc1,Kd2,e3:Bb8,c7,Kh8".parse().unwrap();
             let (mut plain, mut more) = (player(rules.clone()), Player::new(&rules, &Options::default(), true).unwrap());

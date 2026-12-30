@@ -317,6 +317,9 @@ fn parse_limits(args: &[&str], side: Color) -> Result<Limits, String> {
         }
     }
     limits.clock = time.map(|t| (t, increment));
+    // `go depth` and `go infinite` go on for as long as they were told to.
+    let effort = limits.nodes.is_some() || limits.move_time.is_some() || limits.clock.is_some();
+    limits.until_won = effort && limits.depth.is_none();
     Ok(limits)
 }
 
@@ -341,5 +344,18 @@ fn describe(line: &mut String, info: &Info, root: &Position) {
         line.push(' ');
         line.push_str(&p.move_text(m));
         p = p.make(m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A search to a depth or without an end goes on when it has found a win: that is what it was told.
+    #[test]
+    fn a_win_ends_only_searches_that_are_limited_by_effort() {
+        let ends = |text: &str| parse_limits(&text.split(' ').collect::<Vec<_>>(), Color::White).unwrap().until_won;
+        assert!(["nodes 9", "movetime 9", "wtime 9 btime 9"].into_iter().all(ends));
+        assert!(!["depth 9", "infinite", "depth 9 nodes 9"].into_iter().any(ends));
     }
 }

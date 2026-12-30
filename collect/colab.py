@@ -6,7 +6,7 @@ import base64,hashlib,json,os,re,shutil,subprocess,sys,time
 from pathlib import Path
 C=Path(__file__).resolve().parent; D=Path(os.environ.get('COLAB_DIR',C/'colab-state')); os.environ.setdefault('STATE_DIR',str(D/'unused')); sys.dont_write_bytecode=True; sys.path.insert(0,str(C))
 import publish as P,recipe as R
-MACHINES,FLOOR,HOURS,FIRST,PART=2,20,11,4,40; REPO='grok-rs/draughts'; RELEASE='colab-shards'; CLI=Path.home()/'.config/colab-cli'
+MACHINES,FLOOR,HOURS,FIRST,PART=2,20,7.5,4,40; REPO='grok-rs/draughts'; RELEASE='colab-shards'; CLI=Path.home()/'.config/colab-cli'
 SHARDS=Path(os.environ.get('RUNNER_TEMP','/tmp'))/'colab-shards'; STATE=D/'state.json'
 def log(*t): print(time.strftime('%F %T'),re.sub(r'[\w./+=-]{45,}','***',' '.join(map(str,t))),flush=True)  # the log is public: nothing that could be a key
 def sh(*c,limit=300,**k):
@@ -18,16 +18,22 @@ def units(): m=re.search(r'balance: ([\d.]+)',sh('colab','usage',limit=60)[1]); 
 def sessions():
     """Names of the open machines, or None if Colab did not answer."""
     c,o=sh('colab','sessions',limit=90); return set(re.findall(r'\[([\w-]+)\]',o))-{'colab'} if c==0 else None
-def job(j):
-    t=R.text(R.COLAB,j,HOURS); a='(4000000,32000000)'; assert t.count(a)==1; return t.replace(a,'(2000000,8000000)')
-def cell(j):
-    """The job runs beside the notebook, so a lost connection does not end it; the cell waits for it, so the machine counts as busy."""
+def job(m):
+    """The program for a machine. It ends HOURS after the start of the machine, however late the cell comes: 8 hours after the start Colab takes a machine
+    away with all that was not fetched (25 of 25 from 25 to 29 December 2026). Looks are mostly 16 minutes apart, and seldom more than 25."""
+    t=R.text(m.get('recipe',1),m['job'],round(HOURS-(time.time()-m['start'])/3600,2)); a='(4000000,32000000)'; assert t.count(a)==1; return t.replace(a,'(2000000,8000000)')
+def cell(m):
+    """The job runs beside the notebook, so a lost connection does not end it; the cell waits for it, so the machine counts as busy. Every cell first
+    makes the folder `out`. One that finds it does nothing: a machine plays one job, however often it gets its cell."""
     return f'''import os,subprocess,time
-os.makedirs('/content/out',exist_ok=True); open('/content/job.py','w').write({job(j)!r})
-subprocess.run("pip install -q zstandard; which cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal",shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-p=subprocess.Popen(['python3','-u','/content/job.py'],stdout=open('/content/out/log','w'),stderr=subprocess.STDOUT,start_new_session=True,env={{**os.environ,'OUT':'/content/out','PATH':os.path.expanduser('~/.cargo/bin')+':'+os.environ['PATH']}})
-while p.poll() is None: time.sleep(60); print(open('/content/out/log').read().strip().splitlines()[-1:],flush=True)
-open('/content/out/log','a').write('exit %d\\n'%p.returncode)
+try: os.mkdir('/content/out'); first=True
+except FileExistsError: first=False
+if first:
+    open('/content/job.py','w').write({job(m)!r})
+    subprocess.run("pip install -q zstandard; which cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal",shell=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    p=subprocess.Popen(['python3','-u','/content/job.py'],stdout=open('/content/out/log','w'),stderr=subprocess.STDOUT,start_new_session=True,env={{**os.environ,'OUT':'/content/out','PATH':os.path.expanduser('~/.cargo/bin')+':'+os.environ['PATH']}})
+    while p.poll() is None: time.sleep(60); print(open('/content/out/log').read().strip().splitlines()[-1:],flush=True)
+    open('/content/out/log','a').write('exit %d\\n'%p.returncode)
 '''
 def git(*c): return sh('git',*c,cwd=D,limit=120)
 def lock():
@@ -56,7 +62,8 @@ def hold(n,code):
     f=D/f'{n}.cell'; f.write_text(code); p=subprocess.Popen(['colab','exec','-s',n,'--timeout','3600'],stdin=open(f),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(45); p.kill(); p.wait(); f.unlink()
 def visit(s):
     """Connects to the cell of every machine for a moment, at every look; to a new one 8 minutes after its start. Although the cell is busy, Colab
-    took machines away 11 minutes after their start without a second connection, and one an hour after its last (measured on 2026-12-25)."""
+    took machines away 11 minutes after their start without a second connection, and one an hour after its last (measured on 2026-12-25).
+    `hold` does not see whether the cell arrives. If nothing runs there and the machine never wrote a line, it gets the cell again."""
     if not s['machines']: return
     import requests,websocket
     from colab_cli.common import state
@@ -64,15 +71,18 @@ def visit(s):
     for n,m in s['machines'].items():
         for again in range(3):
             try:
-                x=state.get_session(n,True); h={'X-Colab-Runtime-Proxy-Token':x.token}; k=requests.get(x.url.rstrip('/')+'/api/kernels',headers=h,timeout=20).json()[0]
-                c=websocket.create_connection(re.sub('^http','ws',x.url.rstrip('/'))+f"/api/kernels/{k['id']}/channels",header=[f'{a}: {b}' for a,b in h.items()],timeout=20); time.sleep(20); c.close()
-                m['visited']=time.time(); save(s); log(n,'visited, its cell is',k['execution_state']); break
+                x=state.get_session(n,True); h={'X-Colab-Runtime-Proxy-Token':x.token}; ks=requests.get(x.url.rstrip('/')+'/api/kernels',headers=h,timeout=20).json()
+                k=next((k for k in ks if k['execution_state']=='busy'),ks[0] if ks else dict(execution_state='missing'))  # a cell that comes again can have a kernel of its own
+                if ks: c=websocket.create_connection(re.sub('^http','ws',x.url.rstrip('/'))+f"/api/kernels/{k['id']}/channels",header=[f'{a}: {b}' for a,b in h.items()],timeout=20); time.sleep(20); c.close(); m['visited']=time.time(); save(s)
+                log(n,'visited, its cell is',k['execution_state'])
+                if k['execution_state']!='busy' and 'line' not in m: hold(n,cell(m)); log(n,'got its cell again')
+                break
             except Exception as e: log(n,'could not be visited:',type(e).__name__); time.sleep(10)
 def start(s):
-    j=s['next']; n=f'plays-{j}'; s['next']+=1; s['machines'][n]=dict(job=j,start=time.time(),got=0,recipe=R.COLAB); save(s)
+    j=s['next']; n=f'plays-{j}'; s['next']+=1; m=s['machines'][n]=dict(job=j,start=time.time(),got=0,recipe=R.COLAB); save(s)
     c,o=sh('colab','new','-s',n); keep()  # at once, so that no machine is forgotten
     if n not in(sessions() or ()): log('no machine:',' '.join(o.split())[-160:]); s['machines'].pop(n); save(s); sh('colab','stop','-s',n); return False
-    hold(n,cell(j)); log(n,'plays'); return True
+    hold(n,cell(m)); log(n,'plays'); return True
 def fetch(s,n,m):
     """Takes the shards the machine has reported. A shard that fails the check is not kept."""
     f=SHARDS.with_name('machine.log'); f.unlink(missing_ok=True); c,o=sh('colab','download','-s',n,'/content/out/log',f)
