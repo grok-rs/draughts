@@ -45,7 +45,12 @@ assert.deepEqual(['b2-a3','b2-c3'].map(move => plies('W:Wb2:Ba5,e5',move)),[3,5]
 // One reply is searched as deep as several: f4-e5 gives up men and wins, which depth 1 does not see.
 const sacrifice = game('go',{fen:'W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8',moves:['f4-e5'],nodes:25000});
 assert.ok(sacrifice.depth>1&&(sacrifice.kind==='win'||sacrifice.score<-100),JSON.stringify(sacrifice));
-console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, checks on input and repetition.');
+// Three men weigh as much as a king, and the network for endings is asked all the same: each of these is won by one move.
+for (const [fen,move] of [['W:Wc1,h4,e5:BKf8','e5-f6'],['W:Wd4,c5,h6:BKh4','h6-g7'],['W:WKc1:Bd6,c7,h8','c1-b2']]) {
+  const reply = game('go',{fen,moves:[],nodes:25000});
+  assert.equal(reply.move,move,fen); assert.notEqual(reply.kind,'cp',fen);
+}
+console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, three men against a king, checks on input and repetition.');
 
 // Whole games: captures by start and end alone, and moves by their number in a list.
 const read = (fen,moves) => { const {states,doubt} = game('line',{fen,moves}); return [states.slice(1).map(s=>s.move).join(' '),doubt]; };

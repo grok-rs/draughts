@@ -382,6 +382,10 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             }
             let nodes = self.shared.nodes.0.load(Relaxed) + self.nodes - self.flushed;
             report(Iteration { depth, nodes, best: &list[0] });
+            // The report may have asked for the end. The next look would come up to `CHECK_INTERVAL` nodes into another depth.
+            if self.shared.cancel.is_some_and(|flag| flag.load(Relaxed)) {
+                break;
+            }
             if let Some(pace) = &mut pace {
                 let limit = pace.after(nodes, list[0].mv, score, self.budget.nodes);
                 if limit == 0 || list.len() == 1 {
@@ -390,6 +394,10 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
                 self.budget.nodes = limit;
             }
             if self.main && self.budget.soft.is_some_and(|t| list.len() == 1 || Instant::now() >= t) {
+                break;
+            }
+            // The report may have ended the search.
+            if self.shared.stop.load(Relaxed) {
                 break;
             }
         }
@@ -1361,6 +1369,30 @@ pub fn root_moves(p: &Position, tables: Option<&Tables>) -> Vec<Move> {
     }
 }
 
+/// For a root that the tables of `shared` know as drawn or lost: the moves that keep the best result there is, and the score of it.
+/// The rules of draws are asked first, as in every search. But a draw that the tables know too is preferred to one that
+/// only a rule brings: nothing is given away on the last move before it.
+pub fn held<E: Evaluator>(
+    shared: &Shared,
+    memory: &mut Memory<E>,
+    root: &Position,
+    game: &[Board],
+    moves: Vec<Move>,
+) -> (Vec<Move>, i32) {
+    let budget = Budget { depth: 1, nodes: u64::MAX, soft: None, hard: None };
+    let mut score =
+        |m| search(shared, memory, Task { root, game, moves: vec![m], first_depth: 1, budget, main: false }, |_| {})[0].score;
+    let scored: Vec<_> = moves.into_iter().map(|m| (m, score(m))).collect();
+    let best = scored.iter().map(|&(_, score)| score).max().expect("the root has moves");
+    let kind = |score: i32| if is_decisive(score) { score.signum() } else { 0 };
+    let mut kept: Vec<_> = scored.into_iter().filter(|&(_, score)| kind(score) == kind(best)).map(|(m, _)| m).collect();
+    let safe = |m: &Move| !matches!(shared.tables.and_then(|t| t.outcome(&root.make(*m))), Some(Outcome::Win(_)));
+    if kept.iter().any(safe) {
+        kept.retain(safe);
+    }
+    (kept, best)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1403,9 +1435,7 @@ mod tests {
                         Color::Black => searcher.known::<Black>(&p.board, clock, ply, searcher.seen(&p.board, clock, ply)),
                     };
                     let moves = p.legal_moves();
-                    // The search counts only since the last capture.
-                    let same = history.iter().rev().take_while(|q| q.board.piece_count() == p.board.piece_count()).count();
-                    let reason = crate::game::draw(&history[history.len() - same..]);
+                    let reason = crate::game::draw(&history);
                     let expected = reason.map(|_| if moves.is_empty() { ply as i32 - WIN } else { DRAW });
                     assert_eq!(known, expected, "{p} after {ply} plies");
                     assert_eq!(clock.quiet(), p.quiet_plies);

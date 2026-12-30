@@ -44,6 +44,19 @@ fn fifth_turn_of_stronger_side() {
     assert_eq!(draw(&h), Some("five-move ending"));
 }
 
+/// Three pieces have five moves while the lone king is on the long diagonal (7.2.7), and the two that are left after a capture
+/// have five of their own (7.2.8).
+#[test]
+fn a_capture_begins_another_five_moves() {
+    let hunt = "d2-c3 c1-f4 d4-c5 f4-c7 e7-f6 c7-h2 c5-b6 h2-g3 b6-a7 g3-h4 f6-d8 h4-f2 c3-e1 f2-d4 e1-f2 d4:g1";
+    let play = |moves: &str| result(&replay("W:WKd2,d4,Ke7:BKc1", &format!("{hunt} {moves}")));
+    let four = "d8-b6 g1-h2 a7-b8 h2-g1 b6-a7 g1-h2 a7-g1";
+    assert_eq!(play(four), None);
+    assert_eq!(play(&format!("{four} h2-d6 b8:f4")), Some("White wins"));
+    assert_eq!(play("d8-b6 g1-h2 a7-b8 h2-g1 b6-a7 g1-h2 a7-b6 h2-g1"), None);
+    assert_eq!(play("d8-b6 g1-h2 a7-b8 h2-g1 b6-a7 g1-h2 a7-b6 h2-g1 b6-a5"), Some("five-move ending"));
+}
+
 #[test]
 fn fifth_move_forces_the_lone_king_into_recapture() {
     let mut h = replay("W:Wa1,Kc5,a7:BKe5:3", "a7-b8 e5-g7 c5-a3 g7-c3 a3-f8 c3-f6 f8-b4 f6-g7 b4-c3");

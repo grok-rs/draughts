@@ -53,9 +53,10 @@ For every board without two pieces on one square or a man on its own last rank, 
   and gives the right reason. `game.rs` states the rules the way an arbiter counts: the same position three times;
   15 moves each of kings that take nothing; 30 or 60 moves with the same pieces and kings on both sides; five moves of
   the stronger side in the endings of 7.2.7 and 7.2.8, counted from the first position of the ending; fifteen moves with
-  three kings or more against a lone king, wherever that king stands. A forced recapture saves the five-move ending,
-  see `IDF.md`. `fifteen_moves_of_kings` proves that `quiet_plies` reaches 30 just when the last 30 plies were king moves
-  without captures, in a game started with a fresh clock.
+  three kings or more against a lone king, wherever that king stands. A capture begins another ending, with a count of
+  its own. A forced recapture saves the five-move ending, see `IDF.md`. `fifteen_moves_of_kings` proves that
+  `quiet_plies` reaches 30 just when the last 30 plies were king moves without captures, in a game started with a fresh
+  clock.
 
 The files `bitboard.rs`, `tables.rs`, `moves.rs`, `board.rs`, `movegen.rs`, `paths.rs` and `game.rs` in `verus/` hold the engine's functions
 word for word, with proof text in marked places. `check.py` takes the marked text out and compares the rest with

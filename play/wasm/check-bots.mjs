@@ -6,13 +6,14 @@ process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs'), {bots, think} = await import('./target/site/private/bots.mjs');
 const module = new WebAssembly.Module(readFileSync('private/champion.wasm'));
 const fresh = () => new WebAssembly.Instance(module).exports, kept = fresh();
-// What the engine itself says: the move, the depth and the nodes it took.
-function engine(fen, bot, wasm = fresh()) {
-  const bytes = Buffer.from(fen);
+// What the engine itself says: `think` the move of a bot, the depth and the nodes it took, `run` what a search with some nodes finds.
+function ask(wasm, name, text, number) {
+  const bytes = Buffer.from(text);
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
-  const length = wasm.think(bytes.length, bot);
+  const length = wasm[name](bytes.length, number);
   return length ? Buffer.from(wasm.memory.buffer, wasm.output(), length).toString().split('\n') : null;
 }
+const engine = (fen, bot, wasm = fresh()) => ask(wasm, 'think', fen, bot);
 // In the order of BOTS in src/lib.rs, where a test looks at the network of each. The last takes more nodes for a move in doubt.
 const most = {beginner: 60, learner: 600, handmade: 25000, champion1: 25000, champion2: 25000, champion3: 25000, champion4: 25000, champion5: 100000, champion6: 220000};
 assert.deepEqual(bots.map(b => b.id), Object.keys(most), 'A new bot needs its most nodes in the list `most` of check-bots.mjs');
@@ -51,6 +52,24 @@ for (const [fen, moves] of [['W:Wa3:Bb4,c5', []], ['W:Wa1:Bc3', ['a1-b2', 'c3:a1
   for (const {id} of bots) assert.throws(() => think(id, fen, moves), undefined, `${fen} ${moves}`);
 }
 for (const id of ['nobody', 'constructor', 0, null]) assert.throws(() => think(id, initial, []));
+
+// An instance keeps some of its engines, and what it says still does not depend on what it was asked before, in whichever order: about
+// the moves of some positions, as Explore asks, by two bots, with 1.6 million nodes in an ending, and what has no answer. Single
+// replies and endings have engines of their own, so there are more kinds than are kept.
+{
+  const questions = [['run', 'W:Wa1,c1,Kc3:BKh8,h6,f8', 100000], ['run', initial, 100000], ['run', initial, 500001], ['run', initial + '\na1-b2', 25000], ['run', '', 25000], ['think', initial, bots.length]];
+  for (const fen of ['W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8', 'B:WKe5,Kf2,c3:BKh6,a3', 'B:Wb2,Kc3,Ke3:BKh4,g5']) {
+    for (const move of game('state', {fen, moves: []}).moves) questions.push(['run', fen + '\n' + move, 25000]);
+    questions.push(['think', fen, 7], ['think', fen, 8]);
+  }
+  const told = questions.map(question => ask(fresh(), ...question));
+  assert.deepEqual(told.map((answer, i) => answer ? -1 : i).filter(i => i >= 0), [2, 3, 4, 5]);
+  for (const wasm of [fresh(), kept]) {
+    const order = questions.map((_, i) => [random(10000), i]).sort(([a], [b]) => a - b);
+    for (const [, i] of order) assert.deepEqual(ask(wasm, ...questions[i]), told[i], `${questions[i]}: other answers than of a new instance`);
+  }
+  assert.ok(kept.memory.buffer.byteLength < 160 * 2 ** 20, `${kept.memory.buffer.byteLength} bytes`);  // the networks and four engines took 115 MB
+}
 
 // The same question, the same answer, except for the book and the Beginner, who still takes what must be taken well.
 const play = ['c3-d4', 'd6-c5', 'b2-c3', 'f6-g5', 'g3-h4', 'g7-f6', 'c3-b4', 'b6-a5'];

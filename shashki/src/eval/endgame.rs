@@ -199,7 +199,8 @@ pub struct Who {
     pub by_triangle: bool,
     /// Only those of the weaker side of an ending,
     pub weaker: bool,
-    /// and those of the stronger side, once the root has few enough pieces.
+    /// and all others, once the root has few enough pieces: also where no side is the
+    /// weaker one, as with three men against a king, which either may win.
     pub stronger: bool,
 }
 
@@ -207,7 +208,7 @@ impl Who {
     /// Whether a search of `S` from `root` asks a network for boards of at most
     /// `most` pieces.
     pub fn asks<S: Side>(self, root: &Board, most: u32) -> bool {
-        let stronger = || self.stronger && root.piece_count() <= most && weaker::<S::Opp>(root);
+        let stronger = || self.stronger && root.piece_count() <= most;
         !(self.by_triangle && triangle::<S>(root)) && (!self.weaker || weaker::<S>(root) || stronger())
     }
 }
@@ -1081,9 +1082,13 @@ mod tests {
         let champion = Who { by_triangle: false, weaker: true, stronger: true };
         assert_eq!(asks(champion, "W:WKa1,Kc1,c3:BKh8,h6"), (true, true));
         assert_eq!(asks(champion, "W:WKa1,Kc1,Ke1:BKh8"), (true, true));
-        // Six pieces: the first network knows more. Equal sides: nobody is to win.
+        // Six pieces: the first network knows more.
         assert_eq!(asks(champion, "W:WKa1,Kc1,c3,e3:BKh8,h6"), (false, true));
-        assert_eq!(asks(champion, "W:WKa1,c3:BKh8,h6"), (false, false));
+        assert_eq!(asks(champion, "W:WKa1,c3,e3:BKh8,h6,f6"), (false, false));
+        // Equal sides ask it too, as either may win.
+        assert_eq!(asks(champion, "W:Wa1,c3,f6:BKe3"), (true, true));
+        assert_eq!(asks(champion, "W:WKa1,c3:BKh8,h6"), (true, true));
+        assert_eq!(asks(Who { stronger: false, ..champion }, "W:WKa1,c3:BKh8,h6"), (false, false));
         assert_eq!(asks(Who { stronger: false, ..champion }, "W:WKa1,Kc1,c3:BKh8,h6"), (false, true));
         assert_eq!(asks(Who { by_triangle: true, ..champion }, "W:WKa1,Kc1,Ke1:BKh8"), (false, true));
     }

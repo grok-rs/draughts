@@ -8,8 +8,8 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 /// A network, read when it is first asked for. It stays for the requests that
-/// come after in the same instance, the only thing that does: all else that a
-/// search works with is made anew, so no answer depends on those before it.
+/// come after in the same instance, and so do some engines, see `KEPT`. No answer
+/// depends on those before it.
 struct Net {
     bytes: &'static [u8],
     read: OnceLock<Arc<Network>>,
@@ -30,7 +30,7 @@ impl Net {
 }
 
 static NET: Net = Net::new(include_bytes!("../../../shashki/nets/web-champion.bin"));
-/// For endings that one side should win: it says how long that takes.
+/// For endings: it says whether one side wins, and how long that takes.
 static ENDINGS: Net = Net::new(include_bytes!("../../../shashki/nets/web-endings.bin"));
 /// Champions 1 to 5.
 static OLDER: [Net; 5] = [
@@ -74,8 +74,21 @@ static BOTS: [Bot; 9] = [
     Bot { net: Some(&NET), nodes: 100_000, style: Style::Champion6 },
 ];
 
+/// What an engine was made with: its network, whether it has the one for endings
+/// too, its style, and `pace`.
+type Kind = (Option<*const Net>, bool, Style, bool);
+/// What champion 6 needs on the front page: with a single move or a choice, and
+/// with the network for endings or without. Each takes 6 or 8 MB.
+const MOST_KEPT: usize = 4;
+
 const SIZE: usize = 32768;
 thread_local! {
+    /// Engines of earlier requests, the one asked last at the end. `new_game` empties
+    /// all that an answer could depend on. What the networks said about boards stays,
+    /// for that is always true, and questions about one game meet many of the same
+    /// boards: 5 to 25% less work, more where both sides of a game are asked about.
+    /// The bots before champion 5 remember nothing of the kind, so they are not here.
+    static KEPT: RefCell<Vec<(Kind, Engine)>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<[u8;SIZE]> = const { RefCell::new([0;SIZE]) };
     static OUTPUT: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -156,41 +169,58 @@ fn replay(request: &str) -> Option<(Vec<Position>, Vec<Move>)> {
 fn search(start: Position, moves: &[Move], net: Option<&'static Net>, style: Style, nodes: u64) -> Option<Info> {
     let mut params = Params::default();
     let mut end_network = None;
+    let mut choice = true;
     if style == Style::Champion6 {
         let p = moves.iter().fold(start, |p, &m| p.make(m));
         // With `pace` a search ends at depth 1 when there is one move. That is
         // enough to play it, but Explore needs its score: a sacrifice that wins
         // would read as a loss.
-        let choice = p.legal_moves().len() > 1;
+        choice = p.legal_moves().len() > 1;
         params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
-        // Only an ending with a weaker side asks it, so the others need not wait
-        // for it.
-        if weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
+        // Only endings of up to five pieces ask it, and of six with a weaker
+        // side, so the others need not wait for it.
+        if p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
             end_network = Some(ENDINGS.get()?);
         }
     }
-    let network = match net {
-        Some(net) => Some(net.get()?),
-        None => None,
+    let kind = (net.map(std::ptr::from_ref), end_network.is_some(), style, choice);
+    let kept = KEPT.with_borrow_mut(|all| all.iter().position(|(k, _)| *k == kind).map(|i| all.remove(i).1));
+    let mut engine = if let Some(mut engine) = kept {
+        engine.new_game();
+        engine
+    } else {
+        let network = match net {
+            Some(net) => Some(net.get()?),
+            None => None,
+        };
+        Engine::new(&Options {
+            network,
+            end_network,
+            end_scale: Scale { cap: 110, ..Scale::default() },
+            end_weaker: true,
+            end_stronger: true,
+            // Three kings win sooner by the network than by Petrov's triangle.
+            end_triangle: false,
+            params,
+            threads: 1,
+            hash_kb: 4096,
+            endgame: style != Style::Plain,
+            ..Options::default()
+        })
+        .ok()?
     };
-    let mut engine = Engine::new(&Options {
-        network,
-        end_network,
-        end_scale: Scale { cap: 110, ..Scale::default() },
-        end_weaker: true,
-        end_stronger: true,
-        // Three kings win sooner by the network than by Petrov's triangle.
-        end_triangle: false,
-        params,
-        threads: 1,
-        hash_kb: 4096,
-        endgame: style != Style::Plain,
-        ..Options::default()
-    })
-    .ok()?;
     engine.set_position(start, moves);
-    Some(engine.go(&Limits::nodes(nodes), |_| {}))
+    let info = engine.go(&Limits { until_won: true, ..Limits::nodes(nodes) }, |_| {});
+    if style != Style::Plain {
+        KEPT.with_borrow_mut(|all| {
+            if all.len() == MOST_KEPT {
+                all.remove(0);
+            }
+            all.push((kind, engine));
+        });
+    }
+    Some(info)
 }
 
 fn solve(request: &str, nodes: u32) -> Option<String> {
@@ -253,7 +283,7 @@ mod tests {
     fn found(options: &Options, fen: &str, nodes: u64) -> String {
         let (p, mut engine) = (fen.parse::<Position>().unwrap(), Engine::new(options).unwrap());
         engine.set_position(p, &[]);
-        let info = engine.go(&Limits::nodes(nodes), |_| {});
+        let info = engine.go(&Limits { until_won: true, ..Limits::nodes(nodes) }, |_| {});
         format!("{}\n{}\n{}", p.move_text(info.best().unwrap()), info.depth, info.nodes)
     }
 

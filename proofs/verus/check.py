@@ -270,6 +270,7 @@ BUGS = [
     ("game.rs", "material(&history[n - 2 - unchanged])", "material(&history[n - 1 - unchanged])", "the unchanged count starts at the last position"),
     ("game.rs", "if p.quiet_plies >= DRAW_PLIES {", "if p.quiet_plies > DRAW_PLIES {", "one king move too many"),
     ("game.rs", "moves_in(history, mover, true) >= 5", "moves_in(history, mover, true) >= 4", "four moves in the five-move ending"),
+    ("game.rs", "total(&history[n - 1 - k]) == pieces", "total(&history[n - 1 - k]) >= pieces", "the moves before a capture count"),
     ("game.rs", "if history[n - 1 - k].side == side {", "if history[n - 1 - k].side != side {", "the lone king's moves are counted"),
     ("game.rs", "wk >= 3 && b == 1 && bk == 1", "wk >= 2 && b == 1 && bk == 1", "two kings count as three"),
     ("game.rs", "lone_limit(w, b, wk, bk, p.board.black & MAIN_ROAD != 0)", "lone_limit(w, b, wk, bk, p.board.white & MAIN_ROAD != 0)", "the long diagonal is looked for on the wrong side"),

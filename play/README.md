@@ -34,6 +34,10 @@ counting the move itself: it takes at most that many. A win known only from the 
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
 the line that the search expects after it. *Delete from here* removes a move and all that follows it.
 
+Loading the page again keeps the game in its tab: the moves and notes, the place in it, the side below and who plays, and the
+computer goes on if it was its turn. *New game* forgets it. Exploring is off then, and of several games in a file only the
+open one stays.
+
 *Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
 the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
 same for every move not already shown as a win or a loss, for up to 3 seconds each, until the position is left: ✓ marks
@@ -53,7 +57,9 @@ back. A screen reader says these squares, and what the computer played.
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
 without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is
 possible. Every move is checked by the engine; a game with an impossible move is read up to that move.
-`node play/test_notation.mjs` tests the reading and writing.
+A position may have its squares in letters or in numbers with ranges, as in `W:W21-32:B1-12`, small letters, spaces, and either side
+first: in Import, in the header of a game, in the editor and in the search of the puzzles alike. Long dashes and Cyrillic letters
+that look like Latin ones count as what they look like, except in comments. `node play/test_notation.mjs` tests the reading and writing.
 
 *Copy image* copies the position as a picture. *Share moves* takes the current line from one move to another, seen from the
 side that is at the bottom of the board; *From move* begins with the move after the position on the board. *Copy GIF link*
