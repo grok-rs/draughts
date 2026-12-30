@@ -10,7 +10,7 @@ yet with a number. It works in shifts of half an hour, each with another seed. `
 before it begins: what stops one costs only that shift, and a session that is started again in the same folder goes on with
 the next. A session that Kaggle ends leaves no output, so it finishes before that.
 
-Then `puzzles join puzzles/collection.jsonl new.jsonl` proves the puzzles that are wanted once more and takes them into the
+Then `puzzles join puzzles/collection.jsonl new.jsonl --network FILE` proves the puzzles that are wanted once more and takes them into the
 collection.
 
 It needs only the sources, which travel in the script, and champion 6, which is public: no hub, no secret.

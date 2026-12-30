@@ -394,13 +394,14 @@ impl Judge {
         let each = how.nodes / left.len() as u64 + 100;
         left.into_iter().min_by_key(|next| {
             self.engine.set_position(position(next, Color::White), &[]);
-            let score = self.engine.go(&Limits::nodes(each), |_| ()).score;
+            let info = self.engine.go(&Limits::nodes(each), |_| ());
+            self.prover.looks += info.nodes;
             let new = moves_of_white(next)
                 .iter()
                 .map(|&w| next.make::<White>(w))
                 .filter(|f| !inside.contains(f) && !self.prover.safe.contains(f) && self.table_win(f, Color::Black).is_none())
                 .count();
-            score + how.tightness * new as i32
+            info.score + how.tightness * new as i32
         })
     }
 }

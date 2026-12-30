@@ -102,7 +102,8 @@ target/release/puzzles fill --types "lock, quiet move + king given" --kings no -
 target/release/puzzles fill --types "zugzwang" --network ../shashki/nets/champion.bin --minutes 10 --threads 8 --out zugzwang.jsonl
 target/release/puzzles fill --hard 0.1 --quiet 0.9 --floor 10 --network ../shashki/nets/champion.bin --minutes 10 --threads 8 --out hard.jsonl
 target/release/puzzles rate new.jsonl --network ../shashki/nets/champion.bin
-target/release/puzzles join collection.jsonl new.jsonl --floor 50 --ceiling 500
+target/release/puzzles check new.jsonl --collection collection.jsonl --network ../shashki/nets/champion.bin --out good.jsonl
+target/release/puzzles join collection.jsonl new.jsonl --floor 50 --ceiling 500 --network ../shashki/nets/champion.bin
 target/release/puzzles solve "W:Wb4,g5,f6,h6:Bb2,d2,d4,e5,b6,d6,f8"
 target/release/puzzles solve "W:Wb2,e5:Bb4,h6" e5-f6 h6-g5 f6:h4 b4-a3 b2-c3 a3-b2 c3:a1
 cargo test --release
@@ -118,10 +119,33 @@ or all, as some or all of the types need it. In `--types` a comma separates wish
 has to have together. At the end it lists how many families each type has and, in brackets, how many lives were spent on
 it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it stops.
 
+`check` judges puzzles from anybody. It needs only the position and the moves, and believes nothing else in the file:
+
+```
+{"fen":"W:Wa1,c1,...","moves":["g3-f4","e5:g3",...],"by":"octocat","source":"program","found":"a note"}
+```
+
+`by` (a name on GitHub), `source` (`program` or `person`) and `found` may be left out. The lines of `fill`, `harden` and the
+collection can be read, too. For each puzzle it says whether there is one solution, whether it is hard, and whether it is new, and
+why not:
+
+```
+new.jsonl:1  W:Wa1,c1,e1,g1,a3,g3,c5,g5:Bb2,f2,h2,c3,e3,b4,a5,e5,d6,e7
+one solution   yes, proved with 6383 positions
+hard           yes: rating 2251
+new            no: the same as 53
+```
+
+New means that `join` would find a place for it, next to the collection and to the good ones before it in the files. `--out` writes
+what is proved, hard and new. The status is 0 if that is everything, and 1 if not. For one puzzle the engine looks at 400 million
+positions at most; no puzzle here needs half of that. With the same tables the answers are the same, with any number of
+threads. It does not look for spare pieces, nor for a known puzzle that begins some moves later. See
+[#141](https://github.com/grok-rs/draughts/issues/141).
+
 `join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type
 gets its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
 difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof is named
-and left out. All need a rating. The collection only grows, and what is in it stays as it is. One program at a time can
+and left out. It works out all ratings itself, so it needs `--network`. The collection only grows, and what is in it stays as it is. One program at a time can
 write to a file.
 
 `solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
@@ -133,7 +157,9 @@ solution all the same. Of 300 boards from games nine in ten had an answer within
 
 The `rating` comes from the first look of champion 6 at every move, the pieces given and the answers that Black has
 (`rating.rs`). On 170 puzzles that people had rated by solving them it was wrong by 260 points on average, so take it as
-a rough order. Without `--network` the field is missing, and `rate` adds it.
+a rough order. It counts the solution up to the first zugzwang only: the solver has seen everything then, and the line could
+go on for as long as one likes. The puzzles up to number 3,616 are older than this rule: 145 of the 431 that count as hard would
+have less than 2,100 by it, and keep the rating they have. Without `--network` the field is missing, and `rate` adds it.
 
 `harden` starts from puzzles in files and makes them harder for an engine instead of more beautiful. It counts the
 positions that the engine has to look at before it sees the win, the least of two evaluations. A piece may then stay

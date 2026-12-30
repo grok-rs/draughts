@@ -6,6 +6,7 @@ pub mod collection;
 pub mod compose;
 pub mod fill;
 pub mod json;
+pub mod offer;
 pub mod proof;
 pub mod quiet;
 pub mod random;
