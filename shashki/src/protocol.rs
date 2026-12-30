@@ -230,14 +230,7 @@ impl Session {
             "threads" => self.options.threads = number()?.clamp(1, 256),
             "tables" => self.options.tables = path().map(Tables::open).transpose()?.map(Arc::new),
             "evalfile" => self.options.network = path().map(Network::load).transpose()?.map(Arc::new),
-            // `nets/champion.bin` stands for itself, `nets/champion-endings.bin` and the settings of champion 6.
-            "champion" => {
-                let main = std::path::PathBuf::from(&value);
-                let stem = main.file_stem().unwrap_or_default().to_string_lossy();
-                let endings = main.with_file_name(format!("{stem}-endings.bin"));
-                let (network, endings) = (Arc::new(Network::load(&main)?), Arc::new(Network::load(endings)?));
-                self.options = std::mem::take(&mut self.options).champion6(network, endings);
-            }
+            "champion" => self.options = champion(self.options.clone(), &value)?,
             "endfile" => self.options.end_network = path().map(Network::load).transpose()?.map(Arc::new),
             "endpieces" => self.options.end_pieces = number()?.clamp(1, 24) as u32,
             "endbase" => self.options.end_scale.base = scale()?,
@@ -287,6 +280,14 @@ impl Session {
         let thinker = self.thinker.get_or_insert_with(Thinker::start);
         thinker.jobs.send(job).map_err(|_| "the search thread is gone".into())
     }
+}
+
+/// `nets/champion.bin` stands for itself, `nets/champion-endings.bin` and the settings of champion 6.
+pub fn champion(options: Options, file: &str) -> std::io::Result<Options> {
+    let main = std::path::Path::new(file);
+    let stem = main.file_stem().unwrap_or_default().to_string_lossy();
+    let endings = main.with_file_name(format!("{stem}-endings.bin"));
+    Ok(options.champion6(Network::load(main)?.into(), Network::load(endings)?.into()))
 }
 
 fn parse_limits(args: &[&str], side: Color) -> Result<Limits, String> {
