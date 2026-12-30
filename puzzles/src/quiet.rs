@@ -29,8 +29,10 @@ const FINALE: u32 = 14;
 const CROWDED: u32 = 20;
 /// Lines with a lower rating are left alone.
 const EASY: f64 = 1_800.0;
-/// Zugzwangs that a composer goes back from.
+/// Zugzwangs from a garden that a composer goes back from, and so many also if they were used before: to grow a garden takes
+/// as long as two or three visits, and a second visit gives about half as much as the first.
 const ROOTS: usize = 40;
+const FEW: usize = 5;
 /// Puzzles from one of them.
 const VARIATIONS: usize = 3;
 /// So many pieces make a puzzle worth having also if the last move is its only quiet one.
@@ -108,7 +110,7 @@ pub struct Composer {
     spoiler: [usize; 2],
     rater: Rater,
     /// Zugzwangs to go back from, the best last.
-    roots: Vec<Board>,
+    pub(crate) roots: Vec<Board>,
 }
 
 impl Composer {
@@ -124,8 +126,9 @@ impl Composer {
         }
     }
 
-    /// Begins with other zugzwangs. The same seed gives the same ones, on any machine.
-    pub fn begin(&mut self, seed: u64, late: &dyn Fn() -> bool) {
+    /// Begins with other zugzwangs, new ones as long as the garden has some: `visits` says how often a composer has gone back
+    /// from one. The same seed and the same visits give the same ones, on any machine.
+    pub fn begin(&mut self, seed: u64, visits: &dyn Fn(&Board) -> u32, late: &dyn Fn() -> bool) {
         self.random = Random(seed);
         self.look.set_clear(CLEAR);
         self.roots.clear();
@@ -137,9 +140,13 @@ impl Composer {
                 return;
             }
         }
-        for f in garden.harvest() {
-            if self.roots.len() < ROOTS && self.roots.iter().all(|r| differ(r, &f.board) > 4) {
-                self.roots.push(f.board);
+        let mut all: Vec<(u32, Board)> = garden.harvest().into_iter().map(|f| (visits(&f.board), f.board)).collect();
+        // Of those with as many visits the best stays first.
+        all.sort_by_key(|x| x.0);
+        for (n, b) in all {
+            let most = if n == 0 { ROOTS } else { FEW };
+            if self.roots.len() < most && self.roots.iter().all(|r| differ(r, &b) > 4) {
+                self.roots.push(b);
             }
         }
         self.roots.reverse();
@@ -606,6 +613,24 @@ mod tests {
         let whole = c.main_line(line[..2].to_vec()).unwrap();
         assert!(whole.len() > 2 && whole[..2].iter().zip(&line).all(|(x, y)| x.white == y.white));
         assert!(c.look.is_zugzwang(&end_of(&whole), true) && c.checker.whole(&whole).is_some());
+    }
+
+    /// The same garden gives others when it is asked again, and a few of the old ones when nothing is new.
+    #[test]
+    fn a_garden_gives_what_is_new() {
+        let Some(tables) = tables(4) else { return };
+        let roots = |visits: &dyn Fn(&Board) -> u32| {
+            let mut c = Composer::new(tables.clone(), None);
+            c.begin(1, visits, &|| false);
+            c.roots
+        };
+        let first = roots(&|_| 0);
+        let once = |b: &Board| first.contains(b) as u32;
+        let second = roots(&once);
+        assert!(first.len() > FEW && second.len() > FEW && !second.iter().any(|b| first.contains(b)));
+        let third = roots(&|b| 2 - once(b));
+        assert!(third.len() == FEW && third.iter().all(|b| first.contains(b)));
+        assert_eq!(roots(&|_| 0), first);
     }
 
     /// Goes back from a few zugzwangs and proves what comes out once more, with nothing remembered.

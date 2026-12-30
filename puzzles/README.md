@@ -62,7 +62,8 @@ Hard strikes:
 
 Quiet play:
 
-1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move.
+1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move. Those
+   that quiet play has used before come up again and again, and give little the next time. So the others come first.
 2. `quiet.rs` goes back from there over quiet moves, captures and crownings, as long as no other white move wins and every
    other answer of Black loses. The most promising line goes back next, and each step is proved before the steps that
    come before it are tried. A line that is a puzzle on a full board gets much more time for its proof.
@@ -116,7 +117,10 @@ is the share of the lives of composers for hard strikes: a fifth without `--type
 puzzles only. `--quiet` is the share of the other lives for quiet play: half without `--types`, and with it nothing, half
 or all, as some or all of the types need it. In `--types` a comma separates wishes, and a plus joins types that one puzzle
 has to have together. At the end it lists how many families each type has and, in brackets, how many lives were spent on
-it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it stops.
+it. The same seed with one thread composes the same puzzles in the same order from the same files, and only the clock decides
+where it stops. The zugzwangs that quiet play has used are in a file beside the other, with `.roots` after its name, so that
+`fill` begins with others when it goes on. With those of 1,260 gardens in it, quiet play found 90 puzzles that the collection
+did not have, and 45 without it (20 seeds, 27 minutes each way). If the file is lost, only time is lost with it.
 
 `join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type
 gets its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
