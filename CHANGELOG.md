@@ -6,14 +6,15 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+Nothing at the moment.
+
+## 30 December 2026
+
 - **Puzzles:** a puzzle that somebody has offered names who that was (#141).
 - **Explore:** on a phone held upright the board and the buttons for going back and forward stay in sight above the possible
   moves (#91).
 - **Explore:** on the website the estimates of a position come in little more than half the time, with one request instead
   of two for each move. Stepping through a game quickly no longer comes near the limit of requests (#90).
-
-## 30 December 2026
-
 - **Board:** loading the page again keeps the game, with its variations and notes, and the computer goes on if it was its turn. It
   stays in its tab until *New game* (#86).
 - **Board:** *Take back*, *‹*, the left arrow and *Delete from here* no longer lead one decision too far back while a move is on its
