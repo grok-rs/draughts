@@ -38,6 +38,9 @@ FILES = {
     "/types.js": ("types.js", "text/javascript"),
     "/composer.js": ("composer.js", "text/javascript"),
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
+    "/explorer.js": ("explorer.js", "text/javascript"),
+    "/explorer.wasm": ("wasm/explorer/target/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
+    "/explorer-plain.wasm": ("wasm/explorer/target/plain/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/i18n.js": ("i18n.js", "text/javascript"),
     "/words.js": ("words.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
@@ -45,6 +48,9 @@ FILES = {
     "/gif.js": ("gif.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
+# The networks of the analysis in the browser, by the name that lab.py gives them or by that of networks.py.
+for path, other in (("champion.bin", "web-champion.bin"), ("champion-endings.bin", "web-endings.bin")):
+    FILES["/" + path] = ("../shashki/nets/" + (path if (SHASHKI / "nets" / path).exists() else other), "application/octet-stream")
 FEN = re.compile(r"[WB]:W[Ka-h1-8,]*:B[Ka-h1-8,]*")
 MOVE = re.compile(r"[a-h][1-8]([-:][a-h][1-8])+")
 WRITTEN = re.compile(r"#[1-9]\d{0,2}|[a-h][1-8]?([a-h][1-8]){1,12}")
@@ -294,7 +300,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(404, "text/plain", b"not built")
         # The name of a file is no text to translate, so it stands apart from the word before it.
         page = (HERE / name).read_bytes().replace(b"{{OPPONENT}}", self.server.opponent.replace("network ", "network</span> <span>").encode())
-        self.answer(200, kind if kind == "application/wasm" else kind + "; charset=utf-8", page)
+        page = page.replace(b"{{CHAMPION}}", b"champion.bin")
+        self.answer(200, kind + ("" if kind in ("application/wasm", "application/octet-stream") else "; charset=utf-8"), page)
 
     def do_POST(self):
         if not self.local() or self.headers.get("Content-Type") != "application/json":

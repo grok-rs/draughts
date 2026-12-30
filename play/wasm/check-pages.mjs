@@ -373,7 +373,15 @@ try {
     later = 4 * 60_000; await text("#yes", "Claim the win"); await wait(500);  // a button that has just changed takes no press, see `dealt` in online.js
     await press("#yes"); await text("#status", "You win!");
   });
-  console.log(`Passed a game against the computer with a GIF, puzzles, their library, the composer and a game against a bot, in ${((Date.now() - began) / 1000).toFixed(0)} s.`);
+  // The analysis works in a browser, too: check-explorer.mjs has more of it. The first question comes before the files are there.
+  for (const query of ["?table=16", "?table=16&slices&plain"]) await page("/", async ({run, until}) => {
+    await run(`globalThis.said = []; globalThis.explorer = new Worker("/explorer.js${query}"); explorer.onmessage = ({data}) => said.push(data);
+      explorer.postMessage({type: "analyse", id: 1, fen: "W:Wa1,a3,a5,c1,e3,f4,g3,h2,g1:Ba7,b8,c7,e7,g7,h8,h6,d2", moves: ["g1-f2", "d2-e1"], lines: 3})`);
+    await until("the winning move", 'said.some(m => m.type === "info" && m.lines.length === 3 && m.lines[0].move === "c1-b2" && m.lines[0].score > 100)');
+    await run('explorer.postMessage({type: "stop"})'); await until("a stop", 'said.at(-1).done === "stopped"');
+    assert.deepEqual(await run('said.filter(m => m.type === "error")'), []); await run("explorer.terminate()");
+  });
+  console.log(`Passed a game against the computer with a GIF, puzzles, their library, the composer, the analysis and a game against a bot, in ${((Date.now() - began) / 1000).toFixed(0)} s.`);
 } finally {
   browser.removeAllListeners("exit");
   const gone = new Promise(done => browser.once("exit", done)); tell("Browser.close").catch(() => {}); setTimeout(() => browser.kill("SIGKILL"), 5000).unref(); await gone;

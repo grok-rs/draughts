@@ -52,7 +52,7 @@ for (const name of pages) standing(source(name)).forEach(use);
 const servers = {
   "wasm/game.mjs": /(?:new Error\(|error: ?|source: ?)"([^"]+)"/g, "wasm/bots.mjs": /(?:name|about): "([^"]+)"/g,
   "wasm/rooms.mjs": /(?:\bno\(|TOO_MUCH = |\? |: )"([A-Z][^"]* [^"]*\.)"/g, "wasm/online.mjs": /(?:error|new Error\()[: ]*"([^"]+)"/g,
-  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
+  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "explorer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
 };
 const INNER = /^(There is no such bot|Written without|Unknown endpoint)$/;
 for (const [name, form] of Object.entries(servers)) for (const [, text] of source(name).matchAll(form)) if (!INNER.test(text)) use(text);
@@ -76,7 +76,7 @@ assert.equal(say("uk", "Something new"), "Something new"); assert.equal(say("ru"
 delete WORDS["{n} {n|game|games} by {who}"];
 
 // Words that nothing uses any more. A few texts are put together by the servers, and some come from the browser or the engine.
-const everything = [...pages, ...scripts, "composer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
+const everything = [...pages, ...scripts, "composer.js", "explorer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
   "../collect/publish.py"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
 const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^info string/;
 for (const key of Object.keys(WORDS)) if (!used.has(key) && !MADE.test(key) && !everything.includes(key) && !everything.includes(key.replace(/##.*/, "").replaceAll('"', '\\"'))) wrong(key, "Not used");

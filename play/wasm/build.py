@@ -7,6 +7,7 @@ networks.py downloads the public files. With --stand-ins champion 5 plays for ch
 every legal move. Such a build is good for all checks, but not for people: its vercel.json makes every deployment fail.
 """
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -50,9 +51,11 @@ def build(stand_ins=False):
     own = {k: v for k, v in os.environ.items() if k not in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS')}
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release',
                     '--target', 'wasm32-unknown-unknown'], cwd=HERE, check=True, env=own)
-    # The composer of puzzles goes to the browser, so its messages must not name folders of this machine, wherever this one is.
-    subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown'],
-                   cwd=HERE/'composer', check=True, env=dict(os.environ, RUSTFLAGS=f'--remap-path-prefix={Path.home()}=. --remap-path-prefix={PLAY.parent}=.'))
+    # What goes to the browser must not name folders of this machine in its messages, wherever this one is. The module that analyses
+    # is there twice, see explorer/.cargo/config.toml: these flags take the place of those.
+    for crate, features, target in [('composer','','target'), ('explorer','-C target-feature=+simd128,+relaxed-simd ','target'), ('explorer','-C target-feature=+simd128 ','target/plain')]:
+        subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '--target-dir', target],
+                       cwd=HERE/crate, check=True, env=dict(os.environ, RUSTFLAGS=f'{features}--remap-path-prefix={Path.home()}=. --remap-path-prefix={PLAY.parent}=.'))
     shutil.rmtree(OUT/'public', ignore_errors=True)  # all of it is served, so nothing of an older build may stay
     for folder in ('api','public','private'):
         (OUT/folder).mkdir(parents=True, exist_ok=True)
@@ -65,6 +68,19 @@ def build(stand_ins=False):
         data = {} if stand_ins and asset == 'book' else json.loads(source.read_text())
         (OUT/folder/f'{asset}.json').write_text(json.dumps(data, separators=(',',':')))
     shutil.copyfile(HERE/'composer/target/wasm32-unknown-unknown/release/composer.wasm', OUT/'public/composer.wasm')
+    # The analysis fetches its module and the networks once: the name of each has a part of its hash, so a browser may keep it for good.
+    explorer = (PLAY/'explorer.js').read_text()
+    assert explorer.count('{{CHAMPION}}') == 1, 'explorer.js: {{CHAMPION}}'
+    explorer = explorer.replace('{{CHAMPION}}', release['name'])
+    # No server packs a network by itself, and packed they have a fifth less.
+    for asset, name, content in [('/explorer.wasm','explorer.wasm',(HERE/'explorer/target/wasm32-unknown-unknown/release/explorer.wasm').read_bytes()),
+                                 ('/explorer-plain.wasm','explorer-plain.wasm',(HERE/'explorer/target/plain/wasm32-unknown-unknown/release/explorer.wasm').read_bytes()),
+                                 ('/champion.bin','champion.bin.gz',gzip.compress(net.read_bytes(),9,mtime=0)),
+                                 ('/champion-endings.bin','champion-endings.bin.gz',gzip.compress((net.parent/'web-endings.bin').read_bytes(),9,mtime=0))]:
+        assert explorer.count(f'"{asset}"') == 1, asset
+        explorer = explorer.replace(f'"{asset}"', f'"/{name}?{hashlib.sha256(content).hexdigest()[:12]}"')
+        (OUT/'public'/name).write_bytes(content)
+    (OUT/'public/explorer.js').write_text(explorer)
     (OUT/'public/library').mkdir()
     for name, content in library.files(library.sources()).items():
         (OUT/f'public/library/{name}.json').write_text(json.dumps(content, separators=(',',':')))
@@ -99,6 +115,8 @@ def build(stand_ins=False):
     # Vercel compresses JSON by itself, and a browser asks each time whether a file has changed. A part of the puzzles hardly ever
     # does, so it is kept for a day; puzzles.js asks again for one that it misses.
     config['headers'] = [dict(source='/library/:part(\\d+).json', headers=[dict(key='Cache-Control', value='public, max-age=86400')])]
+    config['headers'] += [dict(source='/'+name, headers=[dict(key='Cache-Control', value='public, max-age=31536000, immutable')])
+                          for name in ('explorer.wasm','explorer-plain.wasm','champion.bin.gz','champion-endings.bin.gz')]
     if stand_ins:
         config = {**REFUSED, **config}
         subprocess.run(['node', HERE/'stand-in-book.mjs'], check=True)

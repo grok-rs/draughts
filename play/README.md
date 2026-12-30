@@ -112,6 +112,19 @@ gets its place in that list, from 1. The local page needs `python3 play/wasm/bui
 `node play/test_puzzles.mjs` compares every filter with a plain count, and tests addresses, progress and the search. It fails
 when the crate in `puzzles` has a type without a name and a meaning in `types.js`, and `test_words.mjs` when a language lacks them.
 
+## Analysis in the browser
+
+[`explorer.js`](explorer.js) is a worker that analyses a position for as long as somebody looks at it: the best moves, each with its value and
+its whole line, deeper and deeper, until it is stopped or every line leads to the end of the game. It says at its top what the page and it tell
+each other. The search is that of `shashki` as WebAssembly, `wasm/explorer`, and the two networks of the champion are files beside it:
+7.6 MB to load, once. The server has no part in it. No page asks it yet.
+
+A worker hears nothing while it computes. So the search asks every 15 ms whether to go on: Chrome suspends the module for that, and a browser that
+cannot gets the search in slices. Three lines cost about two and a half times the positions of one, all lines six times. The work of one position stays in one worker: workers that
+share out the first moves are no faster, and memory that they share needs a standard library of Rust that is built for it.
+
+`python3 play/wasm/build.py` makes both modules, for `play.py` as well. `node play/wasm/check-explorer.mjs` tests the worker of the built site.
+
 ## Independent checks
 
 ```sh
@@ -217,6 +230,7 @@ node play/wasm/check-bots.mjs
 node play/wasm/check-online.mjs
 python3 play/wasm/check-native.py
 node play/wasm/check-pages.mjs
+node play/wasm/check-explorer.mjs
 node play/test_online.mjs
 node play/test_words.mjs
 node play/test_puzzles.mjs
