@@ -81,6 +81,10 @@ params! {
     /// With at most so many pieces on the board the estimate prunes less.
     /// 24 is always.
     soft_pieces: 0, 0..=24, 4;
+    /// 1: the search of an analysis, which finds sacrifices sooner and plays games
+    /// worse (see `search`). It asks the network for endings from every root,
+    /// whatever `Options::end_weaker` says.
+    analysis: 0, 0..=1, 1;
 }
 
 #[cfg(test)]

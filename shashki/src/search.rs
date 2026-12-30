@@ -21,6 +21,18 @@
 //! a win in 9 plies was still unseen after 15 plies of depth. With a network
 //! that knows how long an ending lasts it does reduce late moves: the depth is
 //! then worth more, 0.3 to 1.2 plies a game.
+//!
+//! An analysis (`Params::analysis`) is for a person who wants to know what is in
+//! a position, combinations above all. There a sacrifice is only seen to win
+//! when the search reaches the end of a long line in which one side has hardly
+//! a choice. So depth is given back where there are few moves (`credit`), and a
+//! quiet move that offers a piece which can be taken in one way is neither
+//! skipped nor reduced. In eight runs with noise the sacrifice of Boyko's problem
+//! (play/wasm/src/lib.rs) was found with 71,000 to 109,000 nodes. Without this it
+//! took 108,000 to 4 million, and three runs had not found it after 8 million.
+//! Ordinary moves get fewer nodes for it: an earlier version of this did as well
+//! on ordinary positions as with a third fewer nodes. So games are not played
+//! like that.
 
 use crate::bitboard::MAIN_ROAD;
 use crate::board::{Black, Board, Color, DRAW_PLIES, Position, Side, White};
@@ -310,6 +322,11 @@ struct Searcher<'a, E> {
     /// Late moves are reduced: also for the weaker side if a network knows how
     /// long the ending lasts.
     reducing: bool,
+    /// `Params::analysis`.
+    analysing: bool,
+    /// For an analysis, by ply: the quarters of a ply that `credit` has given on
+    /// the way there and that have not made a whole one yet.
+    quarters: [u8; MAX_PLY + 1],
 }
 
 impl<'a, E: Evaluator> Searcher<'a, E> {
@@ -317,6 +334,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let next_check = if main { CHECK_INTERVAL.min(budget.nodes) } else { STOP_INTERVAL };
         memory.killers = [[Move::NONE; 2]; MAX_PLY];
         let covered = shared.tables.map_or(0, Tables::max_pieces);
+        let analysing = memory.params.analysis != 0;
         Searcher {
             shared,
             table: shared.table,
@@ -332,6 +350,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             learning: false,
             white: true,
             reducing: true,
+            analysing,
+            quarters: [0; MAX_PLY + 1],
         }
     }
 
@@ -388,7 +408,8 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             }
             if let Some(pace) = &mut pace {
                 let limit = pace.after(nodes, list[0].mv, score, self.budget.nodes);
-                if limit == 0 || list.len() == 1 {
+                // A single move is played at once, but an analysis asks what it is worth.
+                if limit == 0 || list.len() == 1 && !self.analysing {
                     break;
                 }
                 self.budget.nodes = limit;
@@ -628,7 +649,12 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             table_move = mirror::index(b, &list, table_move);
         }
         self.memory.path[GAME_TAIL + ply] = *b;
-        let free = list.len() == 1 || !capturing && self.memory.eval.hemmed::<S>(b);
+        let mut free = list.len() == 1 || !capturing && self.memory.eval.hemmed::<S>(b);
+        if self.analysing {
+            let quarters = self.quarters[ply] + if free { 0 } else { credit(capturing, list.len()) };
+            free |= quarters >= 4;
+            self.quarters[ply + 1] = quarters % 4;
+        }
         let new_depth = if free { depth } else { depth - 1 };
         let mut extension = 0;
         if depth >= self.memory.params.singular_depth
@@ -685,23 +711,38 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let mut next = if AHEAD { self.child::<S>(second, &list, b, clock, inner) } else { child };
 
         loop {
+            let late = searched > 0 && best > -EVAL_LIMIT;
+            if late && futile <= alpha {
+                // True for all the other moves as well. An analysis goes on with
+                // the offers among them.
+                if !self.analysing || self.memory.eval.measured(b) {
+                    break;
+                }
+                let key = order.offer::<S>(child.order, &list, b);
+                if key == NO_KEY {
+                    break;
+                }
+                if key != child.order {
+                    child = self.child::<S>(key, &list, b, clock, inner);
+                    if AHEAD {
+                        next = self.child::<S>(order.below(key), &list, b, clock, inner);
+                    }
+                }
+            }
             let index = (child.order & 255) as usize;
             let m = list[index];
 
             let mut reduction = 0;
-            if searched > 0 && best > -EVAL_LIMIT {
-                if futile <= alpha {
-                    // True for all the other moves as well.
-                    break;
+            if late && reducing {
+                let params = &self.memory.params;
+                reduction = self.memory.reductions[depth.min(63) as usize][searched.min(63)] as i32;
+                if PV {
+                    reduction -= params.lmr_pv;
                 }
-                if reducing {
-                    let params = &self.memory.params;
-                    reduction = self.memory.reductions[depth.min(63) as usize][searched.min(63)] as i32;
-                    if PV {
-                        reduction -= params.lmr_pv;
-                    }
-                    reduction -= (self.memory.history.get::<S>(m) * params.lmr_history) >> 10;
-                    reduction = (reduction >> 10).clamp(0, (new_depth - 1).max(0));
+                reduction -= (self.memory.history.get::<S>(m) * params.lmr_history) >> 10;
+                reduction = (reduction >> 10).clamp(0, (new_depth - 1).max(0));
+                if self.analysing && reduction > 0 && offers::<S>(&child.board) {
+                    reduction = 0;
                 }
             }
             tried[searched].write(index as u8);
@@ -1212,6 +1253,26 @@ fn three_kings<S: Side>(b: &Board) -> bool {
     lone.count_ones() == 1 && lone & b.kings != 0 && (b.enemy::<S>() & b.kings).count_ones() >= 3
 }
 
+/// What an analysis gives back for a node with so many moves, in quarters of a ply.
+/// The numbers were chosen on 331 hard wins. With them alone the move that wins was
+/// found with 0.8 to 0.9 times the nodes, and seen to win with 0.85 times.
+#[inline(always)]
+const fn credit(capturing: bool, moves: usize) -> u8 {
+    match (capturing, moves) {
+        (false, 2) => 3,
+        (false, 3) | (true, 2) => 2,
+        (false, 4) => 1,
+        _ => 0,
+    }
+}
+
+/// Whether `S` has just offered a piece: the other side must take, in one way.
+#[inline(always)]
+fn offers<S: Side>(b: &Board) -> bool {
+    let mut list = MoveList::new();
+    has_capture::<S::Opp>(b) && captures::<S::Opp>(b, &mut list) && list.len() == 1
+}
+
 /// Whether `S` must take and is taken wherever it lands.
 fn retaken<S: Side>(b: &Board) -> bool {
     let mut list = MoveList::new();
@@ -1323,6 +1384,15 @@ impl Order {
         self.keys[index].write(NO_KEY);
         let largest = self.below(i32::MAX);
         (largest, self.below(largest))
+    }
+
+    /// The first key from this one on whose move offers a piece, or `NO_KEY`.
+    #[inline(never)]
+    fn offer<S: Side>(&self, mut key: i32, list: &MoveList, b: &Board) -> i32 {
+        while key != NO_KEY && !offers::<S>(&b.make::<S>(list[(key & 255) as usize])) {
+            key = self.below(key);
+        }
+        key
     }
 
     /// The largest key below `last`.

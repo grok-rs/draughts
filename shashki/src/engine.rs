@@ -144,7 +144,8 @@ impl Options {
 
     /// Which searches ask `end_network`.
     fn who(&self) -> Who {
-        Who { by_triangle: self.end_triangle && self.endgame, weaker: self.end_weaker, stronger: self.end_stronger }
+        let weaker = self.end_weaker && self.params.analysis == 0;
+        Who { by_triangle: self.end_triangle && self.endgame, weaker, stronger: self.end_stronger }
     }
 }
 

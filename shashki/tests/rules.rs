@@ -1,6 +1,7 @@
 //! Rule by rule: positions with all their legal moves.
 
 use shashki::board::Position;
+use shashki::game::result;
 use std::collections::BTreeSet;
 
 #[track_caller]
@@ -74,6 +75,32 @@ fn promotion_ends_a_quiet_move_but_not_a_capture() {
     let p: Position = "W:Wb6:Bc7,e7,h8".parse().unwrap();
     let m = p.parse_move("b6:d8:f6").unwrap();
     assert_eq!(p.make(m).to_string(), "B:WKf6:Bh8");
+}
+
+/// A problem by Sergey Boyko, https://64-100.com/kudesnik-kombinatsiy: a game that the engine did not win from it, to its end by the
+/// rule of five moves, and the way to win.
+#[test]
+fn a_game_and_the_win_that_it_missed() {
+    let start = "W:Wa1,c1,g1,h2,a3,e3,g3,f4,a5:Bd2,h6,a7,c7,e7,g7,b8,h8";
+    let play = |line: &str| {
+        let mut game = vec![start.parse::<Position>().unwrap()];
+        for text in line.split_whitespace() {
+            assert_eq!(result(&game), None, "before {text}");
+            let p = game.last().unwrap();
+            let m = p.parse_move(text).unwrap();
+            assert_eq!(p.move_text(m), text);
+            game.push(p.make(m));
+        }
+        (game.last().unwrap().to_string(), result(&game))
+    };
+    let game = "g1-f2 d2-e1 f4-g5 h6:f4:d2 c1:e3 e1-c3 a3-b4 c3-f6 e3-d4 f6:b2 a1:c3 g7-f6 g3-h4 e7-d6 c3-d4 a7-b6 b4-c5 d6:b4 a5:c3
+        h8-g7 h2-g3 c7-d6 g3-f4 g7-h6 c3-b4 b6-a5 d4-c5 a5:c3 c5:e7:g5 c3-b2 g5-f6 b2-c1 f4-g5 h6:f4 h4-g5 f4:h6 f6-e7 c1-d2 e7-d8
+        d2-c3 f2-e3 c3-b4 d8-h4 b4-a5 e3-f4 a5-c3 h4-e1 c3-a1 e1-h4 a1-d4 h4-d8 d4-c3 d8-a5 c3-g7 a5-e1 g7-f6 e1-b4 f6-b2 b4-e1 b2-a3
+        e1-g3 a3-b4 g3-h2 b4-e7 h2-g1 e7-d8 g1-f2 d8-c7 f2-g3 h6-g5 f4:h6 c7:h2 h6-g7 h2-d6 g7-f8 d6-a3 f8-g7 a3-e7 g7-f8 e7-f6 f8-c5
+        f6-d8 c5-a3 b8-a7";
+    assert_eq!(play(game), ("W:WKa3:Ba7,Kd8".into(), Some("five-move ending")));
+    let win = "g1-f2 d2-e1 c1-b2 c7-b6 a5:c7 b8:d6 f4-e5 d6:f4:d2 g3-h4 e1:g3 h2:f4 e7-f6";
+    assert_eq!(play(win), ("W:Wa1,b2,a3,f4,h4:Bd2,f6,h6,a7,g7,h8".into(), None));
 }
 
 #[test]

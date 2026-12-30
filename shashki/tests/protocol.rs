@@ -110,9 +110,11 @@ fn options_reach_the_search() {
     // The stronger side is to move.
     let ending = ("W:WKa1,Kc1,c3:BKh8,h6", 8);
     type Change<'a> = &'a dyn Fn(&mut Options);
-    let steps: [(&str, &str, (&str, u32), Change); 7] = [
+    let steps: [(&str, &str, (&str, u32), Change); 9] = [
         ("Hash", "1", full, &|o| o.hash_kb = 1 << 10),
         ("soft_pieces", "24", full, &|o| assert!(o.params.set("soft_pieces", 24))),
+        ("Analysis", "1", full, &|o| assert!(o.params.set("analysis", 1))),
+        ("Analysis", "0", full, &|o| assert!(o.params.set("analysis", 0))),
         ("EvalFile", &main, ending, &|o| o.network = Some(network.clone())),
         ("EndFile", &ends, ending, &|o| o.end_network = Some(end_network.clone())),
         ("EndWeaker", "true", ending, &|o| o.end_weaker = true),

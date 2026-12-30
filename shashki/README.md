@@ -42,6 +42,9 @@ Champion 6 is two networks and some settings, and one option loads it all: `seto
 Champion 6.1 has another first network, `champion6.1.bin`, with the same second one and the same settings.
 It takes `champion-endings.bin` from beside that file. By hand it is `EvalFile`, `EndFile`, `EndCap` 110, `EndWeaker` true,
 `EndStronger` true, `EndTriangle` false, `Endgame` true, `pace` 1 and `soft_pieces` 24. As a library: `Options::champion6`.
+
+To look at a position and not to play a game, add `setoption name analysis value 1`: sacrifices that win are found sooner, but
+games are played worse, about as with a third fewer nodes.
 A side that wins an ending of up to five pieces learns from move to move, so keep the engine for the whole game: with a new one
 for every move it let 29 of 1,040 wins go instead of 11, and won 2.2 half-moves later (25,000 nodes).
 
