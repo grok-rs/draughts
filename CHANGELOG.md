@@ -58,6 +58,8 @@ Nothing at the moment.
 - **Engine:** in a library, a search whose report sets the stop flag ends at once. Before, it could go on for 1,024 positions (#81).
 - **Puzzles:** `puzzles` and `prove` refuse options that they do not know, 0 threads and negative minutes, where they used to go on
   without them. `rate` no longer makes an empty file when there is none, and `join` says when it begins a new collection (#106).
+- **Puzzles:** `puzzles check` judges puzzles from anybody: one solution, hard, new, or why not (#141). A rating counts the solution up to
+  the first zugzwang only. `join` works out all ratings itself and needs `--network`.
 
 ## 29 December 2026
 
