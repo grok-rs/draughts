@@ -126,27 +126,36 @@ it. The same seed with one thread composes the same puzzles in the same order, a
 ```
 
 `by` (a name on GitHub), `source` (`program` or `person`) and `found` may be left out. The lines of `fill`, `harden` and the
-collection can be read, too. For each puzzle it says whether there is one solution, whether it is hard, and whether it is new, and
-why not:
+collection can be read, too. For each puzzle it says whether there is one solution without a spare piece, whether it is hard, and
+whether it is new, and why not:
 
 ```
 new.jsonl:1  W:Wa1,c1,e1,g1,a3,g3,c5,g5:Bb2,f2,h2,c3,e3,b4,a5,e5,d6,e7
 one solution   yes, proved with 6383 positions
-hard           yes: rating 2251
+spare pieces   none
+hard           yes: rating 2251, and move 2 is not found within 100000 positions
 new            no: the same as 53
 ```
 
+- **Spare** is a piece without which the solution stays and is still proved, also one that is only taken along with others, and a king
+  that could be a man. The smaller position comes with it.
+- **Hard** is a rating of 2,100, 12 pieces, sides that differ by two at most, and one white move for which champion 6 needs more
+  than 1,000 positions, without tables: until it wants to play the move and does not change its mind up to 100,000. Both count
+  up to the first zugzwang.
+- **New** is explained below. A puzzle that is there already, shifted, mirrored, or from a later move on, is not. If it only comes
+  after some moves of this one, the longer puzzle may be better, so a person should look.
+
 New means that `join` would find a place for it, next to the collection and to the good ones before it in the files. `--out` writes
-what is proved, hard and new. The status is 0 if that is everything, and 1 if not. For one puzzle the engine looks at 400 million
-positions at most; no puzzle here needs half of that. With the same tables the answers are the same, with any number of
-threads. It does not look for spare pieces, nor for a known puzzle that begins some moves later. See
+what is good in all of these. The status is 0 if that is everything, and 1 if not. The engine looks at 400 million
+positions at most for the proof and the rating of a puzzle, twice what any here needs, and at as many again for spare pieces. With the same tables the answers are the same, with any number of
+threads. See
 [#141](https://github.com/grok-rs/draughts/issues/141).
 
-`join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type
-gets its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
-difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof is named
-and left out. It works out all ratings itself, so it needs `--network`. The collection only grows, and what is in it stays as it is. One program at a time can
-write to a file.
+`join` takes from such files what the collection misses. First come all hard puzzles that find a place. Then every type gets
+its floor of families, the rarest type first, and others follow until their types have reached the ceiling. The more
+difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof, or with a
+spare piece, is named and left out. It works out all ratings itself, so it needs `--network`. The collection only grows, and
+what is in it stays as it is. One program at a time can write to a file.
 
 `solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
 With tables of six pieces it solves 3,611 of the 3,616 puzzles here, most in less than a tenth of a second and the slowest in

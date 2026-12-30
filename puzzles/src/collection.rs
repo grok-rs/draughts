@@ -7,6 +7,7 @@ use crate::solve::{Quick, Step, replay};
 use crate::types::{ALL, Type, Types};
 use crate::zugzwang::differ;
 use crate::{position, texts};
+use shashki::bitboard::{Bits, FILE_OF, RANK_OF};
 use shashki::{Board, Color, Move, Position};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -157,6 +158,10 @@ type Moves = Vec<(usize, u32)>;
 pub enum Refusal {
     /// The same puzzle is there, perhaps with other pieces around it.
     Same(String),
+    /// The same one is there, shifted or mirrored.
+    Copy(String),
+    /// It is what is left of that one after some moves.
+    Part(String),
     /// One like it is there, and its family is full or has all that this one shows.
     Like(String),
     Strike,
@@ -168,6 +173,8 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Refusal::Same(id) => write!(f, "the same as {id}"),
+            Refusal::Copy(id) => write!(f, "{id} shifted or mirrored"),
+            Refusal::Part(id) => write!(f, "a part of {id}"),
             Refusal::Like(id) => write!(f, "too much like {id}"),
             Refusal::Strike => write!(f, "{VARIATIONS} others have the same strike"),
             Refusal::Ending => write!(f, "{ENDINGS} others end on the same board"),
@@ -221,6 +228,33 @@ impl Idea {
     }
 }
 
+/// The white moves of an idea as a picture that can lie anywhere on the board: the origin, the destination and what is taken,
+/// counted from the left and the lower edge of all of them, or from the right one if that comes first. Men go on in the same way in
+/// both, so what is won by the same picture is the same puzzle.
+type Shape = Vec<Vec<(u32, u32)>>;
+
+fn shape(idea: &Idea) -> Shape {
+    let place = |s: u32| (FILE_OF[s as usize] as u32, RANK_OF[s as usize] as u32);
+    let squares = |&(from_to, taken): &(usize, u32)| {
+        let ends = [from_to as u32 / 32, from_to as u32 % 32];
+        ends.into_iter().chain(Bits(taken)).map(place).collect::<Vec<_>>()
+    };
+    let moves: Shape = idea.moves.iter().chain(&idea.last).map(squares).collect();
+    let all = || moves.iter().flatten();
+    let edge = |x: Option<u32>| x.expect("a move");
+    let (left, right) = (edge(all().map(|p| p.0).min()), edge(all().map(|p| p.0).max()));
+    let low = edge(all().map(|p| p.1).min());
+    let laid = |file: &dyn Fn(u32) -> u32| -> Shape {
+        let lay = |m: &Vec<(u32, u32)>| {
+            let mut m: Vec<_> = m.iter().map(|p| (file(p.0), p.1 - low)).collect();
+            m[2..].sort_unstable();
+            m
+        };
+        moves.iter().map(lay).collect()
+    };
+    laid(&|x| x - left).min(laid(&|x| right - x))
+}
+
 #[derive(Default)]
 struct Family {
     members: Vec<Idea>,
@@ -244,6 +278,11 @@ pub struct Collection {
     endings: HashMap<Board, usize>,
     corners: usize,
     short: usize,
+    /// The puzzle with each shape, and the one that comes by each board after its first.
+    shapes: HashMap<Shape, String>,
+    parts: HashMap<Board, String>,
+    /// The puzzle that begins with each board.
+    boards: HashMap<Board, String>,
 }
 
 impl Collection {
@@ -286,6 +325,9 @@ impl Collection {
             endings: HashMap::new(),
             corners: 0,
             short: 0,
+            shapes: HashMap::new(),
+            parts: HashMap::new(),
+            boards: HashMap::new(),
         };
         own.iter().for_each(|e| c.count(e));
         c
@@ -304,6 +346,11 @@ impl Collection {
             self.counts[*t as usize] += (p.story.types.has(*t) && !f.types.has(*t)) as usize;
         }
         f.types.0 |= p.story.types.0;
+        self.shapes.entry(shape(&idea)).or_insert_with(|| e.id.clone());
+        self.boards.entry(p.board).or_insert_with(|| e.id.clone());
+        for s in &p.line[1..] {
+            self.parts.entry(s.before).or_insert_with(|| e.id.clone());
+        }
         if let Some(strike) = idea.strike {
             *self.strikes.entry(strike).or_default() += 1;
         }
@@ -349,14 +396,26 @@ impl Collection {
         })
     }
 
+    /// The puzzle that is there already and begins after some moves of this one, with the step where it begins. The longer
+    /// one may be the better, so that is for people to say.
+    pub fn inside(&self, p: &Puzzle) -> Option<(usize, &str)> {
+        p.line.iter().enumerate().skip(1).find_map(|(i, s)| Some((i, self.boards.get(&s.before)?.as_str())))
+    }
+
     fn seek(&self, p: &Puzzle) -> Result<(u32, bool), Refusal> {
+        if let Some(id) = self.parts.get(&p.board) {
+            return Err(Refusal::Part(id.clone()));
+        }
+        let idea = Idea::of("", p);
+        if let Some(id) = self.shapes.get(&shape(&idea)) {
+            return Err(Refusal::Copy(id.clone()));
+        }
         if is_chase(&p.line) {
             return Err(Refusal::Chase);
         }
         if self.endings.get(&ending(&p.line)).is_some_and(|n| *n >= ENDINGS) {
             return Err(Refusal::Ending);
         }
-        let idea = Idea::of("", p);
         if idea.strike.is_some_and(|s| self.strikes.get(&s).is_some_and(|n| *n >= VARIATIONS)) {
             return Err(Refusal::Strike);
         }
@@ -601,6 +660,63 @@ mod tests {
         c.strikes.insert(main_strike(&first().puzzle.line).unwrap(), VARIATIONS);
         assert_eq!(c.room(&first().puzzle), Err(Refusal::Same("1".into())));
         assert!(c.add(entry(FIRST.lines().nth(1).unwrap()).puzzle, None).is_err(), "there is no file");
+    }
+
+    /// Puzzles that begin somewhere in one of the collection, or lie elsewhere on the board, find no place.
+    #[test]
+    fn parts_and_copies_are_refused() {
+        let all: Vec<Entry> = FIRST.lines().map(entry).collect();
+        let c = Collection::of(None, &all);
+        let (mut parts, mut copies) = (0, 0);
+        for e in all.iter().step_by(7) {
+            let p = &e.puzzle;
+            for i in 1..p.line.len() {
+                assert!(c.room(&Puzzle::new(p.line[i..].to_vec())).is_err(), "{e} from move {}", i + 1);
+                parts += 1;
+            }
+            // Two files or ranks away, or one of each, and as in a mirror.
+            for (x, y, mirror) in [(2, 0, 1), (0, 2, 1), (-1, 1, 1), (0, -2, 1), (7, 1, -1), (6, 0, -1), (8, 0, -1), (7, -1, -1)]
+            {
+                let square = |s: u32| {
+                    let (file, rank) = (mirror * FILE_OF[s as usize] as i32 + x, RANK_OF[s as usize] as i32 + y);
+                    let is_there = (0..8).contains(&file) && (0..8).contains(&rank);
+                    is_there.then(|| (0..32).find(|&t| (FILE_OF[t] as i32, RANK_OF[t] as i32) == (file, rank)).unwrap() as u32)
+                };
+                let laid = |all: u32| Bits(all).map(|s| square(s).map(|t| 1 << t)).sum::<Option<u32>>();
+                let (Some(white), Some(black), Some(kings)) = (laid(p.board.white), laid(p.board.black), laid(p.board.kings))
+                else {
+                    continue;
+                };
+                let mut at = position(&Board { white, black, kings }, Color::White);
+                let mut line: Vec<Step> = Vec::new();
+                // The same moves there, as far as they are legal.
+                let is_whole = p.line.iter().flat_map(|s| [Some(s.white), s.black]).flatten().all(|m| {
+                    let ends = m.from_to() as u32;
+                    let (Some(from), Some(to), Some(taken)) = (square(ends / 32), square(ends % 32), laid(m.captured())) else {
+                        return false;
+                    };
+                    let is_it = |n: &&Move| n.from_to() as u32 == 32 * from + to && n.captured() == taken;
+                    let Some(&n) = at.legal_moves().iter().find(is_it) else { return false };
+                    if at.side == Color::White {
+                        line.push(Step::new(at.board, n));
+                    } else {
+                        line.last_mut().unwrap().black = Some(n);
+                    }
+                    at = at.make(n);
+                    true
+                });
+                if is_whole {
+                    let why = c.room(&Puzzle::new(line)).unwrap_err();
+                    assert!(matches!(why, Refusal::Copy(_) | Refusal::Same(_)), "{e}: {why}");
+                    copies += 1;
+                }
+            }
+        }
+        assert!(parts > 1_000 && copies > 20, "{parts} {copies}");
+        // One with moves before a puzzle that is there is no copy, and it is seen.
+        let late = Collection::of(None, &[Entry { puzzle: Puzzle::new(all[0].puzzle.line[1..].to_vec()), ..all[0].clone() }]);
+        assert_eq!(late.inside(&all[0].puzzle), Some((1, "1")));
+        assert!(late.seek(&all[0].puzzle) != Err(Refusal::Part("1".into())) && c.inside(&all[1].puzzle).is_none());
     }
 
     /// A hunt for the last piece finds no place, and neither does one more puzzle with an end that many have.

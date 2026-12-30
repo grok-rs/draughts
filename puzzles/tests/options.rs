@@ -113,5 +113,9 @@ fn check_tells_good_from_bad() {
     let written = std::fs::read_to_string(&good).unwrap();
     assert!(written.lines().count() == 1 && all[52].contains(&written[1..60]), "{written}");
     assert!(check(&["--collection", "collection.jsonl"]).contains("the same as 53"));
+    // A king takes e5 on its way to others.
+    let along = r#"{"fen":"W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,e5,g5,b6,f6,c7","moves":["b2-c3", "b6:d4:b2", "a7-b8", "h4:f2", "b8:d6:f4:h6", "a3:c5", "h6:c1:a3:e7:h4:e1"]}"#;
+    std::fs::write(&file, along).unwrap();
+    assert!(check(&[]).contains("spare pieces   yes: W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,g5,b6,f6,c7 has"));
     std::fs::remove_dir_all(&folder).unwrap();
 }

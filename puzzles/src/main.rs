@@ -14,12 +14,12 @@
 //! White moves and wins: every black piece is taken or locked, whatever Black answers, or every move that Black has left
 //! loses. Each puzzle that is written has exactly one winning move at each step of its solution, which is proved.
 
-use puzzles::check::Checker;
+use puzzles::check::{Checker, WORK};
 use puzzles::collection::{self, Collection, why_easy};
 use puzzles::compose::{Composer, LONGEST, Order, Puzzle, STOPPED};
 use puzzles::fill::Plan;
 use puzzles::offer::{LINE, Offer};
-use puzzles::rating::Rater;
+use puzzles::rating::{DEEP, Rater, Seeker};
 use puzzles::refute::{ATTEMPTS, Judge};
 use puzzles::solve::{Solver, Step, replay};
 use puzzles::types::{ALL, Types};
@@ -31,6 +31,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+/// A hard puzzle has a move that takes the engine more positions than this.
+const SOON: u64 = 1_000;
 /// What `solve` says of a line that wins, or was given, and has no proof.
 const DOUBT: &str = "not proved to be the only solution";
 
@@ -227,13 +229,20 @@ fn check(a: &Arguments) {
     let (mut good, mut counts) = (String::new(), [0; 4]);
     let worker = || {
         let (tables, mut rater) = (tables.clone(), Rater::new(Some(network.clone())));
+        let mut seeker = Seeker::new(network.clone());
         move |(place, line): &(String, String)| {
             // A new one for each: what is left of others can lead a search astray, and the work is counted.
             let mut checker = Checker::patient(tables.clone());
             let offer = Offer::read(line).map(|mut offer| {
                 let proof = checker.examine(&mut offer.puzzle).and_then(|()| {
-                    let rating = checker.rating(&offer.puzzle.line, &mut rater);
-                    if checker.gave_up() { Err("given up while it was rated".into()) } else { Ok(rating) }
+                    let line = &offer.puzzle.line;
+                    let (rating, cut) = checker.rating(line, &mut rater);
+                    let hardest = seeker.hardest(&line[..cut.map_or(line.len(), |i| i + 1)]);
+                    if checker.gave_up() {
+                        return Err("given up while it was rated".into());
+                    }
+                    let spare = checker.spare(&offer.puzzle);
+                    Ok((rating, cut, hardest, (spare, checker.gave_up())))
                 });
                 (offer, proof)
             });
@@ -248,30 +257,44 @@ fn check(a: &Arguments) {
         let p = &offer.puzzle;
         counts[0] += 1;
         println!("{place}  {}", position(&p.board, Color::White));
-        let (rating, cut) = match proof {
+        let (rating, cut, (positions, step), spare) = match proof {
             Ok(x) => x,
             Err(why) => return println!("one solution   no: {why}\n"),
         };
         println!("one solution   yes, proved with {} positions", p.proof);
-        let easy = why_easy(p, rating);
+        match &spare {
+            (None, true) => println!("spare pieces   not known: given up after {WORK} positions"),
+            (None, false) => println!("spare pieces   none"),
+            (Some(q), _) => {
+                println!("spare pieces   yes: {} has the same solution, {}", position(&q.board, Color::White), texts(q).join(" "))
+            }
+        }
+        let found = |n: u64| {
+            if n < DEEP { format!("is found after {n} positions") } else { format!("is not found within {DEEP} positions") }
+        };
+        let soon = || format!(", and the engine finds every move within {SOON} positions");
+        let easy = why_easy(p, rating).map(|why| format!(", {why}")).or_else(|| (positions <= SOON).then(soon));
+        let is_hard = easy.is_none();
         let end = cut.map_or(String::new(), |i| format!(", counted up to the zugzwang after move {}", i + 1));
         println!(
             "hard           {}: rating {rating}{end}{}",
-            if easy.is_some() { "no" } else { "yes" },
-            easy.map_or(String::new(), |why| format!(", {why}"))
+            if is_hard { "yes" } else { "no" },
+            easy.unwrap_or_else(|| format!(", and move {} {}", step + 1, found(positions)))
         );
         let room = c.room(p);
         let others = if compared.is_some() { "" } else { ", as far as these files go; --collection compares with more" };
         match &room {
+            Ok(_) if let Some((i, id)) = c.inside(p) => {
+                println!("new            in part: from move {} on it is {id}, so a person should look{others}\n", i + 1)
+            }
             Ok((_, true)) => println!("new            yes{others}\n"),
             Ok((family, _)) => println!("new            yes, a variation in family {family}{others}\n"),
             Err(why) => println!("new            no: {why}\n"),
         }
-        let is_hard = why_easy(p, rating).is_none();
         counts[1] += 1;
         counts[2] += is_hard as usize;
         // Only what is good keeps others away.
-        if is_hard && room.is_ok() {
+        if is_hard && matches!(spare, (None, false)) && room.is_ok() {
             let e = c.entry(p.clone(), Some(rating), place).expect("there is a place");
             c.count(&e);
             counts[3] += 1;
@@ -282,7 +305,10 @@ fn check(a: &Arguments) {
         std::fs::write(out, good).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
     }
     let [read, proved, hard, taken] = counts;
-    eprintln!("{} lines: {read} read, {proved} proved, {hard} of them hard, {taken} good: proved, hard and new", all.len());
+    eprintln!(
+        "{} lines: {read} read, {proved} proved, {hard} of them hard, {taken} good: also new and without a spare piece",
+        all.len()
+    );
     if taken < all.len() {
         std::process::exit(1);
     }
@@ -305,7 +331,12 @@ fn join(a: &Arguments) {
     let check = |puzzles: &[&Puzzle]| {
         let mut proofs = Vec::new();
         // A new one for each: what is left of others can lead a search astray.
-        let worker = || |p: &&Puzzle| Checker::patient(tables.clone()).is_true(p);
+        let worker = || {
+            |p: &&Puzzle| {
+                let mut checker = Checker::patient(tables.clone());
+                checker.is_true(p).filter(|_| checker.spare(p).is_none())
+            }
+        };
         each(puzzles, threads, worker, |proof| proofs.push(proof));
         proofs
     };
@@ -320,7 +351,7 @@ fn join(a: &Arguments) {
     }
     eprintln!("{} of {offered} are new in {file}, which has {} now", c.puzzles - before, c.puzzles);
     for e in &wrong {
-        eprintln!("not proved, and left out: {e}");
+        eprintln!("not proved or with a spare piece, and left out: {e}");
     }
     if !wrong.is_empty() {
         std::process::exit(1);

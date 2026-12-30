@@ -224,15 +224,30 @@ impl Checker {
         let moves = texts(p);
         let less = Bits(p.board.occupied() & !p.story.busy).map(|s| without(&p.board, s));
         let men = Bits(p.board.kings).map(|s| Board { kings: p.board.kings & !(1 << s), ..p.board });
-        less.chain(men).filter(Board::is_valid).find_map(|b| {
+        let idle = less.chain(men).filter(Board::is_valid).filter_map(|b| {
             let line = replay(&b, moves.iter().map(String::as_str))?;
+            line.iter().zip(&p.line).all(|(x, y)| x.white.captured() == y.white.captured()).then_some(line)
+        });
+        // One that is only taken along by a move that takes others, too.
+        let along = Bits(p.board.occupied() & p.story.busy).filter_map(|s| again(&without(&p.board, s), &p.line, 1 << s));
+        idle.chain(along).find_map(|line| {
             let q = Puzzle::new(line);
-            let same = q.end == p.end && q.line.iter().zip(&p.line).all(|(x, y)| x.white.captured() == y.white.captured());
-            if !same || q.line.iter().any(|s| self.is_won(others(s))) {
+            if q.end != p.end || q.line.iter().any(|s| self.is_won(others(s))) {
                 return None;
             }
             Some(Puzzle { proof: self.whole(&q.line)?, ..q })
         })
+    }
+
+    /// A proved puzzle with a piece less, or with a man for a king, if its solution stays and is still proved. It may
+    /// take as much work again as the proof and the rating.
+    pub fn spare(&mut self, p: &Puzzle) -> Option<Puzzle> {
+        self.judge.prover.looks = 0;
+        let mut least = self.with_less(p)?;
+        while let Some(q) = self.with_less(&least) {
+            least = q;
+        }
+        Some(least)
     }
 
     /// Whether all is true that a puzzle says and that needs a proof. Gives the boards in the proofs.
@@ -250,6 +265,26 @@ impl Checker {
     pub fn loses(&mut self, p: &Position) -> bool {
         p.legal_moves().iter().all(|&m| self.wins(&p.make(m)).is_some())
     }
+}
+
+/// The same line on a board without a piece: every move has the same start and end, and takes the same but for that piece.
+fn again(b: &Board, line: &[Step], gone: u32) -> Option<Vec<Step>> {
+    let mut at = position(b, Color::White);
+    let mut new = Vec::new();
+    for s in line {
+        let like = |p: &Position, m: Move| {
+            let is_like = |x: &&Move| x.from_to() == m.from_to() && x.captured() == m.captured() & !gone;
+            p.legal_moves().iter().find(is_like).copied()
+        };
+        let mut step = Step::new(at.board, like(&at, s.white)?);
+        at = at.make(step.white);
+        if let Some(black) = s.black {
+            step.black = Some(like(&at, black)?);
+            at = at.make(step.black?);
+        }
+        new.push(step);
+    }
+    Some(new)
 }
 
 #[cfg(test)]
@@ -286,9 +321,25 @@ mod tests {
             let proof = c.whole(&p.line).unwrap();
             let q = c.stripped(p.line.clone(), proof);
             assert_ne!(q.board, p.board, "{spare} is still there");
-            assert_eq!(texts(&q), texts(&p));
+            let ways = |p: &Puzzle| p.line.iter().map(|s| (s.white.from_to(), s.black.map(Move::from_to))).collect::<Vec<_>>();
+            assert_eq!(ways(&q), ways(&p));
             assert!(checker(&tables).whole(&q.line).is_some() && c.with_less(&q).is_none());
         }
+    }
+
+    /// A king takes e5 on its way to others, and goes the same way without that man.
+    #[test]
+    fn a_man_that_is_only_taken_along_is_spare() {
+        let Some(tables) = tables(4) else { return };
+        let p = puzzle(
+            "W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,e5,g5,b6,f6,c7",
+            "b2-c3 b6:d4:b2 a7-b8 h4:f2 b8:d6:f4:h6 a3:c5 h6:c1:a3:e7:h4:e1",
+        );
+        let mut c = checker(&tables);
+        assert!(c.whole(&p.line).is_some());
+        let q = c.spare(&p).unwrap();
+        assert_eq!(position(&q.board, Color::White).to_string(), "W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,g5,b6,f6,c7");
+        assert!(checker(&tables).whole(&q.line).is_some() && c.spare(&q).is_none());
     }
 
     /// Also if the last white move captures, and if the solution goes on after it.
