@@ -16,13 +16,17 @@ Nothing at the moment.
   few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
   in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
   strikes.
+- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces 3,611 of the 3,616
+  puzzles, 2,516 before. It proves moves that are given after the position, and no longer denies a solution that it did not find.
 - **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
   On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
-- **Engine:** in a library, a search whose report sets the stop flag ends at once. Before, it could go on for 1,024 positions.
+- **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
+  says so before the first game. Pairs open with 10 random moves instead of 6, and `--skip N` goes on where a match of N pairs has
+  stopped (#80).
 
 ## 29 December 2026
 

@@ -625,6 +625,7 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
     return {ok: true};
   }
 
+  let shown = [];  // the codes of the rooms that this process read for its last answer about the lobby
   const summary = (room, here) => {
     const {code, state, white, black, clock, startName, private: hidden, rated, created, fen, last, show} = room;
     return {code, state, white, black, clock, startName, private: hidden, rated, created, count: room.moves.length, watchers: watchers(room, here), fen, last, ...(show && {show})};
@@ -662,9 +663,14 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
         recent: rooms.filter(room => room?.result && !room.private).slice(0, 20).map(ended)};
     }),
     lobby: gate(async () => {
-      const [[hallText, used], here] = await Promise.all([store.read(["hall", month(now())]), folks(10 * SECOND)]);
+      // The rooms are nearly always those of the last answer, so these are read along with the hall: many keys are one command. A
+      // second one is only for rooms that are new. The hall alone says which rooms are shown.
+      const before = shown, [[hallText, used, ...old], here] = await Promise.all([store.read(["hall", month(now()), ...before.map(roomKey)]), folks(10 * SECOND)]);
       const hall = parse(hallText) ?? newHall(), codes = [...hall.open.map(o => o.code), ...hall.live.slice(-60)];
-      const texts = codes.length ? await store.read(codes.map(roomKey)) : [], rooms = [], lost = codes.filter((code, i) => texts[i] === null);
+      const read = new Map(before.map((code, i) => [code, old[i]])), fresh = codes.filter(code => !read.has(code));
+      if (fresh.length) (await store.read(fresh.map(roomKey))).forEach((text, i) => read.set(fresh[i], text));
+      shown = codes;
+      const texts = codes.map(code => read.get(code)), rooms = [], lost = codes.filter((code, i) => texts[i] === null);
       let late = 3;  // so that one answer never has to clean up after a whole evening
       for (const room of texts.map(parse)) {
         if (room && !over(room, here)) rooms.push(room);

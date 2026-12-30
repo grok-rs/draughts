@@ -104,6 +104,7 @@ target/release/puzzles fill --hard 0.1 --quiet 0.9 --floor 10 --network ../shash
 target/release/puzzles rate new.jsonl --network ../shashki/nets/champion.bin
 target/release/puzzles join collection.jsonl new.jsonl --floor 50 --ceiling 500
 target/release/puzzles solve "W:Wb4,g5,f6,h6:Bb2,d2,d4,e5,b6,d6,f8"
+target/release/puzzles solve "W:Wb2,e5:Bb4,h6" e5-f6 h6-g5 f6:h4 b4-a3 b2-c3 a3-b2 c3:a1
 cargo test --release
 ```
 
@@ -122,6 +123,13 @@ gets its floor of families, the rarest type first, and others follow until their
 difficult and beautiful ones choose first. Every puzzle that is taken is proved again, and one without a proof is named
 and left out. All need a rating. The collection only grows, and what is in it stays as it is. One program at a time can
 write to a file.
+
+`solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
+With tables of six pieces it solves 3,611 of the 3,616 puzzles here, most in less than a tenth of a second and the slowest in
+16. The other five it proves when their moves are given: moves after the position are taken for the solution, and only
+proved. With tables of four pieces it solved 162 of 181 (every twentieth puzzle): 141 of 144 strikes and 21 of 37 that end
+in zugzwang. A line without a proof is no more than a guess, and it says so. Where nothing is found there may be a
+solution all the same. Of 300 boards from games nine in ten had an answer within five seconds, and the slowest took 37.
 
 The `rating` comes from the first look of champion 6 at every move, the pieces given and the answers that Black has
 (`rating.rs`). On 170 puzzles that people had rated by solving them it was wrong by 260 points on average, so take it as

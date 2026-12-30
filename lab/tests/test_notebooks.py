@@ -20,8 +20,6 @@ import harness
 import stats
 
 pytestmark = pytest.mark.skipif("PROGRAMS" not in os.environ, reason="PROGRAMS names no folder to build in")
-# The settings of champion 6 in the quickstart.
-CHAMPION6 = ["Endgame=true", "EndCap=110", "EndWeaker=true", "pace=1", "soft_pieces=24"]
 
 
 @pytest.fixture(scope="module")
@@ -67,13 +65,12 @@ def test_train_from_zero(programs, tmp_path):
 
 @pytest.mark.skipif("CHAMPION6" not in os.environ, reason="CHAMPION6 names no folder with its files")
 def test_quickstart(programs):
-    nets = Path(os.environ["CHAMPION6"])
-    options = [f"EvalFile={nets / 'champion.bin'}", f"EndFile={nets / 'champion-endings.bin'}", *CHAMPION6]
+    champion = f"Champion={Path(os.environ['CHAMPION6']) / 'champion.bin'}"  # finds the other file, and has the settings
     puzzle = json.loads((engine.LAB.parent / "puzzles/puzzles.json").read_text())[0]
     assert puzzle["moves"] and puzzle["ideas"]
-    commands = "".join(f"setoption name {o.replace('=', ' value ', 1)}\n" for o in options)
+    command = f"setoption name {champion.replace('=', ' value ', 1)}\n"
     with subprocess.Popen([programs.shashki], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as talk:
-        talk.stdin.write(f"{commands}position fen {puzzle['fen']}\ngo nodes 500000\n")
+        talk.stdin.write(f"{command}position fen {puzzle['fen']}\ngo nodes 500000\n")
         talk.stdin.flush()
         lines = []
         for line in talk.stdout:
@@ -83,4 +80,4 @@ def test_quickstart(programs):
     assert not [x for x in lines if x.startswith("info string")], lines[:3]  # an option it does not know
     assert lines[-1].split()[1] == puzzle["moves"][0]
     programs.build_tables(3)
-    match(programs, options, [], 20)
+    match(programs, [champion], [], 20)
