@@ -6,6 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+Nothing at the moment.
+
+## 30 December 2026
+
 - **Board:** loading the page again keeps the game, with its variations and notes, and the computer goes on if it was its turn. It
   stays in its tab until *New game* (#86).
 - **Board:** *Take back*, *‹*, the left arrow and *Delete from here* no longer lead one decision too far back while a move is on its
@@ -21,16 +25,13 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Website:** three men against a king are played by the network for endings, too, as all other endings of up to five pieces. Such
   an ending reads as won when it is, and far fewer wins and draws are given away (#94).
 - **Website:** a won position is answered sooner, because the search ends soon after it has found the win (#101).
-
-## 30 December 2026
-
 - **Puzzles:** 3,616 instead of 53, each composed here and proved to have one solution. 709 end in zugzwang, 1,974 begin with a king
   on the board, and 431 are hard: a rating of 2100 or more, at least 12 pieces, and even sides.
 - **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
   few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
   in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
   strikes.
-- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces 3,611 of the 3,616
+- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces all 3,616
   puzzles, 2,516 before. It proves moves that are given after the position, and no longer denies a solution that it did not find.
 - **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
@@ -57,6 +58,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Engine:** in a library, a search whose report sets the stop flag ends at once. Before, it could go on for 1,024 positions (#81).
 - **Puzzles:** `puzzles` and `prove` refuse options that they do not know, 0 threads and negative minutes, where they used to go on
   without them. `rate` no longer makes an empty file when there is none, and `join` says when it begins a new collection (#106).
+- **Puzzles:** `puzzles check` judges puzzles from anybody: one solution, hard, new, or why not (#141). A rating counts the solution up to
+  the first zugzwang only. `join` works out all ratings itself and needs `--network`.
 
 ## 29 December 2026
 
