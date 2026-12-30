@@ -356,7 +356,7 @@ fn answer(board: &Board, tables: Option<Arc<Tables>>, checker: &mut Checker) -> 
     for effort in [1, 10] {
         let line = tables.as_ref().and_then(|t| likely(board, t, effort));
         // The same line would have no proof once more.
-        if line.is_none() || line.as_ref() != quiet.as_ref().map(|a| &a.0) {
+        if line.as_ref() != quiet.as_ref().map(|a| &a.0) {
             quiet = line.map(|line| {
                 proved(checker, line, "this is a guess: it is not proved that White wins, nor that he has no other way")
             });

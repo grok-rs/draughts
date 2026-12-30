@@ -126,7 +126,7 @@ write to a file.
 
 `solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
 With tables of six pieces it solves all 3,616 puzzles here, most in less than a tenth of a second and the slowest in six.
-With tables of four pieces it solved 155 of 181 (every twentieth puzzle): 139 of 145 strikes and 16 of 36 that end in
+With tables of four pieces it solved 153 of 181 (every twentieth puzzle): 139 of 145 strikes and 14 of 36 that end in
 zugzwang. Moves after the position are taken for the solution, and only proved. A line without a proof is no more than a
 guess, and it says so. Where nothing is found there may be a solution all the same. Of 300 boards from games nine in ten had
 an answer within five seconds, and the slowest took 27.
