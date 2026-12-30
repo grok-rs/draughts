@@ -16,6 +16,13 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Analysis:** moves get signs, !!, !, ? and ??, each with its reason, and the whole game is told by its turning points. Copied games carry the
   signs, and *Import* reads them.
 - **Board:** notes and variations are no longer lost when somebody goes from one page to another with the browser's own *Back*.
+- **Explore:** a sacrifice that wins reads as a win far more often. For 158 puzzles with a rating of 2300 or more the
+  solution gets +3.00 or better in 88% instead of 11%. It was nearly always the first of the list there; of 453 harder
+  positions it is in 91% instead of 87. On the website the position itself is searched first and each of its moves after
+  that, by an analysis that looks further where a piece is offered and where a side has few moves. On positions from games
+  this takes 10 to 20% more time, and for a few positions several times as much as before.
+- **Engine:** the option `analysis` (0 or 1) switches that search on. It is for looking at positions and not for games, where
+  it plays worse, so it is off unless it is asked for.
 
 ## 30 December 2026
 
@@ -80,6 +87,7 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   without them. `rate` no longer makes an empty file when there is none, and `join` says when it begins a new collection (#106).
 - **Puzzles:** `puzzles check` judges puzzles from anybody: one solution, no spare piece, hard, new, or why not (#141). A rating counts the solution up to
   the first zugzwang only. `join` works out all ratings itself and needs `--network`.
+- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
 
 ## 29 December 2026
 

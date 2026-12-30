@@ -2,10 +2,13 @@
 import json
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -158,6 +161,35 @@ class PlayTests(unittest.TestCase):
         thread.join()
         self.assertEqual(answers, [None])
         self.assertLess(time.monotonic() - began, 2)
+
+    def test_only_a_move_waits_for_the_thought(self):
+        with socket.socket() as free:
+            free.bind(('127.0.0.1', 0))
+            port = free.getsockname()[1]
+        server = subprocess.Popen([sys.executable, HERE/'play.py', '--handcrafted', '--no-browser', '--port', str(port)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.kill)
+        self.addCleanup(server.stdout.close)
+        server.stdout.readline()
+
+        def ask(path, body, seconds):
+            request = urllib.request.Request(f'http://127.0.0.1:{port}{path}', body and json.dumps(body).encode(), {'Content-Type': 'application/json'})
+            try:
+                return urllib.request.urlopen(request, timeout=seconds).status
+            except urllib.error.HTTPError as refused:
+                return refused.code
+            except OSError:  # the server is stopped with the thought unanswered
+                return None
+
+        thought = threading.Thread(target=ask, args=('/go', {'moves': [], 'ms': 20000}, 30), daemon=True)
+        thought.start()
+        time.sleep(0.5)
+        # 400 is an answer too: no such puzzle, and a proof without its solver. A question that waits for the thought has none in 10 s.
+        for path, body, status in [('/state', {'moves': ['c3-d4']}, (200,)), ('/line', {'moves': ['c3d4', 'f6g5']}, (200,)),
+                                   ('/go', {'moves': ['c3-d4'], 'ms': 150, 'nodes': 25000}, (200,)), ('/library/index.json', None, (200,)),
+                                   ('/rate', {'fen': 'no puzzle', 'stars': 3}, (400,)), ('/prove', {'moves': [], 'fen': 'W:Wa1,c1:Bh8', 'side': 'W'}, (200, 400))]:
+            self.assertIn(ask(path, body, 10), status, path)
+        self.assertTrue(thought.is_alive())
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""

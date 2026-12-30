@@ -249,8 +249,8 @@ async function think(){
   }
   return ask("/go",about);
 }
-// Longer than the longest "Engine thinks": a move the computer was thinking about when Explore was switched on still holds the engine,
-// and a move that got "No answer" is asked about again only when its position is shown again.
+// Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
+// A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
 // Explore gives a position its `replies`: one {move, state, estimate, proof, line, button} for each possible move.
 // `estimate` is what a short search makes of the move, for the side that makes it:

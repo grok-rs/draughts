@@ -7,13 +7,13 @@ const book = JSON.parse(readFileSync(join(process.cwd(), "private/book.json"), "
 // One instance answers all requests. A new one has 13 MB of networks to copy and one to read: with it a request of 25,000
 // nodes takes 60% longer. The answers are the same, see `Net` in src/lib.rs. One that fails is never asked again.
 let wasm;
-function run(input, nodes) {
+function run(input, nodes, name = "run") {
   const bytes = Buffer.from(input);
   if (bytes.length > 32768) throw new Error("Game too long");
   wasm ??= new WebAssembly.Instance(module).exports;
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
   let len;
-  try { len = wasm.run(bytes.length, nodes); } catch (error) { wasm = undefined; throw error; }
+  try { len = wasm[name](bytes.length, nodes); } catch (error) { wasm = undefined; throw error; }
   if (!len) throw new Error("Invalid position, move or finished game");
   return Buffer.from(wasm.memory.buffer, wasm.output(), len).toString().split("\n");
 }
@@ -86,12 +86,15 @@ export function line({fen, moves: written}) {
 
 export function game(action, {fen, moves, nodes, vary}) {
   if (action === "line") return line({fen, moves});
-  // For Explore, in one request: where each possible move leads, and what a short search says there. A position has up to about 70 moves,
-  // so the longest answer takes less time than one search of 500,000 nodes in an ending.
-  if (action === "moves") return game("state", {fen, moves}).moves.map(move => {
-    const next = {fen, moves: [...moves, move], nodes: 25000}, state = game("state", next);
-    return {...state.result === "*" && game("go", next), move, state};
-  });
+  // For Explore, in one request: where each possible move leads, and what it is worth to the side that answers it. How much is searched
+  // for that is written in src/lib.rs, at `explore`.
+  if (action === "moves") {
+    const {moves: legal} = game("state", {fen, moves}), worth = legal.length ? run([fen, ...moves].join("\n"), 0, "explore") : [];
+    return legal.map((move, i) => {
+      const state = game("state", {fen, moves: [...moves, move]}), [score, kind] = worth[i].split(" ");
+      return {...state.result === "*" && {score: Number(score), kind}, move, state};
+    });
+  }
   if (!field(fen) || !Array.isArray(moves) || moves.length > 512
       || !moves.every(m => typeof m === "string" && m.length <= 40 && /^[a-h][1-8]([-:][a-h][1-8])+$/.test(m))) {
     throw new Error("Invalid position or move list");

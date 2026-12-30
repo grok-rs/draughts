@@ -52,18 +52,34 @@ for (const [fen,move] of [['W:Wc1,h4,e5:BKf8','e5-f6'],['W:Wd4,c5,h6:BKh4','h6-g
 }
 console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, three men against a king, checks on input and repetition.');
 
-// All moves of a position in one answer are what they are one by one, also with a move that ends the game, a capture with many ways and a
-// draw by repetition. Nobody can ask for a longer search this way.
-const alone = (fen,moves) => game('state',{fen,moves}).moves.map(move => {
-  const next = {fen,moves:[...moves,move],nodes:25000}, state = game('state',next), {depth,score,kind} = state.result === '*' ? game('go',next) : {};
-  return JSON.parse(JSON.stringify({move,state,depth,score,kind}));
-});
+// Explore: every move with the position after it and what it is worth there, also with a move that ends the game, a capture with many ways
+// and a draw by repetition. The same question gets the same answer, whatever was asked before, and nobody can ask for a longer search.
+const explored = (fen,moves,more) => JSON.parse(JSON.stringify(game('moves',{fen,moves,...more})));
+const asked = [];
 for (const [fen,...moves] of [[library[0][2]],['W:Wc3:Bd6,h8','c3-b4'],['W:WKa1:BKh6',...repeated,...repeated.slice(0,3)],['W:Wa1,c5:Bb6'],['W:WKd4,Kf4,Ke1:BKh4'],
   ['W:WKe1,Kh6,Kh8,Kg1,Kh2,Ka7:BKf4,Ke7,Kd4,Kc7,Kb4,Kb2,Kf2,Kd2,Kg7']]) {
-  const legal = game('state',{fen,moves}).moves, all = game('moves',{fen,moves,nodes:500000,vary:true});
-  assert.deepEqual(JSON.parse(JSON.stringify(all)),alone(fen,moves),fen); assert.deepEqual(all.map(a => a.move),legal);
+  const all = explored(fen,moves);
+  assert.deepEqual(all.map(a => a.move),game('state',{fen,moves}).moves,fen);
+  for (const {move,state,score,kind} of all) {
+    assert.deepEqual(state,JSON.parse(JSON.stringify(game('state',{fen,moves:[...moves,move]}))),fen);
+    if (state.result === '*') assert.ok(Number.isInteger(score) && ['cp','method','win'].includes(kind),`${fen} ${move}`);
+    else assert.deepEqual([score,kind],[undefined,undefined],`${fen} ${move}`);
+  }
+  asked.push([fen,moves,all]);
 }
-console.log('Passed all moves of a position in one answer.');
+for (const [fen,moves,all] of asked.reverse()) assert.deepEqual(explored(fen,moves,{nodes:500000,vary:true}),all,fen);
+assert.throws(() => game('moves',{fen:'W:Wa1:Bc3',moves:['a1-d4']}));
+assert.deepEqual(game('moves',{fen:'W:Wa1:Bc3',moves:['a1-b2','c3:a1']}),[]);
+// A win counts the same plies for the best move, which the search of the position itself has found, as for the others, which have their own.
+const counted = fen => explored(fen,[]).filter(({kind}) => kind === 'win').map(({move,score}) => [move,score]);
+assert.deepEqual(counted('W:Wa1,c1:Bh8'),[['c1-d2',-6],['a1-b2',-10]]);
+assert.deepEqual(counted('W:Wb2:Ba5,e5'),[['b2-a3',3],['b2-c3',5]]);
+// By Sergey Boyko, https://64-100.com/kudesnik-kombinatsiy: 2.c1-b2 gives four men and wins, which short searches of the moves took for -2.85.
+{
+  const worth = new Map(explored('W:Wa1,c1,g1,h2,a3,e3,g3,f4,a5:Bd2,h6,a7,c7,e7,g7,b8,h8',['g1-f2','d2-e1']).map(({move,kind,score}) => [move,kind === 'cp' ? -score : NaN]));
+  assert.ok(worth.get('c1-b2') >= 300 && Math.max(...worth.values()) === worth.get('c1-b2'),JSON.stringify([...worth]));
+}
+console.log('Passed all moves of a position in one answer, and a sacrifice that wins.');
 
 // Whole games: captures by start and end alone, and moves by their number in a list.
 const read = (fen,moves) => { const {states,doubt} = game('line',{fen,moves}); return [states.slice(1).map(s=>s.move).join(' '),doubt]; };
