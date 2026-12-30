@@ -240,11 +240,12 @@ def forward(plan, weights, views, k, rounded=False):
             vectors = vectors.reshape(members, batch, len(PATCHES), -1).sum(2)
 
     if plan["units"]:
-        size = plan["units"]
-        sums = by_case(down(hidden, Q_IN), [step(w["before"], Q_WEIGHT)], BUCKETS, k, 256)[0].float()  # (members, batch, units)
-        sums = sums + step(w["before bias"], Q_IN * Q_WEIGHT).reshape(members, BUCKETS, size)[:, k]
+        units = down(hidden, Q_IN) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
+        units = units.float().unflatten(2, (BUCKETS, -1))
         if plan["tables"] == 2:
-            sums = sums + vectors
+            units = units + vectors[:, :, None]
+        size = units.shape[3]
+        sums = units.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]  # (members, batch, units)
         if plan["centre"]:
             if rounded:
                 more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))

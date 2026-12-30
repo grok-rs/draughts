@@ -122,9 +122,10 @@ def test_positions_meet_the_weights_of_their_own_case(name):
     assert (together - torch.cat(alone)).std() < 0.1 * together.std()
 
 
-def test_no_product_is_thrown_away():
+def test_few_products_are_thrown_away():
     """The multiplications of a training step for two networks of the size of champion 6, counted on a device that has only
-    shapes. 49.9 billion if positions met the first weights of all six groups by pieces and the output weights of all cases."""
+    shapes. 49.9 billion if positions met the output weights of all cases. The 37.1 could be 21.3 without the first weights of
+    all six groups by pieces, but on a T4 that was slower, see notes.md."""
     from torch.utils.flop_counter import FlopCounterMode
 
     plan = {**DESIGNS["centre+deep"], "width": 512}
@@ -133,7 +134,7 @@ def test_no_product_is_thrown_away():
     fields = [x.to("meta") for x in batch(recipe, 16384)]
     with FlopCounterMode(display=False) as counted:
         recipe.losses(group.weights, *group.about, *fields).sum().backward()
-    assert 10e9 < counted.get_total_flops() / 2 < 22e9  # it counts additions, too
+    assert 10e9 < counted.get_total_flops() / 2 < 38e9  # it counts additions, too
 
 
 def test_optimiser_is_adamw():

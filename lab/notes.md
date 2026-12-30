@@ -503,3 +503,20 @@ Measured on a T4 of Kaggle with two members of width 512, 16 bits and `torch.com
 It learns the same. Loss and gradients of one batch differ by 5e-7 in 32 bits and 2e-4 in 16 bits. Over 1,000 steps from equal seeds the
 losses differ by at most 0.25%, on average by 0.07%. No games were played for it: the mathematics is the same. What an engine computes is
 unchanged, as the rounded pass still multiplies by all cases.
+
+## 30 December 2026: a training step on a T4, 15% faster
+
+Issue 104. Three changes: the output weights by centre by cases, too; torch's fused AdamW in place of our own; and the first
+weights by number of pieces by cases. Width 512, batch 16,384, compiled, 16 bits, all versions in turns of 100 steps on one
+T4, made-up boards (Kaggle, `shashki-step-speed`, 8 minutes). Steps a second, with the slowest and the fastest turn:
+
+| | One network | Two networks | Billion multiplications, two networks |
+|---|---:|---:|---:|
+| before | 57.6 (56.8 to 58.9) | 29.2 (28.5 to 29.5) | 49.9 |
+| the first two changes | 66.5 (65.4 to 68.5), +16% | 33.5 (32.8 to 33.9), +15% | 37.1 |
+| all three | 59.0 (58.0 to 60.3), +2% | 30.7 (29.9 to 31.1), +5% | 21.3 |
+
+So the third is left out: it saves the most multiplications and costs more in copying than it saves. On a processor it was faster.
+
+Same loss and gradients for one batch, within 4e-7 in 32 bits and 2.5e-4 in 16. Over 3,220 steps the losses of single batches
+drift apart by 1.8% on average, as rounding differs; no run of the old version against itself with other rounding was made.
