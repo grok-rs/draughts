@@ -99,7 +99,7 @@ async function page(path, test) {
 }
 
 try {
-  const began = Date.now(), shown = new Map([["/", "#board .p"], ["/online", "#best"], ["/puzzles", "#strip a"], ["/puzzles#library", ".shelf li"], ["/growth", "#plot svg"]]);
+  const began = Date.now(), shown = new Map([["/", "#board .p"], ["/online", "#best"], ["/puzzles", "#strip a"], ["/puzzles#library", ".shelf li"], ["/growth", "#plot svg"], ["/analysis", "#board .p"]]);
   for (const [path, sign] of shown) for (const lang of ["en", "uk", "ru"]) await page(path.replace(/(?=#|$)/, `?lang=${lang}`), async ({until}) => {
     await until("the page is drawn", `document.readyState === "complete" && document.querySelector(${JSON.stringify(sign)}) && true`);
     assert.equal(await until("a language", "document.documentElement.lang"), lang);
@@ -372,6 +372,28 @@ try {
     await press("#invite .first"); await text("#status", "^Your opponent"); await service.act({...friend, act: "move", code, ply: 0, move: "c3-b4"}, "a friend"); await text("#status", "^Your move"); await move("f6-g5"); await text("#status", "^Your opponent");
     later = 4 * 60_000; await text("#yes", "Claim the win"); await wait(500);  // a button that has just changed takes no press, see `dealt` in online.js
     await press("#yes"); await text("#status", "You win!");
+  });
+  // A game goes from Play to the analysis and back. There the engine runs in the browser: it finds the only winning move, which looked bad at
+  // first, and says so; and nobody asks the server for a move.
+  const boyko = '[FEN "W:Wa1,a3,a5,c1,e3,f4,g3,h2,g1:Ba7,b8,c7,e7,g7,h8,h6,d2"] 1. g1-f2 d2-e1 {a note} 2. f4-g5 (2. e3-d4) 2... h6:f4:d2 3. c1:e3 *';
+  await page("/#game=" + encodeURIComponent(boyko), async ({press, text, until, run, key, phone}) => {
+    const asked = () => run('performance.getEntriesByType("resource").filter(r => /\\/(state|go|moves|line)$/.test(r.name)).length');
+    await until("the game", `${played}.includes("c1:e3")`); await press("#list .mv:nth-of-type(2)"); await until("the place", `${here}.startsWith("d2-e1")`);
+    const before = await run('writeGame(root, first())'); await press("#analyse"); await until("the other page", 'location.pathname === "/analysis" && typeof node === "object" && node && path(node).length === 2');
+    await text("#verdict", "c1-b2!!"); await text("#why", "The only move that wins.*men and takes.*it looked worse"); await text("#lines", "f4-g5\\?\\?.*Gives away the win: c1-b2 was winning");
+    await press("#go"); await text("#go", "Go on"); const depth = await run("knowledge(node).nodes"); await press("#go"); await until("more", `knowledge(node).nodes > ${depth}`);
+    // Along the line and back: the game waits. Then the line is kept as a variation.
+    await press("#lines .line .mv"); await text("#where", "move 1 of"); await press("#ahead"); await text("#where", "move 2 of"); assert.equal(await run("path(node).length"), 2); await press("#keepline"); await key("Escape"); assert.ok(await run("!walk"));
+    await phone(390, 844); await until("a page as wide as the phone", "document.documentElement.scrollWidth === 390");
+    assert.equal(await asked(), 0, "the analysis asks the server");
+    await press("nav a[href='/']"); await until("the game again", `location.pathname === "/" && ${played}.includes("c1:e3") && ${played}.includes("c1-b2")`); assert.ok(await run(`${here}.startsWith("d2-e1")`));
+    const after = await run('writeGame(root, first())'); for (const part of ["a note", "e3-d4", "f4-g5"]) assert.ok(before.includes(part) && after.includes(part), part);
+  });
+  // A link with a position begins by itself. When the engine cannot be fetched the page says so, and tries again.
+  await page("/analysis", async ({text, until, run, press, disturb}) => {
+    await until("the page", 'typeof node === "object" && node'); disturb("champion", "fail"); await run('location.hash = "#fen=W:Wa1,c1,g3:Bb8,h8,f6"');
+    if (await until("an end", '$("answer").classList.contains("bad") ? "bad" : knowledge(node).depth > 8 && "good"') === "bad") { await text("#why", "The server cannot be reached"); disturb(); await press("#retry"); }
+    await until("the analysis", "knowledge(node).depth > 8");
   });
   // The analysis works in a browser, too: check-explorer.mjs has more of it. The first question comes before the files are there.
   for (const query of ["?table=16", "?table=16&slices&plain"]) await page("/", async ({run, until}) => {

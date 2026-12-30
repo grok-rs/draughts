@@ -194,7 +194,9 @@ self.onmessage = async ({data}) => {
   try { await work(); }
   catch (error) {
     // Whatever has gone wrong, the next question begins with a new module.
-    postMessage({type: "error", id: (task ?? game)?.id, error: error.message});
+    // Its own errors have words for the reader, and those of the browser have not.
+    postMessage({type: "error", id: (task ?? game)?.id, error: error.constructor === Error ? error.message
+      : error instanceof RangeError ? "There is not enough memory for the analysis." : "The analysis has stopped. Please try again."});
     task = running = ended = at = engine = game = null;
     times.clear();
   }

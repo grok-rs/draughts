@@ -9,6 +9,11 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Engine:** it can look for several moves at once, each with an exact score and a long line: the option `MultiPV`, and `Engine::analyse` for
   those who use it as a library. That can also give every move a value, look at one move beside the best, and go to and fro between
   positions. A search for one move is as before.
+- **Analysis:** a page of its own, opened by *Analyse* under a game. The engine runs on the reader's device and looks deeper and deeper until it is
+  stopped. The page shows the best lines, from one to all, how the best move changed with the depth, and small boards with the key moments of
+  a line. A line can be walked along, played, kept as a variation or copied.
+- **Analysis:** moves get signs, !!, !, ? and ??, each with its reason, and the whole game is told by its turning points. Copied games carry the
+  signs, and *Import* reads them.
 
 ## 30 December 2026
 

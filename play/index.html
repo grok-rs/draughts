@@ -9,7 +9,7 @@
 <main>
   <div id="board" role="group" aria-label="Board" tabindex="-1"></div>
   <aside>
-    <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
+    <nav><a href="/" aria-current="page">Play</a><a href="/analysis">Analysis</a><a href="/puzzles">Puzzles</a></nav>
     <div><h1>Russian draughts</h1><p><span>Against</span> <span>{{OPPONENT}}</span></p></div>
     <div><p id="status"></p><p id="score"></p><p id="aloud" class="unseen" role="status"></p></div>
     <div id="game" hidden>
@@ -23,6 +23,7 @@
         <div id="list" aria-label="Moves and variations"></div>
       </div>
       <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
+      <button id="analyse" title="The best lines from this position, the signs of the moves and the whole game, on a page of its own">Analyse</button>
       <label>Note for this position<textarea id="note" rows="1"></textarea></label>
     </div>
     <div class="row">
@@ -201,7 +202,8 @@ const side=()=>node.state.fen[0], over=()=>node.state.result!=="*";
 const forced=n=>$("capture").checked&&n.state?.result==="*"&&n.state.moves.length===1&&n.state.moves[0].includes(":");
 const child=(n,move,state)=>n.children.find(c=>c.move===move)||{move,parent:n,children:[],state};
 
-const load=async n=>{n.state??=await ask("/state",{fen:root,moves:path(n)});};
+// A position that comes from the page of the analysis is `own`: nobody has asked yet whether the game is drawn there.
+const load=async n=>{if(!n.state||n.own){n.state=await ask("/state",{fen:root,moves:path(n)});n.own=false;}};
 async function enter(n,id){
   await load(n);
   if(id!==run)return;
@@ -442,7 +444,7 @@ function tree(){
   let first=node; while(first.parent)first=first.parent;
   const late=root[0]==="B"?1:0, make=(tag,text,kind)=>Object.assign(document.createElement(tag),{textContent:text,className:kind||""});
   const link=n=>{
-    const b=make("button",n.move,"mv");
+    const b=make("button",n.move+(n.sign??""),"mv");
     if(n===node)b.setAttribute("aria-current","true");
     if(n.comment){b.classList.add("noted");b.title=n.comment;}
     b.onclick=()=>look(n);
@@ -688,7 +690,7 @@ async function check({root,first,rest}){
     states.slice(1).forEach(({move,...state},k)=>{
       const n=child(to,move,state), w=lines[i][k];
       if(!to.children.includes(n))to.children.push(n);
-      if(!told.has(w)){told.add(w);if(w.comment)n.comment=n.comment?n.comment+"\n"+w.comment:w.comment;}
+      if(!told.has(w)){told.add(w);if(w.sign)n.sign=w.sign;if(w.comment)n.comment=n.comment?n.comment+"\n"+w.comment:w.comment;}
       to=n;
     });
     const used=states.length-1;
@@ -875,20 +877,29 @@ function relabel(){
 // had dropped the tab. It is written when the page is left or hidden, so nothing that changes the game has to think of it.
 const CHOICES=[["players","value"],["side","value"],["ms","value"],["vary","checked"],["capture","checked"]];
 function hold(){
-  const pack=({move,state,comment,said,next,children})=>({move,state,comment,said,next:children.indexOf(next),children:children.map(pack)});
+  const pack=({move,state,own,sign,comment,said,next,children})=>({move,state,own,sign,comment,said,next:children.indexOf(next),children:children.map(pack)});
   try{
     // First of all, or the game before comes back when there is no room for this one.
     sessionStorage.removeItem("game");
     if(node)sessionStorage.setItem("game",JSON.stringify({root,below,auto:auto||broken,checked,tags:first().tags,top:pack(first()),place:path(node),choices:CHOICES.map(([id,what])=>$(id)[what])}));
   }catch{}  // the browser allows no storage, or not so much
 }
-addEventListener("pagehide",hold); document.addEventListener("visibilitychange",hold);
+addEventListener("pagehide",hold); document.addEventListener("visibilitychange",()=>{if(document.hidden)hold();});
+// The page of the analysis finds the game there, puts variations and notes into it, and leaves the place in it as it was. A game for which
+// the browser has no room goes along as text.
+$("analyse").onclick=()=>{
+  hold();
+  let kept=null; try{kept=sessionStorage.getItem("game");}catch{}
+  location.href="/analysis#"+(kept?"go":"game="+encodeURIComponent(writeGame(root,first(),"*",first().tags)));
+};
+// The way back may show this page as it was left.
+addEventListener("pageshow",e=>{if(e.persisted&&node)resume();});
 function resume(){
   try{
     const kept=JSON.parse(sessionStorage.getItem("game"));
     if(!kept)return;
-    const grow=({move,state:{fen,moves,result},comment,said,next,children},parent)=>{
-      const n={move,parent,state:{fen,moves,result},comment};
+    const grow=({move,state:{fen,moves,result},own,sign,comment,said,next,children},parent)=>{
+      const n={move,parent,state:{fen,moves,result},own,sign,comment};
       n.children=children.map(c=>grow(c,n)); n.next=n.children[next];
       if(said)ends(n,said);
       return n;

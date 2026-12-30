@@ -38,6 +38,7 @@ is("!!", {...only, looked: {found: 14, wrong: 10, since: 14}}); is("!", {...only
 is("!", {...only, idle: cp(-300)}); is("!!", {played: cp(400), other: cp(0), idle: cp(0), looked: {found: 8, wrong: 0, since: 8}});
 is("!", {...only, idle: cp(-300), looked: {found: 8, wrong: 0, since: 8}}, "a draw that needs the opponent to move is no zugzwang that wins");
 is("!", {...only, chain: gives(2), planned: true}); is("", {...only, chain: strike, planned: true});
+is("!", {...only, chain: gives(2), planned: "!!"}); is("!!", {...only, chain: gives(2), planned: "!"}, "the hard move of a combination that began with an easier one");
 // `why` says what the sign rests on.
 same(sign({...only, chain: gives(2), looked: {found: 12, wrong: 9, since: 12}}).why.map(w => w[0]), ["The only move that does not lose", "Gives {n} {n|man|men}", "At first it looks like an error"]);
 

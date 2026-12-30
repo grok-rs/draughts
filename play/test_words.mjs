@@ -26,7 +26,7 @@ for (const [key, both] of Object.entries(WORDS)) {
 }
 
 // Every text that is written as T("…") in the code, and everything that stands in the pages.
-const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js", "symbols.js"];
+const pages = ["index.html", "analysis.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js", "symbols.js", "rules.js", "story.js", "analysis.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
   const text = source(name), use = key => { used.add(key); if (!common.has(key)) wrong(key, "No words in words.js"); };
@@ -35,7 +35,7 @@ for (const name of [...pages, ...scripts]) {
     for (const [, written] of body.split(/,\s*\{/)[0].replace(/[=!]==?\s*"[^"]*"/g, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/\p{L}/u.test(written)) use(JSON.parse(`"${written}"`));
 }
 const decode = text => text.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replace(/\s+/g, " ").trim();
-const SAME = /^(\d|\{\{|W:W|1\. c3)/;  // clocks, the name of the engine and examples of what to type
+const SAME = /^(\d|\{\{|W:W|1\. c3|[A-Z]$)/;  // clocks, the name of the engine, examples of what to type and the letters of keys
 export function standing(html) {
   const found = [], bare = html.replace(/<(script|style)\b[^]*?<\/\1>/g, "").replace(/<!--[^]*?-->/g, "");
   for (const [, tag, about, text] of bare.matchAll(/<(\/?\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>([^<]*)/g)) {

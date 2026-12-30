@@ -2,7 +2,8 @@
 
     python3 play/play.py [--port 8640] [--network FILE | --handcrafted] [--threads 4] [--no-browser]
 
-The engine knows the rules: the page only shows the moves it lists. /puzzles has combinations to solve, see ../puzzles.
+The engine knows the rules: the page only shows the moves it lists. /puzzles has combinations to solve, see ../puzzles,
+and /analysis looks at positions in the browser.
 """
 
 import argparse
@@ -40,6 +41,11 @@ FILES = {
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
     "/explorer.js": ("explorer.js", "text/javascript"),
     "/symbols.js": ("symbols.js", "text/javascript"),
+    "/analysis": ("analysis.html", "text/html"),
+    "/analysis.js": ("analysis.js", "text/javascript"),
+    "/analysis.css": ("analysis.css", "text/css"),
+    "/rules.js": ("rules.js", "text/javascript"),
+    "/story.js": ("story.js", "text/javascript"),
     "/explorer.wasm": ("wasm/explorer/target/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/explorer-plain.wasm": ("wasm/explorer/target/plain/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/i18n.js": ("i18n.js", "text/javascript"),

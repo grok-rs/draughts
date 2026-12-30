@@ -117,7 +117,7 @@ when the crate in `puzzles` has a type without a name and a meaning in `types.js
 [`explorer.js`](explorer.js) is a worker that analyses a position for as long as somebody looks at it: the best moves, each with its value and
 its whole line, deeper and deeper, until it is stopped or every line leads to the end of the game. It says at its top what the page and it tell
 each other. The search is that of `shashki` as WebAssembly, `wasm/explorer`, and the two networks of the champion are files beside it:
-7.6 MB to load, once. The server has no part in it. No page asks it yet.
+7.6 MB to load, once. The server has no part in it.
 
 A worker hears nothing while it computes. So the search asks every 15 ms whether to go on: Chrome suspends the module for that, and a browser that
 cannot gets the search in slices. Three lines cost about two and a half times the positions of one, all lines six times. So the moves without a
@@ -130,6 +130,19 @@ after some 25 ms, or 100 in slices, with what the game has found there. The work
 
 The numbers are those of the page for playing, on the scale of the engine: chances, not men. What a move is worth in points, and which sign it
 gets (!!, !, ? or ??), is in [`symbols.js`](symbols.js).
+
+The page is [`analysis.html`](analysis.html), at `/analysis`. *Analyse* under the moves of a game leads there, and the game goes along with its
+variations and notes: both pages keep it in the tab's storage under `game`, so *Play* finds it where it stood. A game or a position that is
+brought to the analysis stays there, and *Play from here* takes it to *Play*. `/analysis#fen=…` opens a position and `/analysis#game=…` a game.
+
+- [`analysis.js`](analysis.js) keeps for every position what was found, so stepping away and back shows it at once. A value that was found
+  deeper along a line corrects the positions before it. The last 150 positions stay in the tab when the page is loaded again.
+- [`rules.js`](rules.js) has the rules in JavaScript; `wasm/check.mjs` compares them with the engine.
+- [`story.js`](story.js) tells what a line does: which men are given and taken, and the small boards of its key moments.
+- A sign is pale while it can still change. A copied game has the signs behind its moves, and *Import* reads them, also as `$1` to `$6`.
+- A hidden tab rests, unless the reader wants otherwise.
+
+`node play/test_analysis.mjs` tests this without a browser, and `node play/wasm/check-pages.mjs` the page itself.
 
 `python3 play/wasm/build.py` makes both modules, for `play.py` as well. `node play/wasm/check-explorer.mjs` tests the worker of the built site.
 

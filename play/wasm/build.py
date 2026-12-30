@@ -84,8 +84,9 @@ def build(stand_ins=False):
     (OUT/'public/library').mkdir()
     for name, content in library.files(library.sources()).items():
         (OUT/f'public/library/{name}.json').write_text(json.dumps(content, separators=(',',':')))
-    (OUT/'public/puzzles.html').write_text(linked((PLAY/'puzzles.html').read_text()))
-    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','symbols.js','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
+    for asset in ('puzzles.html','analysis.html'):
+        (OUT/'public'/asset).write_text(linked((PLAY/asset).read_text()))
+    for asset in ('style.css','i18n.js','words.js','board.js','rvb.js','gif.js','symbols.js','rules.js','story.js','analysis.js','analysis.css','composer.js','puzzles.js','puzzles.css','library.js','types.js','online.html','online.js','online.css','online.png','growth.html','growth.js'):
         shutil.copyfile(PLAY/asset,OUT/'public'/asset)
     page = (PLAY/'index.html').read_text()
     # The website has no prover: play.py starts it as a program beside the engine.
@@ -109,7 +110,7 @@ def build(stand_ins=False):
                                         + '\nexport const speak = code => { lang = code; };\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
     config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30),('online',10)]},
                   rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line','moves']]
-                  + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
+                  + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/analysis',destination='/analysis.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
                      dict(source='/growth',destination='/growth.html'), dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
                   + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])
     # Vercel compresses JSON by itself, and a browser asks each time whether a file has changed. A part of the puzzles hardly ever

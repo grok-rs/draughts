@@ -100,7 +100,8 @@ const Signs = (() => {
   //   chain    see `chain`, of the best line that begins with the move
   //   taken    what the opponent's last move took, a king counted as three; 0 if it was no capture
   //   idle     may be left out: the value if the player had to move once more. Only after a quiet move, and if neither side can capture
-  //   planned  the move belongs to a combination that has its sign already, see signsOf
+  //   planned  the sign of the combination to which the move belongs, if that has one already, see signsOf. After a move with only !
+  //            the one that is hard to see still gets its !!
   // }
   // before: what this function said last about the same move.
   // -> {sign, why, state}. why: [[text, values], …] for T of i18n.js, also for an only move that gets no sign.
@@ -138,7 +139,7 @@ const Signs = (() => {
     if (missing) why.push(line.king ? ["Gives a king", {}] : ["Gives {n} {n|man|men}", {n: missing}]);
     if (waits) why.push(["Works only because the opponent has to move", {}]);
     if (error) why.push(["At first it looks like an error", {}]);
-    return say(great ? planned ? "!" : "!!" : planned ? "" : "!", ...why);
+    return say(great ? planned && planned !== "!" ? "!" : "!!" : planned ? "" : "!", ...why);
   }
 
   // A whole game or variation: `list` has {about, line} for each half-move, `line` being the best line that begins with the move, as texts.
@@ -146,9 +147,9 @@ const Signs = (() => {
   function signsOf(list, before = []) {
     const said = [];
     for (const [i, {about}] of list.entries()) {
-      let planned = false;
-      for (let j = i - 2; j >= 0 && !planned; j -= 2) {
-        planned = said[j].sign.includes("!") && list[j].line?.length > i - j && list.slice(j, i + 1).every((x, k) => x.about.move === list[j].line[k]);
+      let planned = "";
+      for (let j = i - 2; j >= 0 && planned !== "!!"; j -= 2) {
+        if (said[j].sign.includes("!") && list[j].line?.length > i - j && list.slice(j, i + 1).every((x, k) => x.about.move === list[j].line[k])) planned = said[j].sign;
       }
       said.push(signOf({...about, planned}, before[i]));
     }

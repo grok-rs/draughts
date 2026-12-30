@@ -215,11 +215,12 @@ async function ask(path, body, signal) {
 const fault = text => Object.assign(new Error(text()), {text});
 
 // Games as text, in PDN: headers, moves, (variations) and {comments}. A game is a tree of {move, comment, children};
-// the first child continues the line and the others are variations.
+// the first child continues the line and the others are variations. `sign` is what an author wrote behind a move: ! or ??.
 
 const START = "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8";
 const TOKEN = /\{[^}]*\}|;[^\n]*|\[\s*\w+\s+"(?:[^"\\]|\\.)*"\s*\]|[()]|[^\s(){};]+/g;
 const RESULT = /^(\*|[012]-[012]|1\/2-1\/2|½-½)$/;
+const MARKS = ["", "!", "?", "!!", "??", "!?", "?!"];  // by their numbers in PDN: $1 is !
 const isTag = token => /^\[\s*\w+\s+"/.test(token);
 // What only looks like the sign of a move or a position becomes that sign: the long dashes of word processors, and Cyrillic letters.
 // One sign takes the place of one, so nothing in a text moves.
@@ -236,7 +237,7 @@ function writeGame(root, first, result = "*", tags = {}) {
     for (let n = start, i = ply, number = true; n; n = n.children[0], i++) {
       const white = (i + late) % 2 === 0;
       if (white || number) out.push(((i + late) >> 1) + 1 + (white ? "." : "..."));
-      out.push(n.move, ...note(n));
+      out.push(n.move + (n.sign ?? ""), ...note(n));
       number = !!note(n).length;
       if (n !== start || start === first.children[0])
         for (const other of n.parent.children.slice(1)) { out.push(`(${line(other, i)})`); number = true; }
@@ -321,12 +322,17 @@ function readGame(text) {
       at = open.pop();
     } else if (RESULT.test(token)) {
       if (!open.length && token !== "*") result = token;
-    } else if (token[0] !== "$" && !/^\d+$/.test(token)) {
+    } else if (token[0] === "$") {
+      const sign = MARKS[token.slice(1)];
+      if (sign && at.parent) at.sign = sign;
+    } else if (!/^\d+$/.test(token)) {
+      const [sign] = /[!?]*$/.exec(token.replace(/[+#]+$/, ""));
+      if (token === sign && MARKS.includes(sign) && at.parent) { at.sign = sign; continue; }  // with a blank before it
       let move = token.replace(/^\d+[.…]+|^[.…]+/, "").replace(/[!?+#]+$/, "").toLowerCase();
       if (!move) continue;
       if (/^([1-9]|[12]\d|3[0-2])([-:x×*]([1-9]|[12]\d|3[0-2]))+$/.test(move)) move = move.replace(/\d+/g, n => field(+n));
       if (!/^[a-h][1-8]?([-:x×*]?[a-h][1-8])+$/.test(move)) throw fault(() => T("“{token}” is not a move.", {token}));
-      const next = {move, parent: at, children: []};
+      const next = {move, parent: at, children: [], ...MARKS.includes(sign) && sign && {sign}};
       at.children.push(next); at = next;
     }
   }
