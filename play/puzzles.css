@@ -1,0 +1,223 @@
+/* The page of puzzles, on top of style.css. The plank under a shelf shows how much of it is solved. A solved puzzle gets a man or
+   a king on h1, and a favourite a ribbon on a8: light corners, where no piece ever stands. */
+.match {--edge:#6b7a5f; --deep:#364426; --wood:#b7966a; --sheet:#f0e6d4}
+[hidden] {display:none!important}
+.match main {display:grid; justify-content:stretch; padding:20px 16px 40px; gap:0; min-height:0}
+.match h1, .match h2, .match h3 {font-family:Georgia,serif; margin:0; letter-spacing:-.3px}
+.match h2 {font-size:22px; line-height:1.25} .match h3 {font-size:17px; line-height:1.25}
+.match p {color:var(--soft); text-wrap:pretty}
+h1:focus, #total:focus {outline:none}
+.match a {color:var(--ink); text-underline-offset:3px}
+.match nav a {color:var(--soft)}
+.btn {font:inherit; font-size:15px; min-height:44px; padding:8px 10px; border:1px solid var(--edge); border-radius:14px; background:var(--page); color:var(--ink); cursor:pointer}
+.btn:hover:enabled, a.btn:hover {box-shadow:inset 0 0 0 1px var(--dark)}
+.btn:disabled {opacity:.5; cursor:default}
+.btn.main {background:var(--deep); border-color:var(--deep); color:#f6eedf; font-weight:700}
+.btn.main:hover {background:#4a5c35; box-shadow:none}
+a.btn {display:inline-flex; align-items:center; justify-content:center; text-decoration:none} .match a.btn.main {color:#f6eedf}
+.link {font:inherit; font-size:15px; min-height:32px; padding:4px 0; border:0; background:none; color:var(--ink); text-decoration:underline; text-underline-offset:3px; cursor:pointer}
+.icon {display:grid; place-items:center; width:44px; height:44px; padding:0; border:0; border-radius:12px; background:none; color:var(--ink); font-size:18px; cursor:pointer}
+.icon svg {width:18px; height:26px; fill:none; stroke:var(--soft); stroke-width:1.6; overflow:visible}
+.icon[aria-pressed=true] svg {fill:#a33a22; stroke:#a33a22}
+.icon:hover {background:#0000000d}
+:is(.btn,.link,.icon,.match a,.match input,.match summary,#line,.match select):focus-visible {outline:3px solid var(--deep); outline-offset:2px}
+.row {display:flex; gap:8px} .row > * {flex:1; min-width:0}
+.plank {position:relative; height:6px; border-radius:3px; background:var(--wood); overflow:hidden; box-shadow:0 2px 0 #604d3540}
+.plank i {position:absolute; inset:0 auto 0 0; width:var(--part,0%); background:var(--deep)}
+.pips {display:inline-flex; gap:2px; vertical-align:-1px}
+.pips i {width:9px; height:9px; border-radius:50%; border:1.5px solid var(--deep)} .pips i.on {background:var(--deep)}
+
+#shapes {position:absolute}
+
+/* Small boards. */
+.pic {position:relative; display:block; aspect-ratio:1}
+.pic > svg:first-child {display:block; width:100%; height:100%; border-radius:7%; background:var(--light); box-shadow:0 2px 0 #604d35,0 4px 9px #45392026; forced-color-adjust:none; print-color-adjust:exact}
+#squares {fill:#606c38}
+.pic .w {fill:#fbf7ec; stroke:#5b5136; stroke-width:.7} .pic .b {fill:#262321; stroke:#0c0b0a; stroke-width:.5} .pic .kw {fill:#7d5e0c} .pic .kb {fill:#f0c95a}
+.pic .path {fill:none; stroke:#ffc668; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+.pic .from {fill:none; stroke:#ffc668; stroke-width:1.3}
+#head path {fill:#ffc668}
+/* The reward: a man, or a king for who needed no help. */
+.medal {position:relative; display:inline-block; flex:none; width:22px; height:22px; border-radius:6px; background:var(--dark)}
+.medal .p {inset:9%; box-shadow:none} .match .medal .p::after {border-width:1px} .match .medal .p.k::after {content:none} .medal .p.k::before {inset:20% 16%}
+.pic .medal {position:absolute; right:-9px; bottom:-9px; width:29px; height:29px; border-radius:8px; box-shadow:0 0 0 2px var(--page)}
+.pic .rib {position:absolute; left:7%; top:-4px; width:13px; height:20px; fill:#a33a22; stroke:var(--page); stroke-width:1; overflow:visible}
+
+/* One puzzle. On a phone from top to bottom: where we are, the board, what it says, the buttons. */
+.match #solve {gap:10px; justify-items:center; overflow-x:clip}
+#about, #panel, #stage {width:min(92vw,calc(100vh - 60px),680px)}
+#about {display:grid; grid-template-columns:minmax(0,1fr); gap:6px}
+#crumbs {display:flex; align-items:center; gap:7px; min-height:36px; font-size:15px; white-space:nowrap}
+#crumbs a {line-height:44px; margin:-4px 0} #crumbs #from {min-width:0; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; margin-right:auto}
+#where {color:var(--soft); font-variant-numeric:tabular-nums} #count {display:flex; align-items:center; gap:4px; font-variant-numeric:tabular-nums} #count b {font-weight:600}
+#name {display:flex; align-items:center; gap:10px; min-height:44px} #name > div {display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; min-width:0}
+#title {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#grade {display:flex; align-items:center; gap:7px; color:var(--soft); font-size:14px; white-space:nowrap}
+#like {margin:0 -10px 0 auto; flex:none}
+#stage {position:relative; aspect-ratio:1; view-transition-name:board}
+.match #stage #board {position:relative; top:auto; width:100%}
+#mark {position:absolute; left:3%; top:-7px; width:6.6%; height:10.5%; fill:#a33a22; filter:drop-shadow(0 2px 1px #0004); z-index:5; pointer-events:none}
+/* The place of the reward, empty at first. */
+#place {position:absolute; right:0; bottom:0; width:12.5%; height:12.5%; z-index:5; pointer-events:none}
+#place::before {content:""; position:absolute; inset:17%; border:2px dashed #604d3570; border-radius:50%}
+#place:has(.p)::before {content:none}
+#place .new {animation:settle .5s cubic-bezier(.2,.9,.3,1)} #place .new::before {animation:crown .7s .45s cubic-bezier(.3,.9,.4,1) both}
+@keyframes settle {from {opacity:0; transform:translateY(-60%) scale(1.5)}}
+@keyframes crown {0% {opacity:0; transform:translateY(-90%) scale(1.6)} 60% {opacity:1; transform:scale(1.2)}}
+#panel {display:flex; flex-direction:column; gap:10px; min-width:0}
+/* What is said has its room from the start, so that nothing moves while somebody plays. */
+#words {min-height:122px; display:grid; gap:5px; align-content:start; padding-top:4px} .match #status {min-height:0} #retry {justify-self:start; padding-inline:16px}
+/* Without a puzzle there is nothing to press but "Try again". */
+.bare > :is(#stage,#strip), .bare #panel > :not(#words), .bare :is(#part,#count,#where,#grade,#like,#note) {display:none!important}
+/* The sheet has a row for every move from the start, as many as the solution takes. */
+#line {max-height:236px; overflow:auto; position:relative; font-size:15px; font-variant-numeric:tabular-nums; scrollbar-width:thin; scrollbar-color:var(--line) transparent; border-top:1px solid var(--line)}
+#line .turn {display:grid; grid-template-columns:2em minmax(0,1fr) minmax(0,1fr); align-items:center; min-height:26px; border-bottom:1px solid #8b9d8370} #line span {color:var(--soft)} #line b {font-weight:400}
+#line b, #line button {overflow-wrap:anywhere; line-height:1.25}
+#line button {font:inherit; padding:0 6px; margin:0 0 0 -6px; min-height:25px; justify-self:start; border:0; border-radius:6px; background:none; color:var(--ink); cursor:pointer; text-align:left}
+#line button:hover {text-decoration:underline} #line button[aria-current] {background:var(--deep); color:#f6eedf}
+#tries > div {display:grid; gap:6px; margin-top:8px}
+#tries h2 {font-size:17px}
+#tries button {display:flex; justify-content:space-between; align-items:center; gap:10px; text-align:left; font-variant-numeric:tabular-nums} #tries button span {color:var(--soft)}
+#known {display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; font-size:14px; color:var(--soft)}
+#ideas {display:flex; flex-wrap:wrap; flex-basis:100%; gap:8px}
+#ideas:empty {display:none}
+#ideas button {font:inherit; font-size:14px; min-height:32px; padding:3px 12px; border:1px solid var(--edge); border-radius:99px; background:none; color:var(--ink); cursor:pointer}
+#ideas button:hover {background:var(--sheet)} #ideas button.link {border:0; padding:3px 4px}
+#stars {min-height:44px} #stars button {font-size:24px; line-height:1; min-width:36px; min-height:44px; border:0; background:none; padding:4px; cursor:pointer; color:#5f5d40} #stars button.on {color:#8f5f06}
+#stars span {margin-right:8px} #stars {display:flex; align-items:center; color:var(--soft); font-size:14px}
+#strip {display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-top:10px; width:min(92vw,calc(100vh - 60px),680px)}
+#strip a {display:block; border-radius:8px} #strip a[aria-current] .pic {outline:3px solid var(--deep); outline-offset:3px; border-radius:8px}
+#strip .medal {width:19px; height:19px; right:-7px; bottom:-7px; border-radius:5px} #strip .rib {left:2px; width:8px; height:13px}
+#foot {display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 18px; border-top:1px solid var(--line); padding-top:6px}
+#told {pointer-events:none; position:fixed; left:50%; bottom:20px; transform:translateX(-50%); max-width:90vw; padding:10px 16px; border-radius:12px; background:var(--deep); color:#f6eedf; font-size:15px; z-index:20; overflow-wrap:anywhere} .match #told:empty {display:none}
+
+/* The library. */
+.match #catalogue {max-width:1400px; margin:0 auto; gap:14px; grid-template-columns:minmax(0,1fr)}
+#skip:not(:focus) {position:absolute; width:1px; height:1px; min-height:0; padding:0; overflow:hidden; clip-path:inset(50%)}
+#catalogue header {display:flex; flex-wrap:wrap; align-items:center; gap:10px 24px} #catalogue header nav {flex-basis:100%} #catalogue h1 {margin-right:auto}
+#views {display:flex; border:1px solid var(--edge); border-radius:14px; overflow:hidden}
+#views a {padding:0 16px; min-height:44px; display:flex; align-items:center; text-decoration:none; font-size:15px} #views a[aria-current] {background:var(--deep); color:#f6eedf; font-weight:700}
+#views a:focus-visible {outline-offset:-5px; outline-color:currentColor}
+#side {min-width:0; display:grid; gap:14px; align-content:start}
+#finder {position:relative} #finder label {display:block; font-size:14px; margin-bottom:3px}
+#find {width:100%; min-height:44px; font:inherit; padding:8px 14px; border:1px solid var(--edge); border-radius:14px; background:var(--sheet); color:var(--ink)} #find::placeholder {color:#5d6149; opacity:1}
+#found {position:absolute; z-index:10; left:0; right:0; top:calc(100% + 4px); min-width:min(340px,92vw); max-height:min(420px,60vh); overflow:auto; padding:6px; border:1px solid var(--edge); border-radius:14px; background:var(--sheet); box-shadow:0 12px 30px #45392040}
+#found div {display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-height:44px; padding:10px; border-radius:9px; cursor:pointer} #found div[aria-selected=true] {background:var(--deep); color:#f6eedf}
+#found small {font-size:13px; color:var(--soft); text-align:right} #found [aria-selected=true] small {color:inherit} #found p {padding:10px}
+.match #contents summary {display:list-item; min-height:44px; font-size:17px; line-height:32px}
+.match summary {font:bold 17px/1.3 Georgia,serif; padding:6px 0; color:var(--ink)}
+.match details[open] {display:block}
+#contents > div {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr)); gap:0 16px}
+#contents a {display:flex; justify-content:space-between; gap:10px; align-items:center; min-height:44px; padding:4px 0; border-bottom:1px solid #8b9d8370; text-decoration:none; font-size:15px} #contents a:hover {text-decoration:underline} #contents small {font-size:14px; color:var(--soft)}
+#shelves, #gallery {min-width:0}
+#marked {display:grid; grid-template-columns:104px minmax(0,1fr); gap:6px 18px; align-items:center; padding:14px; border-radius:18px; background:var(--sheet)}
+#marked > div {display:grid; gap:8px; justify-items:start} #marked p {font-size:15px} #marked .own {list-style:none; margin:0; padding:0; grid-column:1/-1} #marked .own a {display:flex; justify-content:space-between; align-items:center; gap:14px; min-height:44px; border-top:1px solid #8b9d8370; text-decoration:none; font-size:15px} #marked .own a:hover {text-decoration:underline} #marked .own small {font-size:14px; color:var(--soft)}
+#marked .row {margin-top:4px; flex-wrap:wrap} #marked .row > * {flex:0 1 auto; padding-inline:16px}
+.group {padding-top:30px; scroll-margin-top:6px} .group > h2 {margin-bottom:4px; font-size:25px} .group > h2:focus {outline:none}
+.shelf {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); list-style:none; margin:0; padding:0}
+.shelf li {position:relative; display:grid; grid-template-columns:96px minmax(0,1fr); grid-template-rows:1fr auto auto; gap:0 14px; padding-top:18px}
+.shelf .pic {width:96px; align-self:end; margin-bottom:5px} .shelf .text {padding:0 16px 12px 0; align-self:end} .shelf .text p {font-size:14px; margin-top:3px}
+.shelf h3 a {text-decoration:none} .shelf h3 a::after {content:""; position:absolute; inset:10px 0 44px} .shelf li:hover h3 a {text-decoration:underline}
+.shelf .plank {grid-column:1/-1; border-radius:0} .shelf .foot {grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; min-height:44px; padding-right:16px; font-size:14px; color:var(--soft)}
+.shelf .foot a {position:relative; display:flex; align-items:center; min-height:44px; padding:0 4px}
+.shelf .blank {display:grid; place-items:center; width:96px; height:96px; margin-bottom:5px; border:1.5px dashed var(--edge); border-radius:7px; align-self:end; color:var(--soft); font-size:12px; text-align:center}
+
+#chapter {display:grid; gap:12px 22px; align-items:center} #chapter.shown {grid-template-columns:112px minmax(0,1fr)}
+#chapter .words {display:grid; gap:7px} #chapter h2::first-letter {text-transform:uppercase} #chapter h2 {font-size:27px} #chapter .words > p {max-width:62ch}
+#chapter .how {display:grid; grid-template-columns:minmax(0,1fr); gap:5px; max-width:420px; font-size:14px} #chapter .acts {display:flex; flex-wrap:wrap; gap:8px} #chapter .acts .btn {padding-inline:16px} #chapter .acts span {display:flex; flex-wrap:wrap; gap:0 18px; align-items:center; margin-left:6px}
+#chapter.shown .acts, #chapter.shown .how {grid-column:1/-1}
+#bar {position:sticky; top:0; z-index:6; display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:14px -16px 0; padding:8px 16px; background:var(--page); border-bottom:1px solid var(--line)}
+#total {font:bold 18px/1.2 Georgia,serif; margin-right:auto; white-space:nowrap} .match #total {color:var(--ink)}
+.order {display:flex; flex:1 1 118px; max-width:190px; align-items:center; gap:8px; min-width:0} .order span {display:none} .match .order select {width:100%; text-overflow:ellipsis; min-height:44px; padding:6px 8px; border-color:var(--edge); border-radius:14px; min-width:0; font-size:15px}
+#chips {display:flex; flex-wrap:wrap; gap:6px; padding-top:12px} #chips:empty {display:none}
+#chips button {display:inline-flex; align-items:center; gap:8px; min-height:34px; padding:3px 12px; border:0; border-radius:99px; background:var(--deep); color:#f6eedf; font:inherit; font-size:14px; line-height:1.2; cursor:pointer}
+#chips button.link {background:none; color:var(--ink); border-radius:6px; padding-inline:6px}
+#chips button::after {content:"✕"; font-size:11px} #chips button.link::after {content:none}
+#chips button:focus-visible {outline:3px solid var(--deep); outline-offset:2px}
+#grid {list-style:none; margin:0; padding:18px 0 40px; display:grid; overflow-anchor:none}
+#grid a {display:block; text-decoration:none; border-radius:10px} #grid a:hover b {text-decoration:underline}
+#grid .cap {display:grid; grid-template-columns:1fr auto; align-items:center; gap:0 8px; height:44px; padding-top:8px; font-size:14px; color:var(--soft); white-space:nowrap} #grid b {font:bold 15px Georgia,serif; color:var(--ink)}
+#grid a.was b::after {content:"\2009\25C2"}
+#none {padding:34px 0; display:grid; gap:12px; justify-items:start} #none .btn {text-align:left}
+
+/* Filters: at the side of a wide window, else in a sheet of their own. */
+#filters {display:grid; gap:4px}
+#filters fieldset {min-width:0; margin:0; padding:8px 0 12px; border:0; border-top:1px solid var(--line)} #filters fieldset:first-child {border-top:0; padding-top:0}
+#filters legend {float:left; width:100%; padding:0 0 7px; font:bold 16px/1.3 Georgia,serif} #filters legend + * {clear:both}
+.choices {display:flex; flex-wrap:wrap; gap:6px}
+.choice {position:relative; display:flex; align-items:center; gap:6px; min-height:32px; padding:3px 11px; border:1px solid var(--edge); border-radius:99px; color:var(--ink); font-size:14px; cursor:pointer}
+.choice input {position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer}
+.choice small {font-size:12.5px; color:var(--soft); font-variant-numeric:tabular-nums}
+.choice:has(:checked) {background:var(--deep); border-color:var(--deep); color:#f6eedf} .choice:has(:checked) small {color:inherit} .choice:has(:checked)::before {content:"✓"; font-size:12px}
+.choice:has(:checked) .pips i {border-color:#f6eedf} .choice:has(:checked) .pips i.on {background:#f6eedf}
+.choice:has(:focus-visible) {outline:3px solid var(--deep); outline-offset:2px} .choice:has(:disabled) {opacity:.45}
+.choices.rows {display:grid; gap:4px} .choices.rows .choice {border-radius:10px} .choices.rows small {margin-left:auto}
+#filters details {border-bottom:1px solid #8b9d8370} #filters details summary {font:15px/1.4 system-ui,sans-serif; padding:6px 0; min-height:32px} #filters details .choices {padding:2px 0 10px}
+#filters .q::placeholder {color:#5d6149; opacity:1}
+#filters .q {width:100%; min-height:38px; margin-bottom:6px; font:inherit; font-size:15px; padding:6px 12px; border:1px solid var(--edge); border-radius:12px; background:var(--sheet); color:var(--ink)}
+#setter {display:grid; grid-template-columns:repeat(8,1fr); aspect-ratio:1; border-radius:10px; overflow:hidden; margin-top:8px; background:var(--light); box-shadow:0 3px 0 #604d35}
+#setter button {position:relative; border:0; padding:0; background:var(--dark); cursor:pointer; min-width:0} #setter button:focus-visible {outline:3px solid #ffc668; outline-offset:-3px} #setter button:hover {background:#77834f}
+#setter i {position:absolute; left:2px; bottom:0; font:normal 9px/1.2 system-ui,sans-serif; color:#ffffffd9}
+#setter .bare::after {content:"✕"; color:#f6eedf; font-size:15px}
+#kinds {display:grid; grid-template-columns:repeat(5,1fr); gap:6px} #kinds label {position:relative; height:46px; border-radius:10px; background:var(--dark); color:#f6eedf; display:grid; place-items:center; font-size:18px}
+#kinds input {position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer} #kinds label:has(:checked) {box-shadow:0 0 0 2px var(--page),0 0 0 5px var(--deep)} #kinds label:has(:focus-visible) {outline:3px solid #a35b00; outline-offset:6px}
+#kinds .p {position:relative; inset:auto; width:36px; height:36px} #filters .p {pointer-events:none} .match #filters .p::after {border-width:1px} #filters fieldset > p {font-size:14px; margin-bottom:8px}
+
+dialog {border:0; padding:0; color:var(--ink); background:var(--page); border-radius:20px; box-shadow:0 20px 60px #2a221280; max-width:min(440px,94vw)} dialog::backdrop {background:#2a2212a0}
+dialog > header {display:flex; align-items:center; justify-content:space-between; gap:10px}
+#lesson, #maker {width:min(440px,94vw); padding:16px 20px 20px} #lesson[open], #maker[open] {display:grid; gap:12px} #maker label {display:grid; gap:4px} .match #maker select {min-height:44px; border-color:var(--edge)}
+#lesson-board {position:relative; aspect-ratio:1; display:grid; grid-template:repeat(8,1fr)/repeat(8,1fr); border-radius:12px; overflow:hidden; box-shadow:0 4px 0 #604d35; forced-color-adjust:none; print-color-adjust:exact}
+#lesson-says {font-size:15px} #lesson-move {font:bold 17px/1.35 Georgia,serif; color:var(--ink); min-height:2.7em} #making {min-height:4.4em}
+#lesson .sq {cursor:default} .match #lesson .sq.d:hover {background:var(--dark)}
+#sheet {width:100vw; max-width:none; height:100dvh; max-height:none; margin:0; border-radius:0} #sheet[open] {display:grid; grid-template-rows:auto minmax(0,1fr) auto}
+#sheet header {padding:8px 8px 8px 16px; border-bottom:1px solid var(--line)} #filters-there {overflow:auto; padding:14px 16px 24px; overscroll-behavior:contain} #sheet footer {display:grid; grid-template-columns:auto 1fr; gap:8px; padding:10px 16px; border-top:1px solid var(--line); background:var(--page)}
+
+@media (pointer:coarse), (max-width:760px) {
+  .choice {min-height:44px; padding-inline:14px} #filters details summary {min-height:44px; padding:11px 0}
+  #filters .q {min-height:44px} .link {min-height:44px} #ideas button {min-height:44px; padding-inline:15px} #chips button {min-height:44px}
+  .match nav a {display:inline-flex; align-items:center; min-height:44px; margin:-10px 0} .match.match nav .lang {min-height:44px; margin-block:-12px} #line button {min-height:32px}
+  #stars button {min-width:44px}
+}
+@media (max-width:760px) {
+  .match main {padding-top:8px} #finder label, #catalogue.boards h1 {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)} #catalogue header {gap:8px} #catalogue h1 {flex-basis:100%} #views {flex:1} #views a {flex:1; justify-content:center}
+  .shelf .foot {padding-right:0}
+  #words {min-height:118px} #solve h1 {font-size:24px} #chapter .acts > .btn {flex:1} #chapter .acts span {flex-basis:100%; margin:0; gap:0 16px} #chapter .link {font-size:14.5px}
+  /* The end of a puzzle needs less room for words, and "Next" comes up to where it is seen. */
+  #panel.end #words {order:-2; min-height:0} #panel.end .row:has(#next) {order:-1}
+  /* Where the screen ends before "Next", it stands at the lower edge, over what is behind it. The board leaves room for
+     two lines of words above it. */
+  #stage {width:min(92vw,max(280px,100vh - 256px),680px)}
+  .match #solve {gap:8px} #about {gap:2px}
+  #panel .row:has(#next) {position:sticky; bottom:0; z-index:6; margin:-4px -4vw; padding:4px 4vw; background:var(--page); box-shadow:0 -5px 6px -1px var(--page)}
+  html:has(#solve:not([hidden])) {scroll-padding-bottom:60px} #told {bottom:68px}
+  /* So that the first boards of a gallery are seen at once. */
+  #chapter .how {display:flex; align-items:center; gap:12px; max-width:none; white-space:nowrap} #chapter .how .plank {flex:1} #chapter, #chapter .acts {row-gap:6px} #bar {margin-top:4px}
+  #chips {flex-wrap:nowrap; overflow-x:auto; margin-inline:-16px; padding:8px 16px 0; scrollbar-width:none} #chips button {flex:none}
+}
+/* Here the names of the pages may take two lines, in some languages and with wide letters. */
+@media (max-width:360px) {#stage {width:min(92vw,max(272px,100vh - 296px))} #words {min-height:144px} #bar {position:static}}
+@media (min-width:900px), (min-width:640px) and (max-height:560px) {
+  .match {--size:min(680px,calc(100vw - 420px),calc(100vh - 80px)); --top:clamp(24px,calc((100vh - var(--size))/2 - 44px),96px)}
+  .match #solve {grid-template:auto 1fr/var(--size) 335px; justify-content:center; column-gap:40px; justify-items:stretch; padding-top:var(--top)}
+  #grade {flex-basis:100%} #name {margin-top:4px}
+  #about, #panel, #stage {width:auto} #about {grid-area:1/2} #stage {grid-area:1/1/3/2; position:sticky; top:var(--top); align-self:start; width:var(--size)} #panel {grid-area:2/2} #strip {grid-area:3/2; width:auto}
+}
+@media (min-width:761px) {
+  #tries .btn {min-height:36px; padding-block:4px} #catalogue .group > p {max-width:70ch}
+  #marked {grid-template-columns:120px minmax(0,1fr) minmax(200px,260px); column-gap:22px} #marked .own {grid-column:auto; align-self:center} #marked .own li:first-child a {border:0} #marked .own a {min-height:32px}
+  #bar {margin-inline:0; padding-inline:0} .order {flex:none; max-width:none} .order span {display:inline; font-size:14px} .match .order select {width:auto}
+  #chapter.shown {grid-template-columns:176px minmax(0,1fr)} #chapter.shown .pic {grid-row:1/4} #chapter.shown .acts, #chapter.shown .how {grid-column:auto}
+}
+@media (min-width:1000px) {
+  .match #catalogue {grid-template-columns:272px minmax(0,1fr); column-gap:44px; padding-inline:28px} #catalogue header {grid-column:1/-1}
+  #side {position:sticky; z-index:7; top:0; max-height:100vh; overflow:auto; padding:6px 6px 24px 3px; margin-left:-3px; scrollbar-width:thin; scrollbar-color:var(--line) transparent} #found {position:fixed; left:auto; right:auto; top:auto; width:340px; margin-top:4px}
+  #contents > div {grid-template-columns:1fr} #contents a {min-height:36px} #open-filters {display:none} #sheet {display:none!important}
+}
+/* Room at the left of the board for the neighbours. */
+@media (min-width:1260px) and (min-height:560px) {
+  .match #solve {grid-template-columns:92px var(--size) 335px} #about {grid-area:1/3} #stage {grid-area:1/2/3/3} #panel {grid-area:2/3}
+  .match #strip {grid-area:1/1/3/2; position:sticky; top:var(--top); height:var(--size); align-self:start; grid-template-columns:1fr; align-content:center; gap:22px; margin:0}
+}
+@media (prefers-reduced-motion:reduce) {#place .new, #place .new::before {animation:none} ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {animation:none!important}}
+@media (forced-colors:active) {.choice:has(:checked), #views a[aria-current] {outline:2px solid} .plank {border:1px solid}}
+::view-transition-group(board) {animation-duration:.32s} ::view-transition-old(root), ::view-transition-new(root) {animation-duration:.2s}

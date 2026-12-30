@@ -1,6 +1,6 @@
 // The pages of the built site in a real browser: run after build.py, with Chrome or Chromium on this machine (CHROME names
 // another one). Every page opens in every language without an error, and what matters most works by real clicks: a game
-// against the computer, a GIF, a puzzle, the composer, the chart, a game against a bot. No packages: Chrome is spoken to
+// against the computer, a GIF, puzzles and their library, the composer, the chart, a game against a bot. No packages: Chrome is spoken to
 // by its DevTools protocol. Nothing leaves the machine; the numbers of /growth, which come from GitHub, are given here.
 import assert from "node:assert/strict";
 import {execFileSync, spawn} from "node:child_process";
@@ -13,7 +13,8 @@ const {handler, engine} = await import("./target/site/api/online.mjs"), {memoryS
 const {online} = await import("./target/site/private/rooms.mjs");
 
 const LONGEST = 30_000, wait = ms => new Promise(done => setTimeout(done, ms));
-const {server} = await site({handler: handler(online({store: memoryStore(), ...engine}), "this machine")});
+let later = 0;  // how far the clock of online play is ahead, so that nobody has to wait for minutes
+const now = () => Date.now() + later, service = online({store: memoryStore(now), ...engine, now}), {server} = await site({handler: handler(service, "this machine")});
 await new Promise(done => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -49,13 +50,17 @@ const status = {updated: t, note: "", problems: [], jobs: [job], machines: [job]
 async function page(path, test) {
   const {browserContextId} = await tell("Target.createBrowserContext"), {targetId} = await tell("Target.createTarget", {url: "about:blank", browserContextId});
   const {sessionId} = await tell("Target.attachToTarget", {targetId, flatten: true}), ask = (method, params) => tell(method, params, sessionId), wrong = [];
+  let trouble = null;  // [part of an address, "fail" or how many ms its answer comes late or a promise that it waits for]
   hear = (method, params) => {
     if (method === "Runtime.exceptionThrown") wrong.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     if (method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(params.type)) wrong.push(params.args.map(a => a.value ?? a.description).join(" "));
-    if (method === "Log.entryAdded" && params.entry.level === "error" && params.entry.url !== base + "/favicon.ico") wrong.push(params.entry.text + " " + (params.entry.url ?? ""));
+    if (method === "Log.entryAdded" && params.entry.level === "error" && params.entry.url !== base + "/favicon.ico" && !(trouble && params.entry.url?.includes(trouble[0]))) wrong.push(params.entry.text + " " + (params.entry.url ?? ""));
     if (method !== "Fetch.requestPaused") return;
     const {requestId, request: {url}} = params, ours = url.startsWith(base) || url.startsWith("blob:") || url.startsWith("data:");
     if (!ours && !url.endsWith("/growth.json") && !url.endsWith("/status.json")) wrong.push("The page asks for " + url);
+    const [, how] = trouble && url.includes(trouble[0]) ? trouble : [];
+    if (how === "fail") return ask("Fetch.failRequest", {requestId, errorReason: "ConnectionFailed"}).catch(() => {});
+    if (how) return (how.then ? how : wait(how)).then(() => ask("Fetch.continueRequest", {requestId})).catch(() => {});
     (ours ? ask("Fetch.continueRequest", {requestId}) : ask("Fetch.fulfillRequest", {requestId, responseCode: 200, responseHeaders: [{name: "Access-Control-Allow-Origin", value: "*"}],
       body: Buffer.from(JSON.stringify(url.endsWith("/growth.json") ? growth : status)).toString("base64")})).catch(() => {});  // a page that is left drops its requests
   };
@@ -78,43 +83,201 @@ async function page(path, test) {
       e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && [x, y]; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await ask("Input.dispatchMouseEvent", {type, x, y, button: "left", clickCount: 1});
   };
+  const key = async name => { for (const type of ["keyDown", "keyUp"]) await ask("Input.dispatchKeyEvent", {type, key: name, code: name, windowsVirtualKeyCode: {Tab: 9, Enter: 13, Escape: 27}[name], ...(type === "keyDown" && name === "Enter" && {text: "\r"})}); };
+  // What Chrome tells a screen reader: the role and the name of everything, and "pressed" where there is such a thing.
+  const tree = async () => (await ask("Accessibility.getFullAXTree")).nodes.filter(n => !n.ignored).map(n => [n.role.value, n.name?.value, n.properties?.find(p => p.name === "pressed")?.value.value].filter(Boolean).join(" | "));
   const choose = (selector, value) => run(`{ const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("change", {bubbles: true})); }`);
   const move = async text => { for (const square of text.split(/[-:]/)) await press(`#board [data-sq=${square}]`); };
   const text = (selector, some = ".") => until(`${selector} says ${some}`, `(text => ${new RegExp(some)}.test(text) && text)(document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`);
   try {
     await ask("Page.navigate", {url: base + path});
-    await test({run, until, press, choose, move, text});
+    const phone = (width, height) => ask("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: true});
+    await test({run, until, press, key, tree, choose, move, text, phone, disturb: (...what) => { trouble = what.length ? what : null; }});
     assert.deepEqual(wrong, [], "the browser complains");
   } catch (error) { error.message = `${path}: ${error.message}${wrong.length ? "\n" + wrong.join("\n") : ""}`; throw error; }
   await tell("Target.disposeBrowserContext", {browserContextId});
 }
 
 try {
-  const began = Date.now(), shown = new Map([["/", "#board .p"], ["/online", "#best"], ["/puzzles", "#board .p"], ["/growth", "#plot svg"]]);
-  for (const [path, sign] of shown) for (const lang of ["en", "uk", "ru"]) await page(`${path}?lang=${lang}`, async ({until}) => {
+  const began = Date.now(), shown = new Map([["/", "#board .p"], ["/online", "#best"], ["/puzzles", "#strip a"], ["/puzzles#library", ".shelf li"], ["/growth", "#plot svg"]]);
+  for (const [path, sign] of shown) for (const lang of ["en", "uk", "ru"]) await page(path.replace(/(?=#|$)/, `?lang=${lang}`), async ({until}) => {
     await until("the page is drawn", `document.readyState === "complete" && document.querySelector(${JSON.stringify(sign)}) && true`);
     assert.equal(await until("a language", "document.documentElement.lang"), lang);
   });
-  console.log(`Passed ${shown.size} pages in three languages.`);
+  console.log(`Passed ${shown.size} views in three languages.`);
 
-  await page("/", async ({press, choose, move, text, until}) => {
+  // "Take back" leads to the player's own last decision, the editor keeps to 12 pieces of a side, and a copied game says who won.
+  await page("/", async ({press, choose, move, text, until, run}) => {
     await text("#status", "Standard starting position"); await choose("#ms", "25000"); await press("#start"); await text("#status", "Your move");
-    await move("c3-b4"); await until("the answer of the computer", 'document.querySelectorAll("#list .mv").length > 1'); await text("#status", "Your move"); await text("#score", "Opening book|Depth");
+    await move("c3-b4"); await until("the answer of the computer", 'document.querySelectorAll("#list .mv").length > 1'); await text("#status", "Your move");
+    await press("#undo"); await until("the position before the player's move", "!node.parent"); await text("#status", "Your move");
+    await press("#new"); await choose("#mode", "Position editor"); await press("#board [data-sq=a5]"); await text("#status", "Remove a piece first"); assert.equal(await run("root.split(/[:,]/).length"), 25);
+    await run("navigator.clipboard.writeText = async text => { window.copied = text; }"); await press("#import summary");
+    for (const [game, result] of [['[FEN "W:Wc3:Bd4"] 1. c3:e5', "2-0"], ['[FEN "B:Wc3:Bd4"] 1... d4:b2', "0-2"]]) {
+      await run(`document.querySelector("#import").open = true; document.querySelector("#paste").value = ${JSON.stringify(game)}`); await press("#bring"); await text("#told", "Game imported"); await press("#copy"); await text("#told", "Game copied");
+      assert.ok(await run(`copied.includes('[Result "${result}"]') && copied.endsWith(" ${result}")`), await run("copied"));
+    }
+  });
+  // Whoever changes nothing gets the first answer from the opening book. The computer begins here, so no capture can follow at once.
+  await page("/", async ({press, choose, text}) => {
+    await text("#status", "Standard starting position"); await choose("#side", "B"); await press("#start"); await text("#status", "Your move"); await text("#score", "Opening book");
+  });
+  // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
+  const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
+  await page("/", async ({press, choose, move, text, until, run}) => {
+    await text("#status", "Standard starting position"); await choose("#ms", "25000");
+    await press("#vary");  // without the opening book, which would answer in place of the engine
+    await press("#start"); await text("#status", "Your move");
+    await move("c3-b4"); await until("the answer of the computer", 'document.querySelectorAll("#list .mv").length > 1'); await text("#status", "Your move"); await text("#score", "Depth");
     await press("#film summary"); await press("#shoot"); await until("a GIF", 'document.querySelector("#gif").naturalWidth > 0');
+    await run(twoWays); await move("b6:a5"); await text("#status", "Several captures end on a5");
   });
-  const puzzles = JSON.parse(readFileSync("public/puzzles.json", "utf8"));
-  await page("/puzzles", async ({press, move, text}) => {
-    await text("#status", "Find the first one"); await move(puzzles[0].moves[0]); await text("#status", "Right|Solved");
-    await press("#compose"); await text("#making", "[1-9][\\d,]* positions tried"); await press("#compose");
+  // The first visit shows an easy puzzle at once. It is solved with a wrong move and a hint, then alone, and found again in the library.
+  const [[id, first]] = Object.entries(JSON.parse(readFileSync("public/library/first.json", "utf8"))), count = JSON.parse(readFileSync("public/library/index.json", "utf8")).runs.reduce((sum, [from, to]) => sum + to - from + 1, 0);
+  const solve = async ({move, until}, from = 0) => {
+    for (let k = from; k < first.moves.length; k += 2) {
+      await until("a turn of White", `[...document.querySelectorAll("#line .turn > :not(span)")].filter(b => b.textContent).length === ${k} && document.querySelector("#board .can") && true`);
+      await move(first.moves[k]);
+    }
+  };
+  const astray = async ({move, text, until}) => {
+    const wrong = await until("a wrong move", `board.now.legal.find(m => m.slice(0, 2) + m.slice(-2) !== ${JSON.stringify(first.moves[0].slice(0, 2) + first.moves[0].slice(-2))})`);
+    await move(wrong); await text("#status", "does not win: Black answers"); await until("the turn of White again", 'moves.length === 0 && document.querySelector("#board .can") && true');
+  };
+  await page("/puzzles", async tools => {
+    const {press, text, until, run} = tools;
+    await text("#status", "Find the first one"); assert.equal(await run("location.hash"), "#" + id); await astray(tools);
+    await press("#hint"); await text("#status", "Hint 1 of 3"); await solve(tools); await text("#status", "Solved!"); await text("#note", "Solve it again alone"); assert.ok(await run('!document.querySelector("#place .k") && !!document.querySelector("#place .p")'));
+    // What the note promises comes true, with the button next to it.
+    await press("#again"); await until("the beginning", "moves.length === 0 && !over"); await solve(tools); await text("#status", "Solved!"); await text("#note", "becomes a king"); await until("the king on the board", 'document.querySelector("#place .k") && true');
+    const asked = await run('performance.getEntriesByType("resource").filter(r => r.name.endsWith("/state")).length');
+    assert.equal(asked, first.moves.length + 1 >> 1, "the server is asked once for each move of White");
+    await press("#from"); await text("#total", `^${count.toLocaleString("en")} puzzles`); await press("#filters [name=mine][value=solved]"); await text("#total", "^1 puzzle$"); await until("the king", 'document.querySelector("#grid .medal .k") && true');
+    await press("#chips button"); await press("#find"); await run(`document.querySelector("#find").value = "lock"; document.querySelector("#find").oninput()`); await press("#found div"); await text("#chapter", "^Lock");
+    const locks = await run("found.list.length"); assert.ok(locks > 0 && await run('location.hash') === "#boards?type=lock"); await press("[data-lesson]"); await text("#lesson-move", "1\\. "); await press("#lesson [data-close]");
+    // A click right after a sheet was closed, before the browser has taken its step back.
+    // Neither the next sheet nor the next puzzle is lost then.
+    await run('document.querySelector("[data-lesson]").click()'); await until("the step of the sheet", "covered && !leaving");
+    await run('leave(document.querySelector("#lesson").close()); document.querySelector("[data-lesson]").click()'); await until("the end of the step back", "!leaving"); assert.ok(await run('covered && document.querySelector("#lesson").open'));
+    await run('document.querySelector("#lesson").close(); document.querySelector("#grid a").click()');
+    await until("the puzzle", 'view === "solve"'); await text("#where", `1 of ${locks}`); await run("history.back()"); await until("the gallery", 'view === "boards"');
+    await press("#grid a"); await until("the puzzle", 'view === "solve"'); await text("#where", `1 of ${locks}`); await run("history.back()"); await until("the gallery", 'view === "boards"');
+    await press("#views a"); await until("the shelves", 'document.querySelectorAll(".shelf li").length > 70');
   });
-  await page("/online", async ({press, choose, move, text, until}) => {
+  // What the page of before had: links to a number, progress, and puzzles made in this browser.
+  await page("/puzzles#41", async ({run, text, press, until}) => {
+    await text("#title", "Puzzle 41");
+    await run(`localStorage.setItem("made", JSON.stringify([{id: "N1", fen: "W:Wa1,c3:Bh8", moves: ["c3-d4"], ideas: ["pull"], length: 1, locked: 0, score: 1}])); localStorage.setItem("solved", JSON.stringify([${JSON.stringify(first.fen)}])); location.hash = "#N1"; location.reload()`);
+    await text("#title", "Puzzle N1"); await text("#status", "in 1 move"); await text("#count", "1");
+    await press("[data-make]"); await press("#compose"); await text("#making", "[1-9][\\d,]* positions tried"); await press("#compose"); await press("#maker [data-close]");
+    await until("the sheet has gone", "!covered"); await run('location.hash = "#N99"'); await until("another puzzle", `location.hash === "#${id}"`); await text("#told", "There is no puzzle N99");
+  });
+  // The solution, and once more: stopped, it can be played on. Then ways that lead nowhere.
+  const state = `User.state(${JSON.stringify(first.fen)})`;  // 0 is not solved, 1 a man, 2 a king
+  await page("/puzzles#N1?mine=own", async tools => {
+    const {run, text, press, until} = tools, own = {id: "N1", fen: first.fen, moves: first.moves, types: ["big gift"], end: first.end, length: first.moves.length + 1 >> 1};
+    await run(`localStorage.setItem("made", ${JSON.stringify(JSON.stringify([own]))}); location.hash = "#N1?mine=own"; location.reload()`); await text("#title", "Puzzle N1"); await text("#where", "1 of 1");
+    await press("#solution"); await until("the end of the solution", "given && true"); await text("#line", first.moves.at(-1)); assert.ok(await run('document.querySelector("#next").disabled'), "nothing is behind the only puzzle"); assert.equal(await run(state), 0, "a solution that was shown counts as solved");
+    await press("#solution"); await text("#solution", "Stop"); await press("#solution"); await text("#status", "Your move from here"); await solve(tools, await run("moves.length")); await text("#status", "Solved!");
+    assert.ok(await run('document.querySelector("#next").disabled'));
+    // Once more by oneself, but with a wrong move: that is no king.
+    await press("#again"); await until("the beginning", "moves.length === 0 && !over"); await astray(tools); await solve(tools); await text("#status", "Solved!"); assert.equal(await run(state), 1, "a king in spite of a wrong move");
+    // A type that no puzzle of the collection has: its name and meaning, and no board.
+    await run('delete Index.examples["big gift"]; delete number["big gift"]'); await run('[...document.querySelectorAll("#ideas button")].find(b => b.textContent === "Big gift").click()');
+    await text("#lesson-says", "three pieces"); await until("no board", 'document.querySelector("#lesson-board").hidden && document.querySelector("#lesson-all").hidden'); await press("#lesson [data-close]");
+  });
+  // A game with keys alone. The board has a stop only where there is something to choose, and says what that is. The answer of the
+  // computer stands in the text that a screen reader says, with the captures that nobody had to choose.
+  await page("/", async ({key, tree, choose, text, run}) => {
+    const at = () => run('document.activeElement.dataset.sq ?? document.activeElement.id'), stops = () => run('[...document.querySelectorAll("#board button")].filter(b => b.tabIndex === 0).length');
+    const go = async goal => { for (let n = 0; ; n++) { if (await at() === goal) return n; assert.ok(n < 60, `The Tab key does not lead to ${goal}`); await key("Tab"); } };
+    await text("#status", "Standard starting position"); assert.equal(await stops(), 0); await choose("#mode", "Position editor"); assert.equal(await stops(), 32); await choose("#mode", "Classical");
+    await go("start"); await key("Enter"); await text("#status", "Your move"); assert.deepEqual([await at(), await stops()], ["board", 4]);
+    assert.equal(await go("c3"), 2); await key("Enter"); assert.equal(await at(), "b4"); assert.equal(await go("d4"), 1);
+    const told = (await tree()).filter(one => /^(group|button) /.test(one)); for (const one of ["group | Board", "button | c3, white man | true", "button | b4, move here", "button | d4, move here", "button | f4"]) assert.ok(told.includes(one), `${one} is not in ${told}`);
+    await key("Escape"); assert.equal(await at(), "c3"); await key("Enter"); await go("d4"); await key("Enter"); await text("#aloud", "^Black played .* Your move"); assert.equal(await at(), "d4");
+    // Black has one move here, and it leaves White one capture.
+    await run('bring(async () => readText("W:Wa3,g1:Ba5"))'); await text("#told", "Board imported"); await go("g1"); await key("Enter"); await key("Enter"); await text("#aloud", "^Black played a5-b4\\. White played a3:c5\\. White wins$");
+    assert.ok((await tree()).includes("status")); await choose("select.lang", "uk"); await text("#aloud", "^Хід чорних: a5-b4\\. Хід білих: a3:c5\\. ");
+    // Black begins this one, so the first move is not White's.
+    await run('bring(async () => readText("B:Wa1:Bh8"))'); await go("pause"); await key("Enter"); await text("#aloud", "^Хід чорних: h8-g7\\. Ваш хід");
+  });
+  // Lost and slow connections, an old browser, the button "back" over an open sheet, and another tab.
+  await page("/puzzles", async tools => {
+    const {run, text, press, until, disturb} = tools;
+    await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    await run("delete Array.prototype.toSpliced");
+    await run(`history.pushState(null, "", "#${id}?mine=again"); route()`); await text("#where", "1 of 1");
+    await run('go("#boards")'); disturb("/state", 2500); const grid = await until("a board", 'document.querySelector("#grid li:nth-child(2) a")?.hash');
+    await press("#grid li:nth-child(2) a"); const began = Date.now(); await until("the puzzle", `document.querySelector("#title").textContent.endsWith(" ${grid.slice(1)}") && document.querySelector("#board .p") && new Promise(done => requestAnimationFrame(() => done(true)))`);
+    assert.ok(Date.now() - began < 2000, "the page waits for the server before it shows the board"); await text("#told", "Loading"); await until("a turn", 'document.querySelector("#board .can") && true'); await until("no message", '!document.querySelector("#told").textContent');
+    disturb("/state", "fail"); await press("#next"); await text("#status", "^The server cannot be reached. Please try again.$"); disturb(); await press("#retry"); await text("#status", "Find the first one"); await until("a turn", 'document.querySelector("#board .can") && true');
+    const other = await run("puzzle.id"); await run("files.clear()"); disturb("/library/", "fail"); await run(`go("#${other}?mine=new")`); await text("#status", "^The server cannot be reached"); await text("#title", other); disturb(); await press("#retry"); await text("#status", "Find the first one");
+    await run('go("#library")'); await until("the shelves", 'document.querySelector(".shelf li") && true'); await run('go("#boards?type=lock")'); await run('document.querySelector("#sheet").showModal(); history.back()');
+    await until("the shelves without the sheet", 'location.hash === "#library" && !document.querySelector("dialog[open]")');
+    const solved = await run("Index.state.filter(Boolean).length");
+    await run(`{ const tab = document.createElement("iframe"); document.body.append(tab); tab.contentWindow.localStorage.setItem("solved", ${JSON.stringify(JSON.stringify([first.fen]))}); }`); await until("what the other tab solved", `Index.state.filter(Boolean).length === ${solved + 1}`);
+  });
+  await page("/puzzles", async ({run, text, press, until, disturb}) => {
+    disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "^The server cannot be reached"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
+  });
+  // The lists of openings are fetched when somebody chooses a mode that has one. A list that does not come is said, and choosing again
+  // brings it. While it is on its way "Random flying men" waits for it, and men that somebody places stay.
+  await page("/", async ({run, text, press, choose, until, disturb}) => {
+    const mode = i => run(`$("mode").selectedIndex = ${i}; $("mode").onchange()`), here = 'performance.getEntriesByType("resource").map(e => e.name.split("/").pop()).filter(name => /^(openings|women)/.test(name)).join()';
+    await text("#status", "Standard starting position"); await press("#start"); await text("#status", "Your move"); await press("#new"); await mode(1); await mode(4); assert.equal(await run(here), "");
+    disturb("/openings.json", "fail"); await mode(3); await text("#status", "^The list could not be loaded. Please try again.$"); assert.equal(await run('$("start").disabled'), true);
+    await choose("select.lang", "uk"); await text("#status", "^Не вдалося завантажити список. Спробуйте ще раз.$"); await choose("select.lang", "ru"); await text("#status", "^Не удалось загрузить список. Попробуйте ещё раз.$");
+    const late = Promise.withResolvers(); disturb("/women.json", late.promise); await mode(2); await text("#status", "^Список ещё загружается.$"); await press("#shuffle"); await choose("select.lang", "en"); await text("#status", "^The list is still loading.$"); late.resolve();
+    await until("random flying men", '$("variant").selectedIndex > 0 && root === $("variant").value && root !== START'); await text("#status", "^Flying men .+ · "); disturb();
+    await mode(3); assert.deepEqual(await run('[$("opening").length, root === $("opening").options[0].value, $("start").disabled]'), [780, true, false]);
+    await choose("#table", "women"); assert.deepEqual(await run('[$("opening").length, root === $("opening").value]'), [149, true]);
+  });
+  await page("/", async ({text, move, until, run, disturb}) => {
+    await text("#status", "Standard starting position"); const late = Promise.withResolvers(); disturb("/openings.json", late.promise); await run('$("mode").selectedIndex = 2; $("mode").onchange()'); await text("#status", "still loading"); await move("c3-c5"); late.resolve();
+    await until("the list", '$("variant").length > 1'); assert.deepEqual(await run('[!!layout.c5, !!layout.c3, $("variant").value]'), [true, false, ""]);
+  });
+  // A small phone: "Next" is seen without scrolling. "Back" closes the filters, or a type that is explained, and leaves the view as
+  // it is, with what was chosen meanwhile. However they are closed, the next "back" leaves the view.
+  const seen = async run => {
+    const [scrolled, height, bottom, top, words] = await run('[scrollY, innerHeight, ...["bottom", "top"].map(side => document.querySelector("#next").getBoundingClientRect()[side]), document.querySelector("#status").getBoundingClientRect().bottom]');
+    assert.ok(scrolled === 0 && bottom <= height && words <= top, `Next is not seen: it stands from ${top} to ${bottom}, the words end at ${words}, the screen at ${height}, scrolled by ${scrolled}`);
+  };
+  for (const lang of ["en", "ru"]) await page("/puzzles?lang=" + lang, async ({run, until, phone}) => {
+    await phone(320, 568); await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    await seen(run); await run('document.body.style.fontFamily = "DejaVu Sans"'); await seen(run);  // wide letters, where there are any
+  });
+  await page("/puzzles?lang=uk", async ({run, text, press, until, disturb, phone}) => {
+    await phone(320, 568); await until("the index", "Index.n > 0"); await until("a turn", 'document.querySelector("#board .can") && true');
+    await seen(run);
+    const steps = await run("history.length"), shut = 'location.hash.startsWith("#boards") && !document.querySelector("dialog[open]") && !covered';
+    await press("#from"); await press("#open-filters"); await press("#sheet [name=level]:enabled, #sheet [name=end]:enabled"); await until("a filter", "location.hash !== '#boards' && true");
+    const chosen = await run("location.hash"); await run("history.back()"); await until("the filters are closed", shut); assert.equal(await run("location.hash"), chosen);
+    await press("#open-filters"); await press("#show"); await until("the filters are closed", shut); assert.equal(await run("location.hash"), chosen);
+    assert.equal(await run("history.length"), steps + 2, "steps are left behind");
+    await run('Lesson.open("lock")'); await until("a type", 'document.querySelector("#lesson[open]") && covered'); await run("history.back()"); await until("the type is closed", shut); assert.equal(await run("location.hash"), chosen);
+    await run('Lesson.open("lock")'); await until("the way to its puzzles", '!document.querySelector("#lesson-all").hidden'); await press("#lesson-all"); await until("its puzzles", 'location.hash === "#boards?type=lock" && !covered && !document.querySelector("dialog[open]")');
+    await run("history.back()"); await until("the view before", `location.hash === ${JSON.stringify(chosen)}`); await run("history.back()"); await until("the puzzle", '!document.querySelector("#solve").hidden && document.querySelector("#board .can") && true');
+    await run("files.clear()"); disturb("/library/", "fail"); await run('go("#53")'); await text("#status", "^Не вдається зв’язатися із сервером. Спробуйте ще раз.$"); await text("#retry", "Спробувати ще раз"); disturb(); await press("#retry"); await text("#title", "Задача 53");
+  });
+  await page("/online", async ({press, choose, move, text, until, run, disturb}) => {
     await press("#bot summary"); await until("a list of bots", 'document.querySelectorAll("#bot [name=bot] option").length > 8');
     await choose("#bot [name=bot]", "beginner"); await choose("#bot [name=side]", "W"); await press("#bot .first");
     await until("a room", 'location.pathname.startsWith("/r/")'); await text("#status", "Your move");
+    await run(twoWays.replace("board", "table")); await run('table.click("b6"); table.click("a5")'); await text("#told", "Several captures end on a5"); await run("location.reload()"); await text("#status", "Your move");
     await wait(500);  // the page takes no clicks for 400 ms after it has turned, see `turned` in online.js
-    await move("c3-b4"); await until("the answer of the bot", 'document.querySelectorAll("#list button").length > 1');
+    // A move is sent until it arrives. An answer from before it, which was slower, changes nothing any more.
+    const before = await run("JSON.stringify(room)"), both = 'document.querySelectorAll("#list button").length > 1';
+    disturb("/online/act", "fail"); await move("c3-b4"); await text("#net", "trying again"); disturb(); await until("the answer of the bot", both); await run(`take(${before})`); assert.ok(await run(both), "an old answer takes back the moves");
   });
-  console.log(`Passed a game against the computer with a GIF, a puzzle, the composer and a game against a bot, in ${((Date.now() - began) / 1000).toFixed(0)} s.`);
+  // A friend begins, gets an answer and goes. After three minutes the page offers the win.
+  const friend = {token: "f".repeat(32)}, {code} = await service.act({...friend, act: "create", side: "W", private: true}, "a friend");
+  await page("/r/" + code, async ({press, move, text}) => {
+    await press("#invite .first"); await text("#status", "^Your opponent"); await service.act({...friend, act: "move", code, ply: 0, move: "c3-b4"}, "a friend"); await text("#status", "^Your move"); await move("f6-g5"); await text("#status", "^Your opponent");
+    later = 4 * 60_000; await text("#yes", "Claim the win"); await wait(500);  // a button that has just changed takes no press, see `dealt` in online.js
+    await press("#yes"); await text("#status", "You win!");
+  });
+  console.log(`Passed a game against the computer with a GIF, puzzles, their library, the composer and a game against a bot, in ${((Date.now() - began) / 1000).toFixed(0)} s.`);
 } finally {
   browser.removeAllListeners("exit");
   const gone = new Promise(done => browser.once("exit", done)); tell("Browser.close").catch(() => {}); setTimeout(() => browser.kill("SIGKILL"), 5000).unref(); await gone;

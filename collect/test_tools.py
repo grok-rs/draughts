@@ -1,4 +1,4 @@
-"""Whether the real programs of Kaggle and Colab, in the versions that collect.yml installs, know what we ask of them: python test_tools.py.
+"""Whether the real programs of Kaggle and Colab, in the versions of requirements-colab.txt, know what we ask of them: python test_tools.py.
 The rehearsals pretend both programs, so without this a new version with other words would be noticed only on main. No login and no network."""
 import os,re,subprocess,sys,tempfile
 from pathlib import Path

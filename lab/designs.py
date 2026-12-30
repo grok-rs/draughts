@@ -165,6 +165,30 @@ def extras(plan, seed):
     return found
 
 
+def by_case(hidden, weights, held, rows=64):
+    """`hidden`, (members, batch, inputs), times the weights of the case `held` of each position: (members, batch, units).
+
+    The product with the weights of all HELD cases and a choice afterwards is the same and throws nearly all of it away: nine
+    tenths of the multiplications of a network. So positions of one case are put together in chunks of `rows`, and each chunk
+    is multiplied by the weights of its case only. The number of chunks is always the same, as `torch.compile` wants it.
+    """
+    import torch
+
+    members, batch, inputs = hidden.shape
+    order = held.argsort()
+    case = held[order]
+    count = torch.zeros(HELD, dtype=torch.long, device=held.device).index_add(0, held, torch.ones_like(held))
+    chunks = (count + rows - 1) // rows  # of each case; the last one of a case is not full
+    rank = torch.arange(batch, device=held.device) - (count.cumsum(0) - count)[case]  # within its case
+    slot = ((chunks.cumsum(0) - chunks)[case] + rank // rows) * rows + rank % rows
+    most = batch // rows + HELD
+    of = torch.zeros(most, dtype=torch.long, device=held.device).index_copy(0, slot // rows, case)
+    packed = hidden.new_zeros(members, most * rows, inputs).index_copy(1, slot, hidden[:, order])
+    chosen = weights.reshape(members, inputs, HELD, -1)[:, :, of].transpose(1, 2)
+    found = (packed.reshape(members, most, rows, inputs) @ chosen).flatten(1, 2)[:, slot]
+    return torch.empty_like(found).index_copy(1, order, found)
+
+
 def forward(plan, weights, views, k, rounded=False):
     """Outputs of all members, (members, batch), for `views`, (2 * batch, INPUTS), own views first.
 
@@ -219,8 +243,11 @@ def forward(plan, weights, views, k, rounded=False):
         size = units.shape[3]
         sums = units.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]  # (members, batch, units)
         if plan["centre"]:
-            more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))
-            sums = sums + more.gather(2, held[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
+            if rounded:
+                more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))
+                sums = sums + more.gather(2, held[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
+            else:
+                sums = sums + by_case(hidden, w["before centre"], held).float()
         units = down(sums.clamp(0, 1), Q_IN)
         # The weights behind them are few: one row for each position is cheap.
         after = step(w["after"], Q_LAST).reshape(members, BUCKETS, -1)[:, k]

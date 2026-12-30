@@ -217,3 +217,88 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
     let shown = if kind == "win" { (score::WIN - info.score.abs()) * info.score.signum() } else { info.score };
     Some(format!("{}\n{}\n{shown}\n{kind}", p.move_text(info.best()?), info.depth))
 }
+
+/// check-native.py compares the module with this same code, so a wrong setting would be on both sides there. Here the
+/// other side is written out once more, with the networks by the names of their files.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An opening, a game, and endings: four with a stronger side, one of them with three kings against one, where
+    /// Petrov's triangle is an answer, too. Each has a choice of moves, because with a single one the site does not search.
+    const POSITIONS: [&str; 6] = [
+        "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8",
+        "W:Wa3,c3,b2,d2,f2,e3,g3,Kh2:Ba7,b8,c7,d6,e7,f6,h6",
+        "W:WKa1,Kc1,Ke1:BKh8",
+        "W:WKa1,c3,Ke1:Bh6,Kb8",
+        "W:WKa1,c3,Ke1,g1:Bh6,Kb8",
+        "B:WKa1,c3,g3:BKb8,f6",
+    ];
+
+    fn plain(file: Option<&str>) -> Options {
+        Options { hash_kb: 4096, network: file.map(read), ..Options::default() }
+    }
+
+    fn read(file: &str) -> Arc<Network> {
+        let path = format!("{}/../../shashki/nets/{file}", env!("CARGO_MANIFEST_DIR"));
+        Arc::new(Network::from_bytes(&std::fs::read(path).unwrap()).unwrap())
+    }
+
+    /// Champion 6 as everybody else gets it, from the library or by `Champion=`.
+    fn champion6() -> Options {
+        plain(None).champion6(read("web-champion.bin"), read("web-endings.bin"))
+    }
+
+    /// The move, the depth and the nodes, as `think` writes them.
+    fn found(options: &Options, fen: &str, nodes: u64) -> String {
+        let (p, mut engine) = (fen.parse::<Position>().unwrap(), Engine::new(options).unwrap());
+        engine.set_position(p, &[]);
+        let info = engine.go(&Limits::nodes(nodes), |_| {});
+        format!("{}\n{}\n{}", p.move_text(info.best().unwrap()), info.depth, info.nodes)
+    }
+
+    /// What the server gets for a request.
+    fn asked(request: &str, call: impl Fn(usize) -> usize) -> String {
+        INPUT.with_borrow_mut(|buf| buf[..request.len()].copy_from_slice(request.as_bytes()));
+        let length = call(request.len());
+        OUTPUT.with_borrow(|out| out[..length].to_string())
+    }
+
+    /// In the order of bots.mjs, which check-bots.mjs holds.
+    #[test]
+    fn every_bot_is_who_it_says() {
+        let bots = [
+            ("Beginner", plain(None), 60),
+            ("Learner", plain(None), 600),
+            ("Handmade", plain(None), 25_000),
+            ("Champion 1", plain(Some("bots/champion1.bin")), 25_000),
+            ("Champion 2", plain(Some("bots/champion2.bin")), 25_000),
+            ("Champion 3", plain(Some("bots/champion3.bin")), 25_000),
+            ("Champion 4", plain(Some("bots/champion4.bin")), 25_000),
+            ("Champion 5+", Options { endgame: true, ..plain(Some("bots/champion5-plus.bin")) }, 100_000),
+            ("Champion 6", champion6(), 100_000),
+        ];
+        assert_eq!(BOTS.len(), bots.len());
+        for (i, (name, options, nodes)) in bots.iter().enumerate() {
+            for fen in POSITIONS {
+                assert_eq!(asked(fen, |len| think(len, i)), found(options, fen, *nodes), "{name} {fen}");
+            }
+        }
+    }
+
+    /// The site itself plays as champion 6, and with few pieces it takes the positions that a win needs.
+    #[test]
+    fn the_site_is_champion_6_and_endings_get_more() {
+        for (fen, nodes, most) in [
+            (POSITIONS[0], 25_000, 25_000),
+            (POSITIONS[1], 100_000, 100_000),
+            (POSITIONS[3], 25_000, 25_000),
+            (POSITIONS[3], 100_000, 3_200_000),
+            (POSITIONS[4], 100_000, 1_600_000),
+        ] {
+            let (said, champion) = (asked(fen, |len| run(len, nodes)), found(&champion6(), fen, most));
+            let start = |text: &str| text.lines().take(2).map(String::from).collect::<Vec<_>>();
+            assert_eq!(start(&said), start(&champion), "{nodes} {fen}");
+        }
+    }
+}

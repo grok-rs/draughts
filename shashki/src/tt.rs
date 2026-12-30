@@ -178,6 +178,8 @@ pub struct Table {
     /// Never empty.
     buckets: Vec<Bucket, HugePages>,
     age: AtomicU64,
+    /// Goes into every hash, see `keep_apart`.
+    kind: u64,
     /// Whether anything may have been stored since the table was empty.
     used: AtomicBool,
 }
@@ -268,7 +270,7 @@ impl Table {
         // tidy up for a huge page first. Filling the table here keeps that off
         // the clock of the first search.
         buckets.resize_with(len, Bucket::default);
-        Ok(Table { buckets, age: AtomicU64::new(0), used: AtomicBool::new(false) })
+        Ok(Table { buckets, age: AtomicU64::new(0), kind: 0, used: AtomicBool::new(false) })
     }
 
     /// Empties the table, on several threads when it is large.
@@ -302,6 +304,12 @@ impl Table {
         self.age.store((self.age.load(Relaxed) + 1) % AGES, Relaxed);
     }
 
+    /// Before a search whose scores do not compare with those of another kind: it finds only what
+    /// searches of its own `kind` have stored. The rest stays for them.
+    pub fn keep_apart(&mut self, kind: u64) {
+        self.kind = kind.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
     #[inline(always)]
     fn bucket(&self, hash: u64) -> &[AtomicU64; WAYS] {
         let index = crate::hash::scale(hash, self.buckets.len());
@@ -311,11 +319,12 @@ impl Table {
 
     #[inline(always)]
     pub fn prefetch(&self, hash: u64) {
-        prefetch(self.bucket(hash));
+        prefetch(self.bucket(hash ^ self.kind));
     }
 
     #[inline(always)]
     pub fn probe(&self, hash: u64, ply: usize) -> Option<Entry> {
+        let hash = hash ^ self.kind;
         let e = find(self.bucket(hash), hash)?;
         let bound = (e >> 28) as u8 & 3;
         if bound == 0 {
@@ -334,6 +343,7 @@ impl Table {
     #[inline(always)]
     pub fn store(&self, hash: u64, ply: usize, entry: Entry) {
         const NONE: u64 = NO_MOVE as u64;
+        let hash = hash ^ self.kind;
         let age = self.age.load(Relaxed);
         let victim = victim(self.bucket(hash), hash, age);
         // Without a best move the one from before is kept.
@@ -455,6 +465,22 @@ mod tests {
         t.store(1, 0, entry);
         t.store(2, 0, entry);
         assert_eq!(t.probe(1, 0), Some(entry));
+    }
+
+    /// Every kind of search has its own entry for a position, and keeps it while others search.
+    #[test]
+    fn kinds_of_search_find_only_their_own() {
+        let mut t = Table::new(64).unwrap();
+        let entry = |kind| Entry { score: kind as i32, depth: 3, bound: Bound::Exact, best: 9 };
+        for kind in 0..4 {
+            t.keep_apart(kind);
+            assert_eq!(t.probe(7, 0), None);
+            t.store(7, 0, entry(kind));
+        }
+        for kind in 0..4 {
+            t.keep_apart(kind);
+            assert_eq!(t.probe(7, 0), Some(entry(kind)));
+        }
     }
 
     #[test]

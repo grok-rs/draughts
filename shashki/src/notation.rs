@@ -3,10 +3,11 @@
 //! `W:Wa1,c3,Kd4:Bb8,Kh8` - side to move, then the pieces of each side, kings
 //! marked with `K`. An optional fourth field is the draw counter in plies.
 
-use crate::bitboard::{Bits, RANK_1, RANK_8, neighbour, parse_square, square, square_name};
+use crate::bitboard::{Bits, parse_square, square, square_name};
 use crate::board::{Board, Color, Position};
 use crate::movegen::legal_moves;
 use crate::moves::{Move, MoveList};
+use crate::paths::{find_path, path};
 
 /// Why a text is not a position, or not a move in one.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -142,55 +143,6 @@ impl Board {
     }
 }
 
-/// Visits every way to play `m` as a list of landing squares until `visit`
-/// returns true; returns whether it did.
-fn any_path(b: &Board, side: Color, m: Move, visit: &mut dyn FnMut(&[u32]) -> bool) -> bool {
-    struct Walk<'a> {
-        occupied: u32,
-        last_rank: u32,
-        to: u32,
-        path: Vec<u32>,
-        visit: &'a mut dyn FnMut(&[u32]) -> bool,
-    }
-    impl Walk<'_> {
-        fn go(&mut self, at: u32, king: bool, left: u32) -> bool {
-            if left == 0 {
-                return at == self.to && (self.visit)(&self.path);
-            }
-            for dir in 0..4 {
-                let mut over = neighbour(at, dir);
-                while king && over < 32 && self.occupied >> over & 1 == 0 {
-                    over = neighbour(over, dir);
-                }
-                if over == 32 || left >> over & 1 == 0 {
-                    continue;
-                }
-                let mut land = neighbour(over, dir);
-                while land < 32 && self.occupied >> land & 1 == 0 {
-                    self.path.push(land);
-                    let found = self.go(land, king || self.last_rank >> land & 1 != 0, left & !(1 << over));
-                    self.path.pop();
-                    if found {
-                        return true;
-                    }
-                    if !king {
-                        break;
-                    }
-                    land = neighbour(land, dir);
-                }
-            }
-            false
-        }
-    }
-    if !m.is_capture() {
-        return visit(&[m.to()]);
-    }
-    let last_rank = if side == Color::White { RANK_8 } else { RANK_1 };
-    let king = b.kings & m.from_bit() != 0;
-    let mut walk = Walk { occupied: b.occupied() & !m.from_bit(), last_rank, to: m.to(), path: Vec::new(), visit };
-    walk.go(m.from(), king, m.captured())
-}
-
 impl Position {
     /// Legal moves as a list.
     pub fn legal_moves(&self) -> Vec<Move> {
@@ -204,13 +156,10 @@ impl Position {
     pub fn move_text(&self, m: Move) -> String {
         let separator = if m.is_capture() { ':' } else { '-' };
         let mut text = square_name(m.from());
-        any_path(&self.board, self.side, m, &mut |path| {
-            for &sq in path {
-                text.push(separator);
-                text.push_str(&square_name(sq));
-            }
-            true
-        });
+        for sq in path(&self.board, self.side, m) {
+            text.push(separator);
+            text.push_str(&square_name(sq));
+        }
         text
     }
 
@@ -225,7 +174,7 @@ impl Position {
         };
         let find = |accept: &dyn Fn(&[u32]) -> bool| -> Vec<Move> {
             let mut moves = self.legal_moves();
-            moves.retain(|m| m.from() == *from && any_path(&self.board, self.side, *m, &mut |p| accept(p)));
+            moves.retain(|m| m.from() == *from && find_path(&self.board, self.side, *m, &|p: &[u32]| accept(p)).is_some());
             moves
         };
         // A complete path names one move; only then may squares be missing.

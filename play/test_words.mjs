@@ -5,7 +5,8 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 export const languages = source("i18n.js").split("// From here on only for pages")[0];  // the part that needs no page
-const {T, WORDS, speak} = runInNewContext(languages + source("words.js") + "\n;({T, WORDS, speak: code => { lang = code; }})");
+// The page of puzzles has more words, in types.js. The other pages must not need them.
+const {T, WORDS, speak, common} = runInNewContext(languages + source("words.js") + "\nconst common = Object.keys(WORDS);\n" + source("types.js") + "\n;({T, WORDS, common: new Set(common), speak: code => { lang = code; }})");
 const problems = [], wrong = (key, what) => problems.push(`${what}: ${JSON.stringify(key)}`);
 
 // Every entry: the same values as in English, three forms for a number, and no letters of another alphabet inside a word.
@@ -25,10 +26,10 @@ for (const [key, both] of Object.entries(WORDS)) {
 }
 
 // Every text that is written as T("…") in the code, and everything that stands in the pages.
-const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js"];
+const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
-  const text = source(name);
+  const text = source(name), use = key => { used.add(key); if (!common.has(key)) wrong(key, "No words in words.js"); };
   for (const [, body] of text.matchAll(/\bT\(((?:[^()"'`]|"(?:[^"\\]|\\.)*"|\((?:[^()"]|"(?:[^"\\]|\\.)*")*\))*)/g))
     // The first argument may choose between texts: T(a ? "one" : "two", {…}). What is compared is no text.
     for (const [, written] of body.split(/,\s*\{/)[0].replace(/[=!]==?\s*"[^"]*"/g, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/\p{L}/u.test(written)) use(JSON.parse(`"${written}"`));
@@ -51,11 +52,15 @@ for (const name of pages) standing(source(name)).forEach(use);
 const servers = {
   "wasm/game.mjs": /(?:new Error\(|error: ?|source: ?)"([^"]+)"/g, "wasm/bots.mjs": /(?:name|about): "([^"]+)"/g,
   "wasm/rooms.mjs": /(?:\bno\(|TOO_MUCH = |\? |: )"([A-Z][^"]* [^"]*\.)"/g, "wasm/online.mjs": /(?:error|new Error\()[: ]*"([^"]+)"/g,
-  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\("([^"]+)"/g,
+  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
 };
 const INNER = /^(There is no such bot|Written without|Unknown endpoint)$/;
 for (const [name, form] of Object.entries(servers)) for (const [, text] of source(name).matchAll(form)) if (!INNER.test(text)) use(text);
-for (const puzzle of JSON.parse(source("../puzzles/puzzles.json"))) puzzle.ideas.forEach(use);
+// The names of types, levels and filters stand in lists.
+const {GROUPS, TYPES, named, LEVELS, ORDERS, KINDS, MINE, FACETS} = runInNewContext(["board.js", "types.js", "library.js"].map(source).join("\n") + "\n;({GROUPS, TYPES, named, LEVELS, ORDERS, KINDS, MINE, FACETS})", {T, WORDS});
+for (const [, name] of GROUPS) use(name);
+for (const [type, says] of TYPES) { use(named(type)); use(says); }
+for (const list of [LEVELS, ORDERS, KINDS, MINE, Object.values(FACETS).map(f => f.name)]) Object.values(list).forEach(use);
 use("White wins"); use("Black wins"); use("Draw");
 // The website puts its own words into the page of the game, see build.py.
 for (const text of [JSON.parse(source("wasm/release.json")).name, "Endgames by principle, no tables", "Search nodes", "Online", "Growth"]) use(text);
@@ -72,8 +77,8 @@ delete WORDS["{n} {n|game|games} by {who}"];
 
 // Words that nothing uses any more. A few texts are put together by the servers, and some come from the browser or the engine.
 const everything = [...pages, ...scripts, "composer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
-  "../collect/publish.py", "../puzzles/src/lib.rs", "../puzzles/src/ideas.rs"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
-const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^(Failed to fetch|Load failed|NetworkError|info string)/;
+  "../collect/publish.py"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
+const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^info string/;
 for (const key of Object.keys(WORDS)) if (!used.has(key) && !MADE.test(key) && !everything.includes(key) && !everything.includes(key.replace(/##.*/, "").replaceAll('"', '\\"'))) wrong(key, "Not used");
 
 assert.equal(problems.length, 0, "\n" + problems.join("\n"));

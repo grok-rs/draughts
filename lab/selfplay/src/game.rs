@@ -596,6 +596,16 @@ mod tests {
                 ended += (long.len() > short.len()) as u32;
             }
             assert!(ended > 5, "{ended}");
+            // Who wins by the tables also wins the game that is played to its end. The loser takes the last piece before the
+            // tables begin in the first and the third game, so there the winner is to move.
+            for (fen, result) in
+                [("W:Wc1,d2:Bf4,g7", 1), ("W:Wa7,c7:Bh6,g7", 1), ("W:Wa3,a5:Bc7,b8", -1), ("W:We1,d2:Bb2,g5", -1)]
+            {
+                (on.starts, ends.starts) = (vec![fen.parse().unwrap()], vec![fen.parse().unwrap()]);
+                let (long, short) = (on.play(Some(tables), &mut Random(1)), ends.play(Some(tables), &mut Random(1)));
+                assert!(long.len() > short.len() && long.iter().zip(&short).all(|(a, b)| a.result == b.result), "{fen}");
+                assert_eq!(short[0].result, result, "{fen}");
+            }
             ends.starts = vec![few];
             assert!(ends.play(Some(tables), &mut Random(1)).is_empty());
             // An option of its own: with tables alone the game goes on.

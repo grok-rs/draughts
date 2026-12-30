@@ -1,0 +1,6 @@
+# What the job `colab` of collect.yml installs beside its logins. Every version is fixed, with checksums, and at least a week old.
+google-colab-cli==0.8.1
+cryptography==51.0.1
+kaggle==2.2.6
+numpy==2.5.5
+zstandard==0.26.0

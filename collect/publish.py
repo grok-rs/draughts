@@ -28,6 +28,10 @@ def check(f):
     x=R.RECIPES[R.of(f.name)]; r=read_positions.read(f); w,b,k=r['white'],r['black'],r['kings']; row=lambda y:np.uint32(sum(1<<read_positions.square(x,y) for x in range(y%2,8,2))); g=r[r['visited']==0]
     draws=float((g['result']==0).mean()); ok=not (w&b).any() and not (k&~(w|b)).any() and w.all() and b.all() and not (w&~k&row(7)).any() and not (b&~k&row(0)).any() and int(np.abs(r['score'].astype(int)).max())<=3000 and set(np.unique(r['result']))<={-1,0,1} and x['draws'][0]<draws<x['draws'][1] and x['inside'][0]<r['visited'].mean()<x['inside'][1] and int(np.bitwise_count(g['white']|g['black']).min())>=x['least']
     if not ok: raise ValueError(f'{f.name} fails the check: draws {draws:.2f}')
+    # Whoever is far ahead hardly ever loses: in real files at most 4 of 100,000 such positions, and 800 if an engine plays with 50 nodes. A wrong sign of the results or
+    # of the scores, even for one side only, makes it 28,000 and more. The ten are for small files, where one odd game counts for much.
+    s=g['score'].astype(int); far=np.abs(s)>300; lost=int((far&(s*g['result']<0)).sum())
+    if lost>10+far.sum()/10: raise ValueError(f'{f.name} fails the check: the side far ahead lost in {lost/far.sum():.0%} of its positions, is a sign wrong?')
     return len(r)
 def few(files,to):
     """Joins files of small boards, each board once. Returns what a part remembers of them."""
