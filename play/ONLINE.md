@@ -105,7 +105,8 @@ Names and all other text from people only by `textContent`.
 
 ## What the server does (written by the server part, 2026-12-23 22:45; it wins over the lines above)
 * **Upstash bills a Lua script as 1 command + 1 for every `redis.call` in it** (their billing page), and a request that reads many keys as 1. So a room is one key, everything in a
-  GET answer comes from as few reads as possible, and every change is one script `MGET, compare, SET...`. The changes a minute are counted in the memory of the function, which costs no command.
+  GET answer comes from as few reads as possible, and every change is one script `MGET, compare, SET...`. The lobby reads the hall
+  together with the rooms of its last answer, and only rooms that are new with a second request. The changes a minute are counted in the memory of the function, which costs no command.
 * **`turnAt` is up to 1 s in the future after a move**: the page learns of the opponent's move by asking once a second, and that second is a present to the one who has to move. Count `left - max(0, now - turnAt)`.
 * **`due`** in the room: the server time at which the game ends by time (also for the first moves), or null. The page needs no rule of its own: it counts to `due` and then sends `flag`.
 * First moves: 60 s, in private games 3 minutes. Without a clock there is no such limit. A bot never runs out of time, its clock loses only the time it searched.
@@ -128,7 +129,7 @@ Names and all other text from people only by `textContent`.
   bots; the data are gone when it stops. `--random` lets the bots play any move at once, `--off` is a site without a database. It keeps public answers as long as the CDN would, so what
   the page sees is as old as it will be on the website. build.py copies `online.html/js/css/png`, makes the routes and puts the link "Online" on the other pages.
 * Tests after build.py: `check.mjs`, `check-bots.mjs` and `check-online.mjs` in `play/wasm`, `play/test_online.mjs`. `check-online.mjs` (under a minute; `--no-redis` without docker, a word runs only the tests
-  with it in their name) runs the same 27 tests with the memory store, with the Redis store against a stand-in for Upstash, and against a real Redis 7 if this machine has one; then requests over HTTP and the count below.
+  with it in their name) runs the same 28 tests with the memory store, with the Redis store against a stand-in for Upstash, and against a real Redis 7 if this machine has one; then requests over HTTP and the count below.
 * **2026-12-24, after two reviews**: what they found and what was done about it is in the rules above; what stays is under "Known and left".
 * Whole stories in a browser, each person with a browser context, not in the repository: an invitation, a game to its end and a rematch; two strangers; watching; bots; two bots; time running out;
   no storage; the end of a day's share; the old pages. All in Chromium at phone, tablet and desktop size, the first of them also in Firefox and in WebKit, the engine of Safari.
@@ -142,7 +143,7 @@ Names and all other text from people only by `textContent`.
 | a game against a bot, 58 moves | 566 | 157 | 157 | 880 games (Redis) |
 | two bots, two people watch for five minutes | 1096 | 311 | 457 | 450 times (Redis) |
 | an hour in the lobby, no game running | 1351 | 842 | 842 | 370 hours (Redis) |
-| an hour in the lobby, a game running | 2086 | 842 | 842 | 239 hours (Redis) |
+| an hour in the lobby, a game running | 1353 | 842 | 842 | 369 hours (Redis) |
 | an hour in the lobby that nobody touches | 387 | 202 | 202 | 1291 hours (Redis) |
 | ten minutes in a bot game while a friend is expected | 180 more | 40 more | 40 more | |
 

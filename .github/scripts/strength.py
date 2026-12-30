@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Is the engine of a pull request weaker than the one it would replace? strength.py BASE HEAD, as Markdown
 
-BASE and HEAD are two checkouts in which shashki is built for release, with the public networks in HEAD. Both engines play as on the
-website: champion 6, its second network for endings, and no tables.
+BASE and HEAD are two checkouts in which shashki is built for release, with champion.bin and champion-endings.bin in shashki/nets of
+HEAD. Both engines play as on the website: champion 6, its second network for endings, and no tables. The one option Champion sets
+all that, so each engine has the settings of its own commit, and none are written here that could become old.
 - The same search: only the speed can differ, so the time of a node is compared. Too slow is 5% or more, in the whole range of the pairs.
 - Another search: games at 20 ms a move, so that a better search may cost time. They end when it is clear whether the change loses 5 Elo
   or nothing (a sequential test, wrong in 1 of 20 cases), or after GAMES games without an answer.
@@ -45,12 +46,11 @@ def middle(ratios):
 
 
 def main(base, head, seed):
-    nets = head/'shashki/nets'
-    site = {'EvalFile': nets/'web-champion.bin', 'EndFile': nets/'web-endings.bin', 'Endgame': 'true', 'EndCap': 110, 'EndWeaker': 'true', 'pace': 1, 'soft_pieces': 24}
+    champion = head/'shashki/nets/champion.bin'
 
     def match(*limits):
         """The change is the first engine. The program of the base keeps the rules and counts, so a change cannot do that for itself."""
-        options = [w for i in '12' for k, v in site.items() for w in (f'--option{i}', f'{k}={v}')]
+        options = [w for i in '12' for w in (f'--option{i}', f'Champion={champion}')]
         command = [base/ENGINE, 'arena', '--engine', head/ENGINE, '--engine', base/ENGINE, *options, '--concurrency', 4, '--seed', seed, *limits]
         text = subprocess.run([str(c) for c in command], stdout=subprocess.PIPE, text=True, check=True).stdout
         print(text, file=sys.stderr)
@@ -58,7 +58,7 @@ def main(base, head, seed):
         if 'FAULTS' in final: sys.exit(f'Illegal moves or crashes in games: {final}')
         return final
 
-    bench = [[tree/ENGINE, 'bench', 11, '--network', nets/'web-champion.bin'] for tree in (base, head)]
+    bench = [[tree/ENGINE, 'bench', 11, '--network', champion] for tree in (base, head)]
     lines = [subprocess.run([str(c) for c in b], stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()[:-1] for b in bench]
     # With the same search and as many nodes, both games of a pair go the same way: one point for each side, in every pair.
     if lines[0] == lines[1] and 'pairs [0, 0, 100, 0, 0]' in match('--nodes', 2500, '--games', 200):

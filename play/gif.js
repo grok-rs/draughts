@@ -5,10 +5,11 @@ const place = sq => ["abcdefgh".indexOf(sq[0]), sq[1] - 1];  // [column, row] fr
 
 // An animated GIF that runs for ever. Its pictures are numbers of `colors`, up to 255 of the form 0xRRGGBB. The number 255
 // is for pixels that stay as they are, and of every picture only the part is written in which something changes.
-const SAME = 255;
+const SAME = 255, NOTHING = [Infinity, Infinity, -1, -1];  // no part: [first column, first row, last column, last row]
 class Gif {
   constructor(width, height, colors) {
     this.width = width; this.picture = new Uint8Array(width * height).fill(SAME); this.bytes = []; this.whole = [0, 0, width, height];
+    this.next = this.picture.slice(); this.changed = NOTHING;
     this.text("GIF89a"); this.short(width, height); this.bytes.push(0xf7, 0, 0);
     for (let i = 0; i < 256; i++) this.bytes.push(colors[i] >> 16 & 255, colors[i] >> 8 & 255, colors[i] & 255);
     this.bytes.push(0x21, 0xff, 11); this.text("NETSCAPE2.0"); this.bytes.push(3, 1, 0, 0, 0);
@@ -16,27 +17,33 @@ class Gif {
   text(text) { for (const c of text) this.bytes.push(c.charCodeAt()); }
   short(...numbers) { for (const n of numbers) this.bytes.push(n & 255, n >> 8); }
 
-  // `part` is what now stands in a box [left, top, across, down], and `time` how long it stays, in 1/100 s.
-  add(part, time, [left, top, across, down] = this.whole) {
-    const {width, picture} = this;
-    let x0 = across, y0 = down, x1 = -1, y1 = -1;
-    for (let y = 0, i = 0; y < down; y++) for (let x = 0, to = (top + y) * width + left; x < across; x++, i++, to++) if (part[i] !== picture[to]) {
+  // `part` is what stands in a box [left, top, across, down] of the next picture.
+  put(part, [left, top, across, down] = this.whole) {
+    const {width, picture, next} = this;
+    let [x0, y0, x1, y1] = this.changed;
+    for (let y = top, i = 0; y < top + down; y++) for (let x = left, at = y * width + left; x < left + across; x++, i++, at++) {
+      const color = next[at] = part[i];
+      if (color === picture[at]) continue;
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
-      y1 = y;
+      if (y > y1) y1 = y;
     }
-    if (y1 < 0) x0 = y0 = x1 = y1 = 0;  // nothing has changed, but the time counts
+    this.changed = [x0, y0, x1, y1];
+  }
+  // Writes the next picture with all that was put into it. `time` is how long it stays, in 1/100 s.
+  add(time) {
+    const {width, picture, next, changed} = this, [x0, y0, x1, y1] = changed[3] < 0 ? [0, 0, 0, 0] : changed;  // nothing has changed, but the time counts
     const wide = x1 - x0 + 1, high = y1 - y0 + 1, pixels = new Uint8Array(wide * high);
-    for (let y = 0, i = 0; y < high; y++) for (let x = 0; x < wide; x++, i++) {
-      const color = part[(y0 + y) * across + x0 + x], to = (top + y0 + y) * width + left + x0 + x;
+    for (let y = 0, i = 0, before; y < high; y++) for (let x = 0, at = (y0 + y) * width + x0; x < wide; x++, i++, at++) {
+      const color = next[at];
       // A pixel that stays may as well be painted again. That is shorter where it goes on with the color before it.
-      pixels[i] = color === picture[to] && color !== pixels[i - 1] ? SAME : color;
-      picture[to] = color;
+      before = pixels[i] = color === picture[at] && color !== before ? SAME : color;
+      picture[at] = color;
     }
     this.bytes.push(0x21, 0xf9, 4, 5); this.short(time); this.bytes.push(SAME, 0, 0x2c);
-    this.short(left + x0, top + y0, wide, high); this.bytes.push(0);
-    this.pack(pixels);
+    this.short(x0, y0, wide, high); this.bytes.push(0);
+    this.pack(pixels); this.changed = NOTHING;
   }
 
   // The LZW code of GIF, in blocks of up to 255 bytes. 256 begins a new table and 257 ends the picture.
@@ -159,7 +166,7 @@ function painter(below, zoom, pen = Object.assign(document.createElement("canvas
     pen.restore();
     return pen;
   };
-  // The box in which two scenes differ. A trail that only becomes longer differs near the moving piece.
+  // The boxes in which two scenes differ: one on the board, and the words. A trail that only becomes longer differs near the moving piece.
   const differ = (a, b) => {
     const look = ({at, faint}, sq) => at[sq] && [at[sq].color, at[sq].king, faint?.[sq] ?? 1].join(), [from, to] = [a.trail || [], b.trail || []];
     const places = [a, b].flatMap(s => s.moving ? [s.moving.here] : []);
@@ -170,11 +177,13 @@ function painter(below, zoom, pen = Object.assign(document.createElement("canvas
       const last = common && from.length === common + 1 && to.length === common + 1 ? common : Math.max(0, common - 1);
       places.push(...from.slice(last), ...to.slice(last));
     }
-    const spots = places.map(spot), xs = spots.map(s => s[0]), ys = spots.map(s => s[1]), half = SQUARE / 2;
-    let edges = [Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half];
-    if (a.text !== b.text) edges = [0, Math.min(edges[1], WIDTH), WIDTH, HEIGHT];
-    const [left, top, right, bottom] = edges.map((n, i) => Math.round(Math.min(whole[2 + i % 2], Math.max(0, n * zoom))));
-    return [left, top, Math.max(1, right - left), Math.max(1, bottom - top)];
+    const spots = places.map(spot), xs = spots.map(s => s[0]), ys = spots.map(s => s[1]), half = SQUARE / 2, boxes = [];
+    if (places.length) boxes.push([Math.min(...xs) - half, Math.min(...ys) - half, Math.max(...xs) + half, Math.max(...ys) + half]);
+    if (a.text !== b.text) boxes.push([0, WIDTH, WIDTH, HEIGHT]);
+    return boxes.map(edges => {
+      const [left, top, right, bottom] = edges.map((n, i) => Math.round(Math.min(whole[2 + i % 2], Math.max(0, n * zoom))));
+      return [left, top, right - left, bottom - top];
+    });
   };
   return {draw, differ, whole};
 }
@@ -224,23 +233,22 @@ function readCode(code) {
 
 // The most frequent colors of a picture, and a function that gives other pictures in the nearest of them.
 function reduce(sample) {
-  const rgb = pixel => (pixel & 255) << 16 | pixel & 0xff00 | pixel >> 16 & 255, often = new Map(), nearest = new Map();
+  const rgb = pixel => (pixel & 255) << 16 | pixel & 0xff00 | pixel >> 16 & 255, often = new Map();
+  const nearest = new Uint8Array(1 << 24);  // for every color the number of the nearest and 1, or 0 as long as nobody has asked
   for (const pixel of sample) often.set(pixel, (often.get(pixel) || 0) + 1);
   const colors = [...often].sort((a, b) => b[1] - a[1]).slice(0, 255).map(([pixel]) => rgb(pixel));
   const find = pixel => {
-    const far = c => [16, 8, 0].reduce((sum, shift) => sum + ((c >> shift & 255) - (rgb(pixel) >> shift & 255)) ** 2, 0);
-    const all = colors.map(far);
-    return all.indexOf(Math.min(...all));
+    const wanted = rgb(pixel);
+    let best = 0, least = Infinity;
+    for (let i = 0; i < colors.length; i++) {
+      const c = colors[i], far = ((c >> 16) - (wanted >> 16)) ** 2 + ((c >> 8 & 255) - (wanted >> 8 & 255)) ** 2 + ((c & 255) - (wanted & 255)) ** 2;
+      if (far < least) { least = far; best = i; }
+    }
+    return best;
   };
   return {colors, turn: pixels => {
     const picture = new Uint8Array(pixels.length);
-    for (let i = 0, last, color; i < pixels.length; i++) {
-      if (pixels[i] !== last) {
-        last = pixels[i]; color = nearest.get(last);
-        if (color === undefined) nearest.set(last, color = find(last));
-      }
-      picture[i] = color;
-    }
+    for (let i = 0; i < pixels.length; i++) picture[i] = (nearest[pixels[i] & 0xffffff] ||= find(pixels[i]) + 1) - 1;
     return picture;
   }};
 }
@@ -259,8 +267,8 @@ async function film(line, below, told, pen) {
   const gif = new Gif(whole[2], whole[3], colors), all = [...scenes(line)];
   let since = performance.now();
   for (const [i, scene] of all.entries()) {
-    const box = i ? differ(all[i - 1], scene) : whole;
-    gif.add(turn(paint(scene, box)), scene.time, box);
+    for (const box of i ? differ(all[i - 1], scene) : [whole]) gif.put(turn(paint(scene, box)), box);
+    gif.add(scene.time);
     if (performance.now() - since < 40) continue;
     told(i / all.length);
     await new Promise(done => setTimeout(done));  // the page stays alive
