@@ -22,6 +22,8 @@ Nothing at the moment.
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
   On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
+- **Engine:** when a piece is given up against a lone king, the five moves until a draw begin again, in games as in the search. So a
+  win that the engine announces there no longer ends as a draw (#95).
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
 - **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
