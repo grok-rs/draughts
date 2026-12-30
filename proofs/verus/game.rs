@@ -67,6 +67,15 @@ pub open spec fn in_ending(p: Position, side: Color, five: bool) -> bool {
     if five { five_ending(p, side == Color::White) } else { three_kings_ending(p, side == Color::White) }
 }
 
+pub open spec fn total_pieces(p: Position) -> nat {
+    pieces(p, true) + pieces(p, false)
+}
+
+/// Position `j` belongs to the ending that the last position is in: a capture begins another one.
+pub open spec fn same_ending(h: Seq<Position>, j: int, side: Color, five: bool) -> bool {
+    in_ending(h[j], side, five) && total_pieces(h[j]) == total_pieces(h.last())
+}
+
 /// Moves of this side from the positions `s` to `e - 1`.
 pub open spec fn turns(h: Seq<Position>, side: Color, s: int, e: int) -> nat
     decreases e - s,
@@ -79,7 +88,7 @@ pub open spec fn lasted(h: Seq<Position>, side: Color, five: bool, n: nat) -> bo
     &&& h.len() > 0
     &&& in_ending(h.last(), side, five)
     &&& exists|s: int|
-        0 <= s < h.len() && (forall|j: int| s <= j < h.len() - 1 ==> #[trigger] in_ending(h[j], side, five))
+        0 <= s < h.len() && (forall|j: int| s <= j < h.len() - 1 ==> #[trigger] same_ending(h, j, side, five))
             && #[trigger] turns(h, side, s, h.len() - 1) >= n
 }
 
@@ -565,41 +574,55 @@ fn forced_recapture(p: &Position) -> /*@*/(r: /*@*/bool/*@*/)/*@*/
     true
 }
 
+fn total(p: &Position) -> /*@*/(n: /*@*/u32/*@*/)/*@*/
+    //@{
+    ensures
+        n == total_pieces(*p),
+    //@}
+{
+    let (w, b, _, _) = material(p);
+    w + b
+}
+
 /// The moves `side` made in the ending the last position is in: the five-move ending if `five`, else three kings
-/// against one.
+/// against one. A capture begins another ending, with moves of its own.
 fn moves_in(history: &[Position], side: Color, five: bool) -> /*@*/(r: /*@*/usize/*@*/)/*@*/
     //@{
     requires
         history.len() > 0,
     ensures
         exists|s: int|
-            0 <= s < history.len() && (forall|j: int| s <= j < history.len() - 1 ==> #[trigger] in_ending(history@[j], side, five))
-                && (s == 0 || !in_ending(history@[s - 1], side, five))
+            0 <= s < history.len() && (forall|j: int| s <= j < history.len() - 1 ==> #[trigger] same_ending(history@, j, side, five))
+                && (s == 0 || !same_ending(history@, s - 1, side, five))
                 && r == #[trigger] turns(history@, side, s, history.len() - 1),
         in_ending(history@.last(), side, five) ==> forall|n: nat| #[trigger] lasted(history@, side, five, n) == (r >= n),
     //@}
 {
     let n = history.len();
+    let pieces = total(&history[n - 1]);
     let mut k = 1;
     let mut moves = 0;
     //@{
     let ghost h = history@;
     //@}
-    while k < n && if five { limit(&history[n - 1 - k], side) == 5 } else { three_kings(&history[n - 1 - k], side) }
+    while k < n
+        && total(&history[n - 1 - k]) == pieces
+        && if five { limit(&history[n - 1 - k], side) == 5 } else { three_kings(&history[n - 1 - k], side) }
         //@{
         invariant
             1 <= k <= n,
             n == history.len(),
             h == history@,
+            pieces == total_pieces(h.last()),
             moves <= k,
-            forall|j: int| n - k <= j < n - 1 ==> #[trigger] in_ending(h[j], side, five),
+            forall|j: int| n - k <= j < n - 1 ==> #[trigger] same_ending(h, j, side, five),
             moves == turns(h, side, n - k, n - 1),
         decreases n - k,
         //@}
     {
         //@{
         proof {
-            assert(in_ending(h[n - 1 - k], side, five));
+            assert(same_ending(h, n - 1 - k, side, five));
         }
         //@}
         if history[n - 1 - k].side == side {
@@ -616,16 +639,16 @@ fn moves_in(history: &[Position], side: Color, five: bool) -> /*@*/(r: /*@*/usiz
     proof {
         let s0 = n - k;
         if s0 > 0 {
-            assert(!in_ending(h[s0 - 1], side, five));
+            assert(!same_ending(h, s0 - 1, side, five));
         }
         if in_ending(h.last(), side, five) {
             assert forall|m: nat| #[trigger] lasted(h, side, five, m) == (moves >= m) by {
                 if lasted(h, side, five, m) {
                     let s = choose|s: int|
-                        0 <= s < h.len() && (forall|j: int| s <= j < h.len() - 1 ==> #[trigger] in_ending(h[j], side, five))
+                        0 <= s < h.len() && (forall|j: int| s <= j < h.len() - 1 ==> #[trigger] same_ending(h, j, side, five))
                             && #[trigger] turns(h, side, s, h.len() - 1) >= m;
                     if s < s0 {
-                        assert(in_ending(h[s0 - 1], side, five));
+                        assert(same_ending(h, s0 - 1, side, five));
                     }
                     turns_grow(h, side, s0, s, n - 1);
                 }

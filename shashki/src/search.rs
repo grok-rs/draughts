@@ -1403,9 +1403,7 @@ mod tests {
                         Color::Black => searcher.known::<Black>(&p.board, clock, ply, searcher.seen(&p.board, clock, ply)),
                     };
                     let moves = p.legal_moves();
-                    // The search counts only since the last capture.
-                    let same = history.iter().rev().take_while(|q| q.board.piece_count() == p.board.piece_count()).count();
-                    let reason = crate::game::draw(&history[history.len() - same..]);
+                    let reason = crate::game::draw(&history);
                     let expected = reason.map(|_| if moves.is_empty() { ply as i32 - WIN } else { DRAW });
                     assert_eq!(known, expected, "{p} after {ply} plies");
                     assert_eq!(clock.quiet(), p.quiet_plies);
