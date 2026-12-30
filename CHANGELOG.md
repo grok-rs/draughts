@@ -6,7 +6,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Engine:** it can look for several moves at once, each with an exact score and a long line: the option `MultiPV`, and `Engine::analyse` for
+  those who use it as a library. A search for one move is as before.
 
 ## 30 December 2026
 

@@ -32,11 +32,12 @@ for matches against older engines. The engine reads every size it finds in the d
 `shashki/db` when the directory is there. On Windows every process reads the files into its own memory: 11 GB for seven
 packed pieces, and 47 GB while seven are packed.
 
-As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
+As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs). `Engine::analyse`
+finds several moves with their lines, and called again it goes on where it stopped.
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
 
-Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tables` (directory), `EvalFile` (a network
-made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
+Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `MultiPV` (how many moves to look for), `Tables`
+(directory), `EvalFile` (a network made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
 Champion 6 is two networks and some settings, and one option loads it all: `setoption name Champion value nets/champion.bin`.
 Champion 6.1 has another first network, `champion6.1.bin`, with the same second one and the same settings.
@@ -75,6 +76,9 @@ bestmove d4-c5
 - **Search:** `go` with `depth`, `nodes`, `movetime`, `wtime` `btime` `winc` `binc` (milliseconds) or `infinite`, which `stop` ends.
   With `nodes` or a time and no `depth` it also ends once it has looked four half-moves beyond the end of a win that it has found.
   `bestmove none` means that there is no legal move.
+- **Several moves:** after `setoption name MultiPV value 3` each finished depth has a line for each of the three best moves, best first:
+  `info depth 9 multipv 2 score cp -14 ... pv ...`. Each score is exact. A line goes on as far as the search knows good moves. All three
+  together take about two and a half times the positions of one.
 - **Score:** `cp` is not a count of men but a chance: +100 is 73% of the points. `win 9` is a win in at most 9 half-moves,
   `win -9` a loss. With endgame tables it can also be the way to the next step of a win that the tables know. In a position
   that they know the score is theirs. If it is lost or drawn they also say which moves hold, and a search without them picks one.

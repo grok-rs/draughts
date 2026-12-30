@@ -3,7 +3,7 @@
 //! ```text
 //! uci | isready | ucinewgame | quit
 //! setoption name Champion value <nets/champion.bin>    champion 6: both networks and their settings
-//! setoption name <Hash|Threads|Tables|EvalFile|Endgame> value <v>
+//! setoption name <Hash|Threads|Tables|EvalFile|Endgame|MultiPV> value <v>
 //! setoption name <EndFile|EndPieces|EndBase|EndStep|EndCap|EndSure|EndTriangle|EndWeaker|EndStronger> value <v>
 //! position <startpos | fen <FEN>> [moves c3-d4 b6:d4 ...]
 //! go [depth n] [nodes n] [movetime ms] [wtime ms btime ms winc ms binc ms] [infinite]
@@ -19,7 +19,7 @@
 
 use shashki::board::{Color, Position};
 use shashki::egdb::Tables;
-use shashki::engine::{Engine, Info, Limits, Options};
+use shashki::engine::{Analysis, Engine, Info, Limits, Options};
 use shashki::eval::ends::Scale;
 use shashki::eval::nnue::Network;
 use shashki::moves::Move;
@@ -39,6 +39,7 @@ struct Job {
     start: Position,
     moves: Vec<Move>,
     limits: Limits,
+    lines: usize,
 }
 
 /// The thread that searches. It lives as long as the session, because a new
@@ -68,10 +69,25 @@ impl Job {
     fn run(self) -> Box<Engine> {
         /// Reports of the first moments are held back and written together.
         const QUIET: Duration = Duration::from_millis(25);
-        let Job { mut engine, start, moves, limits } = self;
+        let Job { mut engine, start, moves, limits, lines } = self;
         engine.set_position(start, &moves);
         let position = *engine.position();
         let mut text = String::new();
+        if lines > 1 {
+            let mut depth = 0;
+            let found = engine.analyse(lines, &limits, |found| {
+                // In the middle of a depth some lines are from the one before.
+                if found.depth > depth {
+                    depth = found.depth;
+                    describe_lines(&mut text, found, &position);
+                    say(&text);
+                    text.clear();
+                }
+            });
+            let best = found.lines.first().map_or("none".into(), |line| position.move_text(line.pv[0]));
+            say(&format!("bestmove {best}"));
+            return engine;
+        }
         let info = engine.go(&limits, |info| {
             describe(&mut text, info, &position);
             if info.time >= QUIET {
@@ -96,6 +112,8 @@ enum State {
 
 struct Session {
     options: Options,
+    /// How many of the best moves a search reports.
+    lines: usize,
     /// `None` until the first command that needs an engine, and after an
     /// option changed.
     state: Option<State>,
@@ -107,7 +125,7 @@ struct Session {
 
 pub fn run(_args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut session =
-        Session { options: Options::default(), state: None, thinker: None, start: Position::START, moves: Vec::new() };
+        Session { options: Options::default(), lines: 1, state: None, thinker: None, start: Position::START, moves: Vec::new() };
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -136,6 +154,7 @@ impl Session {
                 say(concat!("id name shashki ", env!("CARGO_PKG_VERSION")));
                 say("option name Hash type spin default 64 min 1 max 1048576");
                 say("option name Threads type spin default 1 min 1 max 256");
+                say("option name MultiPV type spin default 1 min 1 max 256");
                 say("option name Tables type string default <empty>");
                 say("option name EvalFile type string default <empty>");
                 say("option name Champion type string default <empty>");
@@ -228,6 +247,11 @@ impl Session {
         match name.to_ascii_lowercase().as_str() {
             "hash" => self.options.hash_kb = number()?.clamp(1, 1 << 20) << 10,
             "threads" => self.options.threads = number()?.clamp(1, 256),
+            "multipv" => {
+                // The engine stays, and what it has learned.
+                self.lines = number()?.clamp(1, 256);
+                return Ok(());
+            }
             "tables" => self.options.tables = path().map(Tables::open).transpose()?.map(Arc::new),
             "evalfile" => self.options.network = path().map(Network::load).transpose()?.map(Arc::new),
             "champion" => self.options = champion(self.options.clone(), &value)?,
@@ -276,7 +300,7 @@ impl Session {
         self.engine()?;
         let Some(State::Idle(engine)) = self.state.take() else { return Err("the engine is busy".into()) };
         self.state = Some(State::Thinking(limits.stop.get_or_insert_default().clone()));
-        let job = Job { engine, start: self.start, moves: self.moves.clone(), limits };
+        let job = Job { engine, start: self.start, moves: self.moves.clone(), limits, lines: self.lines };
         let thinker = self.thinker.get_or_insert_with(Thinker::start);
         thinker.jobs.send(job).map_err(|_| "the search thread is gone".into())
     }
@@ -336,12 +360,24 @@ fn describe_score(score: i32) -> String {
 
 /// Appends one report without a line end.
 fn describe(line: &mut String, info: &Info, root: &Position) {
-    let ms = info.time.as_millis();
-    let rate = (info.nodes as f64 / info.time.as_secs_f64().max(1e-9)) as u64;
-    let (depth, score, nodes) = (info.depth, describe_score(info.score), info.nodes);
-    let _ = write!(line, "info depth {depth} score {score} nodes {nodes} nps {rate} time {ms} pv");
+    let _ = write!(line, "info depth {}", info.depth);
+    describe_line(line, (info.score, &info.pv), (info.nodes, info.time), root);
+}
+
+/// The same for the lines of an analysis, the best first.
+fn describe_lines(text: &mut String, found: &Analysis, root: &Position) {
+    for (i, line) in found.lines.iter().enumerate() {
+        let _ = write!(text, "{}info depth {} multipv {}", if i > 0 { "\n" } else { "" }, line.depth, i + 1);
+        describe_line(text, (line.score, &line.pv), (found.nodes, found.time), root);
+    }
+}
+
+fn describe_line(line: &mut String, (score, pv): (i32, &[Move]), (nodes, time): (u64, Duration), root: &Position) {
+    let ms = time.as_millis();
+    let rate = (nodes as f64 / time.as_secs_f64().max(1e-9)) as u64;
+    let _ = write!(line, " score {} nodes {nodes} nps {rate} time {ms} pv", describe_score(score));
     let mut p = *root;
-    for &m in &info.pv {
+    for &m in pv {
         line.push(' ');
         line.push_str(&p.move_text(m));
         p = p.make(m);

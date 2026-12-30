@@ -11,7 +11,8 @@ use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
 use crate::params::Params;
 use crate::score::{MAX_PLY, WIN, is_decisive};
-use crate::search::{Budget, Memory, OwnLine, RootMove, Shared, Task, held, root_moves, search};
+use crate::search::lines::{SPARE, Study, study};
+use crate::search::{Budget, Cancel, Memory, OwnLine, RootMove, Shared, Task, held, root_moves, search};
 use crate::tt::Table;
 use std::collections::TryReserveError;
 use std::mem::DropGuard;
@@ -39,6 +40,9 @@ pub struct Limits {
     /// if the report sets it. The engine never changes it: one that is set
     /// already ends the search as soon as there is a move to play.
     pub stop: Option<Arc<AtomicBool>>,
+    /// Asked every thousand nodes or so whether to end the search, and told how many nodes it has taken: for a program that nobody
+    /// can reach meanwhile, as in WebAssembly. It can look at a clock of its own, and let others work before it answers.
+    pub ask: Option<fn(u64) -> bool>,
 }
 
 impl Limits {
@@ -70,11 +74,6 @@ impl Limits {
         budget
     }
 }
-
-/// By so many plies a finished depth has to exceed the length of a win before no shorter one is looked for: late moves are
-/// searched less deep. In 1,749 won positions with 4 to 17 pieces this saves 64% of the nodes, and the win was longer than after
-/// all of them in one. With 0 plies it would be 75%, and a longer win in 37.
-const SPARE: i32 = 4;
 
 /// `None` where the platform has no clock.
 fn now() -> Option<Instant> {
@@ -184,6 +183,25 @@ pub struct Info {
     pub pv: Vec<Move>,
 }
 
+pub use crate::search::lines::Line;
+
+/// What `Engine::analyse` has found so far.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Analysis {
+    /// Last completed depth.
+    pub depth: u32,
+    /// Nodes since the analysis of this position began, over all threads and calls.
+    pub nodes: u64,
+    /// Time of this call.
+    pub time: Duration,
+    /// Best first: as many as were asked for, or fewer if there are fewer moves or the first depth was not finished. After a call
+    /// that ended in the middle of a depth some are from the depth before. None if the side to move has no legal move.
+    pub lines: Vec<Line>,
+    /// Nothing is left to be learned: every line leads to the end of the game, or there is no move.
+    pub solved: bool,
+}
+
 impl Info {
     pub fn best(&self) -> Option<Move> {
         self.pv.first().copied()
@@ -228,6 +246,8 @@ pub struct Engine {
     /// What decides whether the network for endings is asked: `Options::who`
     /// and `end_pieces`. `None` without such a network.
     ends: Option<(Who, u32)>,
+    /// How far the analysis of `position` is.
+    study: Option<Study>,
 }
 
 impl core::fmt::Debug for Engine {
@@ -272,11 +292,13 @@ impl Engine {
             endgame: options.endgame,
             reached: false,
             ends: options.end_network.as_ref().map(|_| (options.who(), options.end_pieces)),
+            study: None,
         })
     }
 
     /// Forgets everything learned from earlier positions.
     pub fn new_game(&mut self) {
+        self.study = None;
         self.table.clear();
         match &mut self.threads {
             Threads::Network(t) => t.iter_mut().for_each(Memory::forget),
@@ -288,6 +310,7 @@ impl Engine {
     /// Sets the position to search: `start` followed by `moves`. The moves
     /// must be legal; the search uses them to see repetitions.
     pub fn set_position(&mut self, start: Position, moves: &[Move]) {
+        self.study = None;
         self.game.clear();
         self.position = moves.iter().fold(start, |p, &m| {
             self.game.push(p.board);
@@ -341,6 +364,43 @@ impl Engine {
     pub fn go(&mut self, limits: &Limits, report: impl FnMut(&Info)) -> Info {
         // Before the table is emptied, which can take longer than a short search.
         let start = now();
+        self.prepare();
+        let (job, threads) = self.job();
+        match threads {
+            Threads::Network(t) => job.run(t, start, limits, report),
+            Threads::Deep(t) => job.run(t, start, limits, report),
+            Threads::Handcrafted(t) => job.run(t, start, limits, report),
+        }
+    }
+
+    /// Looks for the best moves of the current position, as many as `lines`, each with its score and what follows. `report` is
+    /// called whenever a line is new and after every completed depth.
+    ///
+    /// Called again for the same position it goes on where it was, also with other `lines`, and many short calls find the same as a
+    /// long one with hardly more nodes. So a program that cannot stop a search from outside makes them short. The game, `pace` and
+    /// `until_won` make no difference to it, and it ends by itself only when it is `solved` or at the largest depth, which is 127.
+    pub fn analyse(&mut self, lines: usize, limits: &Limits, report: impl FnMut(&Analysis)) -> Analysis {
+        let start = now();
+        let mut study = match self.study.take() {
+            Some(study) => study,
+            None => {
+                self.prepare();
+                Study::new(self.position.legal_moves())
+            }
+        };
+        study.wanted = lines.max(1);
+        let (job, threads) = self.job();
+        let analysis = match threads {
+            Threads::Network(t) => job.study(t, start, limits, &mut study, report),
+            Threads::Deep(t) => job.study(t, start, limits, &mut study, report),
+            Threads::Handcrafted(t) => job.study(t, start, limits, &mut study, report),
+        };
+        self.study = Some(study);
+        analysis
+    }
+
+    /// Before the first search of a position.
+    fn prepare(&mut self) {
         // The set-up counts as won until it is reached. Then the table must
         // forget those scores.
         let reached = self.endgame && self.gated();
@@ -360,6 +420,9 @@ impl Engine {
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
         self.reached = reached;
+    }
+
+    fn job(&mut self) -> (Job<'_>, &mut Threads) {
         let job = Job {
             table: &self.table,
             tables: self.tables.as_deref(),
@@ -367,15 +430,11 @@ impl Engine {
             position: &self.position,
             game: &self.game,
         };
-        match &mut self.threads {
-            Threads::Network(t) => job.run(t, start, limits, report),
-            Threads::Deep(t) => job.run(t, start, limits, report),
-            Threads::Handcrafted(t) => job.run(t, start, limits, report),
-        }
+        (job, &mut self.threads)
     }
 }
 
-/// One call of `Engine::go`.
+/// One call of `Engine::go` or `Engine::analyse`.
 struct Job<'a> {
     table: &'a Table,
     tables: Option<&'a Tables>,
@@ -385,6 +444,71 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
+    fn shared<'a>(&'a self, tables: Option<&'a Tables>, limits: &'a Limits) -> Shared<'a> {
+        Shared {
+            table: self.table,
+            tables,
+            cancel: Some(Cancel { flag: limits.stop.as_deref(), ask: limits.ask }),
+            stop: AtomicBool::new(false),
+            nodes: OwnLine(AtomicU64::new(0)),
+        }
+    }
+
+    /// Lets the other threads search the same position from `first_depth` on, for what they leave in the table.
+    fn help<'scope, 'env, E: Evaluator + Send>(
+        &'env self,
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        shared: &'env Shared<'env>,
+        helpers: &'env mut [Memory<E>],
+        moves: &[Move],
+        first_depth: u32,
+    ) {
+        for (i, memory) in helpers.iter_mut().enumerate() {
+            let moves = moves.to_vec();
+            let budget = Budget { depth: MAX_PLY as u32, nodes: u64::MAX, soft: None, hard: None };
+            // Every other helper starts a ply deeper, so the threads
+            // spread over two depths and feed each other.
+            let first_depth = first_depth + (i as u32 + 1) % 2;
+            scope.spawn(move || {
+                let task = Task { root: self.position, game: self.game, moves, first_depth, budget, main: false };
+                search(shared, memory, task, |_| {});
+            });
+        }
+    }
+
+    fn study<E: Evaluator + Send>(
+        &self,
+        threads: &mut [Memory<E>],
+        start: Option<Instant>,
+        limits: &Limits,
+        found: &mut Study,
+        mut report: impl FnMut(&Analysis),
+    ) -> Analysis {
+        let before = found.nodes;
+        let said = |study: &Study, nodes: u64| Analysis {
+            depth: study.depth,
+            nodes: before + nodes,
+            time: start.map_or(Duration::ZERO, |start| start.elapsed()),
+            lines: study.lines.clone(),
+            solved: study.solved(),
+        };
+        if found.solved() {
+            return said(found, 0);
+        }
+        let shared = self.shared(self.tables, limits);
+        let (first, helpers) = threads.split_first_mut().expect("at least one thread");
+        let moves = self.position.legal_moves();
+        std::thread::scope(|scope| {
+            let _stop = DropGuard::new((), |()| shared.stop.store(true, Relaxed));
+            self.help(scope, &shared, helpers, &moves, found.depth + 1);
+            let budget = limits.budget(start);
+            study(&shared, first, (self.position, self.game), found, budget, |study, nodes| report(&said(study, nodes)));
+        });
+        let nodes = shared.nodes.0.load(Relaxed);
+        found.nodes += nodes;
+        said(found, nodes)
+    }
+
     fn run<E: Evaluator + Send>(
         &self,
         threads: &mut [Memory<E>],
@@ -399,13 +523,7 @@ impl Job<'_> {
             last.score = -WIN;
             return last;
         }
-        let shared = |tables| Shared {
-            table: self.table,
-            tables,
-            cancel: limits.stop.as_deref(),
-            stop: AtomicBool::new(false),
-            nodes: OwnLine(AtomicU64::new(0)),
-        };
+        let shared = |tables| self.shared(tables, limits);
         let budget = limits.budget(start);
         let (first, helpers) = threads.split_first_mut().expect("at least one thread");
         // The tables count to the next capture or man move and not to the end, so to them all moves of a lost position look
@@ -429,17 +547,7 @@ impl Job<'_> {
             // The scope waits for the helpers, which run until they are told
             // to stop. That must happen even if this thread panics.
             let _stop = DropGuard::new((), |()| shared.stop.store(true, Relaxed));
-            for (i, memory) in helpers.iter_mut().enumerate() {
-                let (moves, shared) = (moves.clone(), &shared);
-                let budget = Budget { depth: MAX_PLY as u32, nodes: u64::MAX, soft: None, hard: None };
-                // Every other helper starts a ply deeper, so the threads
-                // spread over two depths and feed each other.
-                let first_depth = 1 + (i as u32 + 1) % 2;
-                scope.spawn(move || {
-                    let task = Task { root: self.position, game: self.game, moves, first_depth, budget, main: false };
-                    search(shared, memory, task, |_| {});
-                });
-            }
+            self.help(scope, &shared, helpers, &moves, 1);
             let task = Task { root: self.position, game: self.game, moves, first_depth: 1, budget, main: true };
             let list = search(&shared, first, task, |it| {
                 let (score, pv) = said(it.best);

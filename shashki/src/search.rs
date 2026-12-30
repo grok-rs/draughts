@@ -38,6 +38,8 @@ use core::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
+pub mod lines;
+
 /// How many nodes pass between two looks at the clock and the stop flag.
 const CHECK_INTERVAL: u64 = 1024;
 /// The same for the stop flag in the helper threads. The answer waits for
@@ -60,12 +62,26 @@ const GOAL_PLIES: u32 = 15;
 pub struct Shared<'a> {
     pub table: &'a Table,
     pub tables: Option<&'a Tables>,
-    /// Set from outside to end the search.
-    pub cancel: Option<&'a AtomicBool>,
+    /// What can end the search from outside.
+    pub cancel: Option<Cancel<'a>>,
     /// Set by the main thread when the search is over.
     pub stop: AtomicBool,
     /// Nodes of finished check intervals, over all threads.
     pub nodes: OwnLine<AtomicU64>,
+}
+
+/// A flag that somebody sets, and somebody to be asked: see `Limits`.
+#[derive(Clone, Copy)]
+pub struct Cancel<'a> {
+    pub flag: Option<&'a AtomicBool>,
+    pub ask: Option<fn(u64) -> bool>,
+}
+
+impl Cancel<'_> {
+    /// `nodes` are those of this search so far, over all threads.
+    fn is_set(self, nodes: u64) -> bool {
+        self.flag.is_some_and(|flag| flag.load(Relaxed)) || self.ask.is_some_and(|ask| ask(nodes))
+    }
 }
 
 /// Alone on its cache line (two, as they are fetched in pairs): all threads
@@ -345,6 +361,19 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         self.reducing = !self.stubborn || measured;
     }
 
+    /// Puts the game before `root` on the path, and looks at what `root` asks of the search.
+    fn open(&mut self, root: &Position, game: &[Board]) {
+        let tail = &game[game.len().saturating_sub(GAME_TAIL)..];
+        // Boards of an earlier search must not look like repetitions.
+        self.memory.path[..GAME_TAIL - tail.len()].fill(Board { white: 0, black: 0, kings: 0 });
+        self.memory.path[GAME_TAIL - tail.len()..GAME_TAIL].copy_from_slice(tail);
+        self.memory.path[GAME_TAIL] = root.board;
+        match root.side {
+            Color::White => self.begin::<White>(&root.board),
+            Color::Black => self.begin::<Black>(&root.board),
+        }
+    }
+
     /// Iterative deepening from `root`. `game` holds the boards before it,
     /// oldest first. Returns the moves, best first; `moves` must not be empty.
     fn run(
@@ -355,16 +384,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         first_depth: u32,
         mut report: impl FnMut(Iteration),
     ) -> Vec<RootMove> {
-        let tail = &game[game.len().saturating_sub(GAME_TAIL)..];
-        // Boards of an earlier search must not look like repetitions.
-        self.memory.path[..GAME_TAIL - tail.len()].fill(Board { white: 0, black: 0, kings: 0 });
-        self.memory.path[GAME_TAIL - tail.len()..GAME_TAIL].copy_from_slice(tail);
-        self.memory.path[GAME_TAIL] = root.board;
-        match root.side {
-            Color::White => self.begin::<White>(&root.board),
-            Color::Black => self.begin::<Black>(&root.board),
-        }
-
+        self.open(root, game);
         let mut list: Vec<RootMove> = moves.into_iter().map(|mv| RootMove { mv, score: -INFINITE, pv: vec![mv] }).collect();
         let mut score = 0;
         let paced = self.main && self.memory.params.pace != 0 && self.budget.nodes < u64::MAX && root.board.piece_count() > 7;
@@ -383,7 +403,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             let nodes = self.shared.nodes.0.load(Relaxed) + self.nodes - self.flushed;
             report(Iteration { depth, nodes, best: &list[0] });
             // The report may have asked for the end. The next look would come up to `CHECK_INTERVAL` nodes into another depth.
-            if self.shared.cancel.is_some_and(|flag| flag.load(Relaxed)) {
+            if self.shared.cancel.is_some_and(|cancel| cancel.is_set(nodes)) {
                 break;
             }
             if let Some(pace) = &mut pace {
@@ -428,6 +448,14 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         }
     }
 
+    /// Both clocks at the root, whose game is on the path.
+    fn clock(&self, root: &Position) -> Clock {
+        let pieces = root.board.piece_count();
+        let same = self.memory.path[..GAME_TAIL].iter().rev().take_while(|b| b.piece_count() == pieces).count();
+        // A draw is a draw, however far the counter of a given position is.
+        Clock((same as u32) << 16 | root.quiet_plies.min(DRAW_PLIES))
+    }
+
     /// Searches the root moves in order and keeps the best in front.
     fn root<S: Side>(&mut self, root: &Position, list: &mut [RootMove], depth: i32, mut alpha: i32, beta: i32) -> i32 {
         let mut best = -INFINITE;
@@ -435,10 +463,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
             return best;
         }
         let new_depth = if list.len() == 1 { depth } else { depth - 1 };
-        let pieces = root.board.piece_count();
-        let same = self.memory.path[..GAME_TAIL].iter().rev().take_while(|b| b.piece_count() == pieces).count();
-        // A draw is a draw, however far the counter of a given position is.
-        let clock = Clock((same as u32) << 16 | root.quiet_plies.min(DRAW_PLIES));
+        let clock = self.clock(root);
         for i in 0..list.len() {
             let m = list[i].mv;
             let child = root.board.make::<S>(m);
@@ -1164,7 +1189,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let next = if self.main {
             let total = self.flush();
             if total >= self.budget.nodes
-                || self.shared.cancel.is_some_and(|flag| flag.load(Relaxed))
+                || self.shared.cancel.is_some_and(|cancel| cancel.is_set(total))
                 || self.budget.hard.is_some_and(|t| Instant::now() >= t)
             {
                 self.shared.stop.store(true, Relaxed);
