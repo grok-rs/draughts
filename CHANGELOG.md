@@ -6,7 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Explore:** on a phone held upright the board and the buttons for going back and forward stay in sight above the possible
+  moves (#91).
+- **Explore:** on the website the estimates of a position come in little more than half the time, with one request instead
+  of two for each move. Stepping through a game quickly no longer comes near the limit of requests (#90).
 
 ## 30 December 2026
 
