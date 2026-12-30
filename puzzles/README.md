@@ -127,9 +127,9 @@ write to a file.
 `solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
 With tables of six pieces it solves 3,611 of the 3,616 puzzles here, most in less than a tenth of a second and the slowest in
 16. The other five it proves when their moves are given: moves after the position are taken for the solution, and only
-proved. With tables of four pieces it solved 106 of 116 strikes and 44 of 106 puzzles that end in zugzwang, many of them
-among the hardest. A line without a proof is no more than a guess, and it says so. Where nothing is found there may be a
-solution all the same.
+proved. With tables of four pieces it solved 162 of 181 (every twentieth puzzle): 141 of 144 strikes and 21 of 37 that end
+in zugzwang. A line without a proof is no more than a guess, and it says so. Where nothing is found there may be a
+solution all the same. Of 300 boards from games nine in ten had an answer within five seconds, and the slowest took 37.
 
 The `rating` comes from the first look of champion 6 at every move, the pieces given and the answers that Black has
 (`rating.rs`). On 170 puzzles that people had rated by solving them it was wrong by 260 points on average, so take it as
