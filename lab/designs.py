@@ -197,7 +197,9 @@ def forward(plan, weights, views, k, rounded=False):
     """Outputs of all members, (members, batch), for `views`, (2 * batch, INPUTS), own views first.
 
     `rounded`: with the integers of the engine, for the designs it can play to the last one. The gradient passes as if there
-    were none, so a network can learn with them. The ceiling is never rounded.
+    were none, so a network can learn with them. The ceiling is never rounded. One thing is missing: the engine cuts the sum of
+    a weight of the bucket and one of the centre off at 8 bits. In champion 6 that happens to 382 sums and moves the value by
+    0.2 points on average and 16 at most, in 12,000 positions; `ends.py` keeps its weights within the limit.
     """
     import torch
 

@@ -520,3 +520,10 @@ So the third is left out: it saves the most multiplications and costs more in co
 
 Same loss and gradients for one batch, within 4e-7 in 32 bits and 2.5e-4 in 16. Over 3,220 steps the losses of single batches
 drift apart by 1.8% on average, as rounding differs; no run of the old version against itself with other rounding was made.
+
+## The lessons on endings of champion 6 as programs (30 December 2026)
+
+Issue 46. `lessons.py` repeats them. For champion 6 the labels took 16 minutes on 4 processors, the first network 1.7 hours of a T4 (23,600 and 14,000
+steps) and the second 49 minutes (14,400 steps, best state at 80%). For the second, the plies that a move wastes were tried as an extra loss and
+not used. In miniature the programs agree with those of champion 6, but for the five-move rule: a capture begins it anew now, and 415 of 4,059,502
+boards have another label. No network has been taught with them yet.
