@@ -214,8 +214,8 @@ node play/test_puzzles.mjs
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
 `networks.py` puts champion 5 in the place of the second, and `build.py --stand-ins` makes a book of all legal moves. All checks
 work on such a build, and so does `serve.mjs`. It says "(stand-ins)" on the page, and Vercel does not deploy it.
-`check-native.py` compares the module with the same engine built for this machine, and `check-pages.mjs` plays on the pages in
-Chrome or Chromium.
+`check-native.py` tests that the site and every bot have their networks and settings, and compares the module with the same engine
+built for this machine. `check-pages.mjs` plays on the pages in Chrome or Chromium.
 
 The scripts of a page share their names, and [Biome](https://biomejs.dev), which looks for faults in them, reads one file at a time.
 So `biome.jsonc` lists what each file takes from the others, and a new shared name needs its place there. `node play/test_pages.mjs`

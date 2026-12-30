@@ -13,7 +13,8 @@ const {handler, engine} = await import("./target/site/api/online.mjs"), {memoryS
 const {online} = await import("./target/site/private/rooms.mjs");
 
 const LONGEST = 30_000, wait = ms => new Promise(done => setTimeout(done, ms));
-const {server} = await site({handler: handler(online({store: memoryStore(), ...engine}), "this machine")});
+let later = 0;  // how far the clock of online play is ahead, so that nobody has to wait for minutes
+const now = () => Date.now() + later, service = online({store: memoryStore(now), ...engine, now}), {server} = await site({handler: handler(service, "this machine")});
 await new Promise(done => server.listen(0, "127.0.0.1", done));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -102,6 +103,18 @@ try {
   });
   console.log(`Passed ${shown.size} views in three languages.`);
 
+  // "Take back" leads to the player's own last decision, the editor keeps to 12 pieces of a side, and a copied game says who won.
+  await page("/", async ({press, choose, move, text, until, run}) => {
+    await text("#status", "Standard starting position"); await choose("#ms", "25000"); await press("#start"); await text("#status", "Your move");
+    await move("c3-b4"); await until("the answer of the computer", 'document.querySelectorAll("#list .mv").length > 1'); await text("#status", "Your move");
+    await press("#undo"); await until("the position before the player's move", "!node.parent"); await text("#status", "Your move");
+    await press("#new"); await choose("#mode", "Position editor"); await press("#board [data-sq=a5]"); await text("#status", "Remove a piece first"); assert.equal(await run("root.split(/[:,]/).length"), 25);
+    await run("navigator.clipboard.writeText = async text => { window.copied = text; }"); await press("#import summary");
+    for (const [game, result] of [['[FEN "W:Wc3:Bd4"] 1. c3:e5', "2-0"], ['[FEN "B:Wc3:Bd4"] 1... d4:b2', "0-2"]]) {
+      await run(`document.querySelector("#import").open = true; document.querySelector("#paste").value = ${JSON.stringify(game)}`); await press("#bring"); await text("#told", "Game imported"); await press("#copy"); await text("#told", "Game copied");
+      assert.ok(await run(`copied.includes('[Result "${result}"]') && copied.endsWith(" ${result}")`), await run("copied"));
+    }
+  });
   // Whoever changes nothing gets the first answer from the opening book. The computer begins here, so no capture can follow at once.
   await page("/", async ({press, choose, text}) => {
     await text("#status", "Standard starting position"); await choose("#side", "B"); await press("#start"); await text("#status", "Your move"); await text("#score", "Opening book");
@@ -124,11 +137,13 @@ try {
       await move(first.moves[k]);
     }
   };
-  await page("/puzzles", async tools => {
-    const {press, move, text, until, run} = tools;
-    await text("#status", "Find the first one"); assert.equal(await run("location.hash"), "#" + id);
+  const astray = async ({move, text, until}) => {
     const wrong = await until("a wrong move", `board.now.legal.find(m => m.slice(0, 2) + m.slice(-2) !== ${JSON.stringify(first.moves[0].slice(0, 2) + first.moves[0].slice(-2))})`);
     await move(wrong); await text("#status", "does not win: Black answers"); await until("the turn of White again", 'moves.length === 0 && document.querySelector("#board .can") && true');
+  };
+  await page("/puzzles", async tools => {
+    const {press, text, until, run} = tools;
+    await text("#status", "Find the first one"); assert.equal(await run("location.hash"), "#" + id); await astray(tools);
     await press("#hint"); await text("#status", "Hint 1 of 3"); await solve(tools); await text("#status", "Solved!"); await text("#note", "Solve it again alone"); assert.ok(await run('!document.querySelector("#place .k") && !!document.querySelector("#place .p")'));
     // What the note promises comes true, with the button next to it.
     await press("#again"); await until("the beginning", "moves.length === 0 && !over"); await solve(tools); await text("#status", "Solved!"); await text("#note", "becomes a king"); await until("the king on the board", 'document.querySelector("#place .k") && true');
@@ -155,12 +170,15 @@ try {
     await until("the sheet has gone", "!covered"); await run('location.hash = "#N99"'); await until("another puzzle", `location.hash === "#${id}"`); await text("#told", "There is no puzzle N99");
   });
   // The solution, and once more: stopped, it can be played on. Then ways that lead nowhere.
+  const state = `User.state(${JSON.stringify(first.fen)})`;  // 0 is not solved, 1 a man, 2 a king
   await page("/puzzles#N1?mine=own", async tools => {
     const {run, text, press, until} = tools, own = {id: "N1", fen: first.fen, moves: first.moves, types: ["big gift"], end: first.end, length: first.moves.length + 1 >> 1};
     await run(`localStorage.setItem("made", ${JSON.stringify(JSON.stringify([own]))}); location.hash = "#N1?mine=own"; location.reload()`); await text("#title", "Puzzle N1"); await text("#where", "1 of 1");
-    await press("#solution"); await until("the end of the solution", "given && true"); await text("#line", first.moves.at(-1)); assert.ok(await run('document.querySelector("#next").disabled'), "nothing is behind the only puzzle");
+    await press("#solution"); await until("the end of the solution", "given && true"); await text("#line", first.moves.at(-1)); assert.ok(await run('document.querySelector("#next").disabled'), "nothing is behind the only puzzle"); assert.equal(await run(state), 0, "a solution that was shown counts as solved");
     await press("#solution"); await text("#solution", "Stop"); await press("#solution"); await text("#status", "Your move from here"); await solve(tools, await run("moves.length")); await text("#status", "Solved!");
     assert.ok(await run('document.querySelector("#next").disabled'));
+    // Once more by oneself, but with a wrong move: that is no king.
+    await press("#again"); await until("the beginning", "moves.length === 0 && !over"); await astray(tools); await solve(tools); await text("#status", "Solved!"); assert.equal(await run(state), 1, "a king in spite of a wrong move");
     // A type that no puzzle of the collection has: its name and meaning, and no board.
     await run('delete Index.examples["big gift"]; delete number["big gift"]'); await run('[...document.querySelectorAll("#ideas button")].find(b => b.textContent === "Big gift").click()');
     await text("#lesson-says", "three pieces"); await until("no board", 'document.querySelector("#lesson-board").hidden && document.querySelector("#lesson-all").hidden'); await press("#lesson [data-close]");
@@ -207,13 +225,22 @@ try {
     await run("history.back()"); await until("the view before", `location.hash === ${JSON.stringify(chosen)}`); await run("history.back()"); await until("the puzzle", '!document.querySelector("#solve").hidden && document.querySelector("#board .can") && true');
     await run("files.clear()"); disturb("/library/", "fail"); await run('go("#53")'); await text("#status", "^Не вдається зв’язатися із сервером. Спробуйте ще раз.$"); await text("#retry", "Спробувати ще раз"); disturb(); await press("#retry"); await text("#title", "Задача 53");
   });
-  await page("/online", async ({press, choose, move, text, until, run}) => {
+  await page("/online", async ({press, choose, move, text, until, run, disturb}) => {
     await press("#bot summary"); await until("a list of bots", 'document.querySelectorAll("#bot [name=bot] option").length > 8');
     await choose("#bot [name=bot]", "beginner"); await choose("#bot [name=side]", "W"); await press("#bot .first");
     await until("a room", 'location.pathname.startsWith("/r/")'); await text("#status", "Your move");
     await run(twoWays.replace("board", "table")); await run('table.click("b6"); table.click("a5")'); await text("#told", "Several captures end on a5"); await run("location.reload()"); await text("#status", "Your move");
     await wait(500);  // the page takes no clicks for 400 ms after it has turned, see `turned` in online.js
-    await move("c3-b4"); await until("the answer of the bot", 'document.querySelectorAll("#list button").length > 1');
+    // A move is sent until it arrives. An answer from before it, which was slower, changes nothing any more.
+    const before = await run("JSON.stringify(room)"), both = 'document.querySelectorAll("#list button").length > 1';
+    disturb("/online/act", "fail"); await move("c3-b4"); await text("#net", "trying again"); disturb(); await until("the answer of the bot", both); await run(`take(${before})`); assert.ok(await run(both), "an old answer takes back the moves");
+  });
+  // A friend begins, gets an answer and goes. After three minutes the page offers the win.
+  const friend = {token: "f".repeat(32)}, {code} = await service.act({...friend, act: "create", side: "W", private: true}, "a friend");
+  await page("/r/" + code, async ({press, move, text}) => {
+    await press("#invite .first"); await text("#status", "^Your opponent"); await service.act({...friend, act: "move", code, ply: 0, move: "c3-b4"}, "a friend"); await text("#status", "^Your move"); await move("f6-g5"); await text("#status", "^Your opponent");
+    later = 4 * 60_000; await text("#yes", "Claim the win"); await wait(500);  // a button that has just changed takes no press, see `dealt` in online.js
+    await press("#yes"); await text("#status", "You win!");
   });
   console.log(`Passed a game against the computer with a GIF, puzzles, their library, the composer and a game against a bot, in ${((Date.now() - began) / 1000).toFixed(0)} s.`);
 } finally {

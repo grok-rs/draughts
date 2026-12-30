@@ -17,5 +17,9 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+[profile.test]
+opt-level = 3  # the tests search
+debug = false  # a quarter less work for the compiler
+
 [lints.clippy]
 iter_over_hash_type = "warn"  # another order in every run, and here the same input has to give the same output
