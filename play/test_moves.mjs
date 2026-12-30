@@ -156,7 +156,8 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   await evaluate(here, true); assert.equal(asked.length, 1);
   // It fails for all moves alike. Whoever comes back asks again, and then the moves stand in their order.
   const lost = position(), other = position(); on(lost); await evaluate(lost); assert.deepEqual(read(lost).map(([, e]) => e.kind), ["failed", "failed", "failed"]); await evaluate(lost); assert.equal(asked.length, 2);
-  one.next = all; await evaluate(lost, true); assert.equal(asked.length, 3); assert.deepEqual(read(lost).sort(), [...good].sort()); assert.deepEqual(arrange(lost).map(r => r.move), ["b", "a", "c"]);
+  one.next = all; await evaluate(lost, true); assert.equal(asked.length, 3); assert.deepEqual(read(lost).sort(), [...good].sort());
+  assert.deepEqual(lost.replies.map(r => r.move), ["a", "b", "c"], "a move that is shown has left its place"); assert.deepEqual(arrange(lost).map(r => r.move), ["b", "a", "c"]);
   // A position that is left while its request hangs is asked about again at once. An answer that comes late is kept, a late failure is not.
   const slow = hung(), slower = hung(), left = position(); one.next = slow; on(left); const gone = evaluate(left); await turn(); on(other); assert.equal(left.estimates, null);
   one.next = slower; on(left); const back = evaluate(left); await turn(); assert.equal(asked.length, 5); on(other); slow.answer(all); await gone; assert.deepEqual(read(left).sort(), [...good].sort()); slower.fail(new Error("late")); await back; assert.deepEqual(read(left).sort(), [...good].sort());
@@ -164,6 +165,8 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   // The first answer stays: a proof may already stand on it.
   const first = hung(), twice = position(); one.next = first; on(twice); const old = evaluate(twice); await turn(); on(other); one.next = all; on(twice); await evaluate(twice);
   const kept = read(twice); first.answer(all.map(r => ({...r, score: -99}))); await old; assert.deepEqual(read(twice), kept); assert.deepEqual(kept, good); asked.length = 5;
+  // Whoever leaves and is back before the first question was asked asks once.
+  const soon = position(); on(soon); const early = evaluate(soon); on(other); on(soon); one.next = all; await Promise.all([early, evaluate(soon)]); assert.equal(asked.length, 6); assert.deepEqual(read(soon), good); asked.length = 5;
   // Nothing is asked about a position that is only passed, or not explored.
   const passed = position(); on(passed); const quick = evaluate(passed); on(other); await quick; off(); on(other); await evaluate(other); assert.equal(asked.length, 5);
 }
