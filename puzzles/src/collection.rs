@@ -3,6 +3,7 @@
 
 use crate::compose::{End, Puzzle, Strike, beauty, from_corner, main_strike, opens, strike};
 use crate::json::Json;
+use crate::offer::is_name;
 use crate::solve::{Quick, Step, replay};
 use crate::types::{ALL, Type, Types};
 use crate::zugzwang::differ;
@@ -73,6 +74,8 @@ pub struct Entry {
     /// Fit for the shelf of the best: it begins without a capture and with a choice, the sides are nearly even, and when
     /// it came nothing like it was there. The others are for practice.
     pub best: bool,
+    /// Who offered it, a name on GitHub, if somebody did and wants to be named.
+    pub by: Option<String>,
 }
 
 impl Entry {
@@ -104,6 +107,10 @@ impl Entry {
             rating: json.get("rating").and_then(Json::number).map(|r| r as u32),
             family: json.get("family")?.number()? as u32,
             best: json.get("best") == Some(&Json::Word("true".into())),
+            by: match json.get("by") {
+                None => None,
+                Some(name) => Some(name.text().filter(|t| is_name(t))?.into()),
+            },
         })
     }
 }
@@ -114,7 +121,11 @@ impl fmt::Display for Entry {
         if let Some(rating) = self.rating {
             write!(f, ",\"rating\":{rating}")?;
         }
-        write!(f, ",\"family\":{}{}}}", self.family, if self.best { ",\"best\":true" } else { "" })
+        write!(f, ",\"family\":{}{}", self.family, if self.best { ",\"best\":true" } else { "" })?;
+        if let Some(by) = &self.by {
+            write!(f, ",\"by\":\"{by}\"")?;
+        }
+        write!(f, "}}")
     }
 }
 
@@ -357,6 +368,13 @@ impl Collection {
         f.members.push(idea);
     }
 
+    /// Counts a puzzle as if it were there, also if there is no place for it: somebody has accepted it.
+    pub fn accept(&mut self, puzzle: Puzzle, id: String) {
+        let next = self.families.last_key_value().map_or(1, |(last, _)| last + 1);
+        let family = self.place(&puzzle).map_or(next, |x| x.0);
+        self.count(&Entry { id, puzzle, rating: None, family, best: false, by: None });
+    }
+
     /// The families with each of these types at once.
     pub fn with(&self, types: Types) -> usize {
         if types.0.is_power_of_two() {
@@ -394,6 +412,11 @@ impl Collection {
             let same = self.families.values().flat_map(|f| &f.members).find(|m| m.same(&idea));
             same.map_or(why, |m| Refusal::Same(m.id.clone()))
         })
+    }
+
+    /// The boards on which the puzzles begin.
+    pub fn boards(&self) -> impl Iterator<Item = Board> {
+        self.boards.keys().copied()
     }
 
     /// The puzzle that is there already and begins after some moves of this one, with the step where it begins. The longer
@@ -435,7 +458,7 @@ impl Collection {
     pub fn entry(&self, puzzle: Puzzle, rating: Option<u32>, id: String) -> Option<Entry> {
         let (family, first) = self.place(&puzzle)?;
         let best = first && opens(&puzzle) && puzzle.board.white.count_ones().abs_diff(puzzle.board.black.count_ones()) <= 2;
-        Some(Entry { id, puzzle, rating, family, best })
+        Some(Entry { id, puzzle, rating, family, best, by: None })
     }
 
     /// Writes a new puzzle to the file, if there is a place for it. It has a name made from the board; only `join` gives
@@ -495,7 +518,8 @@ impl Collection {
     /// Takes one of those that are left. Whether it finds a place or not, it has had its chance: families only fill up.
     fn choice(&mut self, place: &mut Option<&Entry>, chosen: &mut Vec<Entry>) {
         let e = place.take().expect("it is left");
-        if let Some(e) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
+        if let Some(new) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
+            let e = Entry { by: e.by.clone(), ..new };
             self.count(&e);
             chosen.push(e);
         }

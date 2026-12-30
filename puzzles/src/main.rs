@@ -5,6 +5,7 @@
 //!              [--quiet 0.5] [--network FILE] [--tables DIR] [--types "lock, quiet move + king given"] [--shortest 3] [--pieces 0]
 //!              [--kings yes|no]
 //! puzzles check FILE... --network FILE [--collection FILE] [--out good.jsonl] [--most 10000] [--threads 4] [--tables DIR]
+//!               [--accepted FILE|FOLDER] [--by NAME] [--source program|person]
 //! puzzles join COLLECTION PART... --network FILE [--floor 50] [--ceiling 500] [--threads 4] [--tables DIR]
 //! puzzles rate FILE --network FILE [--tables DIR]
 //! puzzles harden FILE... [--minutes 10] [--threads 4] [--pieces 14] [--count 5] [--network FILE] [--out hardest.jsonl]
@@ -19,7 +20,7 @@ use puzzles::climb::BEHIND;
 use puzzles::collection::{self, Collection, why_easy};
 use puzzles::compose::{Composer, LONGEST, Order, Puzzle, STOPPED};
 use puzzles::fill::Plan;
-use puzzles::offer::{LINE, Offer};
+use puzzles::offer::{LINE, Offer, is_name, is_source};
 use puzzles::rating::{DEEP, Rater, Seeker};
 use puzzles::refute::{ATTEMPTS, Judge};
 use puzzles::roots::Roots;
@@ -28,7 +29,7 @@ use puzzles::types::{ALL, Types};
 use puzzles::zugzwang::Look;
 use puzzles::{position, quiet, texts};
 use shashki::{Board, Color, Network, Position, Tables};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
@@ -95,7 +96,7 @@ fn main() {
     let command = a.1.first().map_or("", String::as_str);
     let (run, known): (fn(&Arguments), _) = match command {
         "fill" => (fill, "minutes threads seed out floor hard quiet network tables types shortest pieces kings"),
-        "check" => (check, "network collection out most threads tables"),
+        "check" => (check, "network collection accepted by source out most threads tables"),
         "join" => (join, "network floor ceiling threads tables"),
         "rate" => (rate, "network tables"),
         "harden" => (harden, "minutes threads seed pieces count network tables out"),
@@ -195,6 +196,18 @@ fn each<T: Sync, R: Send, W: FnMut(&T) -> R>(all: &[T], threads: usize, worker: 
 }
 
 /// The lines of a file, each with its place. A line that is too long is cut there, and `Offer::read` refuses it.
+/// The file itself, or the .jsonl files of a folder by their names.
+fn data(path: &str) -> Vec<String> {
+    if !std::path::Path::new(path).is_dir() {
+        return vec![path.into()];
+    }
+    let all = std::fs::read_dir(path).and_then(Iterator::collect::<Result<Vec<_>, _>>);
+    let all = all.unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let mut files: Vec<_> =
+        all.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|f| f.ends_with(".jsonl")).collect();
+    files.sort();
+    files
+}
 fn lines(file: &str, most: usize, all: &mut Vec<(String, String)>) {
     let wrong = |e: std::io::Error| -> ! { fail(&format!("{file}: {e}")) };
     let mut text = BufReader::new(std::fs::File::open(file).unwrap_or_else(|e| wrong(e)));
@@ -230,6 +243,25 @@ fn check(a: &Arguments) {
     if let Some(out) = a.0.get("out").filter(|out| files.contains(out) || compared == Some(out)) {
         fail(&format!("--out {out} would write over what is read"));
     }
+    // What others have offered before, and people have taken.
+    if let Some(file) = a.0.get("accepted") {
+        let mut before = Vec::new();
+        data(file).iter().for_each(|file| lines(file, usize::MAX, &mut before));
+        for (place, line) in before {
+            let offer = Offer::read(&line).unwrap_or_else(|why| fail(&format!("{place}: {why}")));
+            c.accept(offer.puzzle, place);
+        }
+    }
+    // For the entries that do not say it themselves.
+    let own = |name: &str, is_good: fn(&str) -> bool| {
+        let text = a.0.get(name).cloned();
+        text.inspect(|t| {
+            if !is_good(t) {
+                fail(&format!("--{name} {t} is not what it has to be"))
+            }
+        })
+    };
+    let (by, source) = (own("by", is_name), own("source", is_source));
     let network = a.network().unwrap_or_else(|| fail("check needs --network"));
     let tables = a.tables();
     let (mut good, mut counts) = (String::new(), [0; 4]);
@@ -304,7 +336,8 @@ fn check(a: &Arguments) {
             let e = c.entry(p.clone(), Some(rating), place).expect("there is a place");
             c.count(&e);
             counts[3] += 1;
-            good += &format!("{offer}\n");
+            let (by, source) = (offer.by.clone().or(by.clone()), offer.source.clone().or(source.clone()));
+            good += &format!("{}\n", Offer { by, source, ..offer });
         }
     });
     if let Some(out) = a.0.get("out") {
@@ -323,8 +356,34 @@ fn check(a: &Arguments) {
 /// Takes what is new and wanted from the parts of a farm into the collection, after a proof of its own.
 fn join(a: &Arguments) {
     let [_, file, parts @ ..] = &a.1[..] else { fail("join needs the collection and the new parts") };
-    let mut found: Vec<_> = parts.iter().flat_map(|part| collection::read(part).unwrap_or_else(|e| fail(&e))).collect();
-    let (tables, threads, offered) = (a.tables(), a.threads(), found.len());
+    let (tables, threads) = (a.tables(), a.threads());
+    let (mut found, mut offers) = (Vec::new(), Vec::new());
+    for part in parts {
+        // The lines of a composer have a family, and those that people send do not.
+        let text = std::fs::read(part).unwrap_or_else(|e| fail(&format!("{part}: {e}")));
+        let first = text.trim_ascii_start().split(|&b| b == b'\n').next().unwrap_or_default();
+        if first.is_empty() || first.windows(9).any(|w| w == b"\"family\":") {
+            found.extend(collection::read(part).unwrap_or_else(|e| fail(&e)));
+        } else {
+            lines(part, usize::MAX, &mut offers);
+        }
+    }
+    let offered = found.len() + offers.len();
+    let mut refused = Vec::new();
+    let examine = || {
+        |(place, line): &(String, String)| {
+            let offer = Offer::read(line).and_then(|mut o| Checker::patient(tables.clone()).examine(&mut o.puzzle).map(|()| o));
+            (place.clone(), offer)
+        }
+    };
+    let mut places = Vec::new();
+    each(&offers, threads, examine, |(place, offer)| match offer {
+        Ok(Offer { puzzle, by, .. }) => {
+            places.push((place.clone(), puzzle.clone()));
+            found.push(collection::Entry { id: place, puzzle, rating: None, family: 0, best: false, by });
+        }
+        Err(why) => refused.push(format!("{place}: {why}")),
+    });
     // Hard ones choose first, so the rating has to be ours.
     let network = (offered > 0).then(|| a.network().unwrap_or_else(|| fail("join needs --network for the ratings")));
     let mut ratings = Vec::new();
@@ -347,6 +406,11 @@ fn join(a: &Arguments) {
         proofs
     };
     let before = std::fs::read_to_string(file).map_or(0, |text| text.lines().count());
+    let old: HashSet<Board> = if before == 0 {
+        HashSet::new()
+    } else {
+        collection::read(file).unwrap_or_else(|e| fail(&e)).iter().map(|e| e.puzzle.board).collect()
+    };
     if before == 0 {
         eprintln!("{file} has no puzzles yet: a new collection begins");
     }
@@ -356,10 +420,19 @@ fn join(a: &Arguments) {
         println!("{families:>5}  {name}");
     }
     eprintln!("{} of {offered} are new in {file}, which has {} now", c.puzzles - before, c.puzzles);
+    // Whoever has sent a puzzle wants to know why it is not there.
+    let mut taken: HashSet<Board> = c.boards().filter(|b| !old.contains(b)).collect();
+    for (place, p) in places.iter().filter(|x| wrong.iter().all(|e| e.id != x.0) && !taken.remove(&x.1.board)) {
+        refused
+            .push(format!("{place}: {}", c.room(p).err().map_or("there is enough of its types".into(), |why| why.to_string())));
+    }
+    for why in &refused {
+        eprintln!("left out: {why}");
+    }
     for e in &wrong {
         eprintln!("not proved or with a spare piece, and left out: {e}");
     }
-    if !wrong.is_empty() {
+    if !wrong.is_empty() || !refused.is_empty() {
         std::process::exit(1);
     }
 }

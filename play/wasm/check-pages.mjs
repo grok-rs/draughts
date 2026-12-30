@@ -218,8 +218,8 @@ try {
   // The solution, and once more: stopped, it can be played on. Then ways that lead nowhere.
   const state = `User.state(${JSON.stringify(first.fen)})`;  // 0 is not solved, 1 a man, 2 a king
   await page("/puzzles#N1?mine=own", async tools => {
-    const {run, text, press, until} = tools, own = {id: "N1", fen: first.fen, moves: first.moves, types: ["big gift"], end: first.end, length: first.moves.length + 1 >> 1};
-    await run(`localStorage.setItem("made", ${JSON.stringify(JSON.stringify([own]))}); location.hash = "#N1?mine=own"; location.reload()`); await text("#title", "Puzzle N1"); await text("#where", "1 of 1");
+    const {run, text, press, until} = tools, own = {id: "N1", fen: first.fen, moves: first.moves, types: ["big gift"], by: "octo-cat", end: first.end, length: first.moves.length + 1 >> 1};
+    await run(`localStorage.setItem("made", ${JSON.stringify(JSON.stringify([own]))}); location.hash = "#N1?mine=own"; location.reload()`); await text("#title", "Puzzle N1"); await text("#where", "1 of 1"); await text("#by", "Offered by octo-cat");
     await press("#solution"); await until("the end of the solution", "given && true"); await text("#line", first.moves.at(-1)); assert.ok(await run('document.querySelector("#next").disabled'), "nothing is behind the only puzzle"); assert.equal(await run(state), 0, "a solution that was shown counts as solved");
     await press("#solution"); await text("#solution", "Stop"); await press("#solution"); await text("#status", "Your move from here"); await solve(tools, await run("moves.length")); await text("#status", "Solved!");
     assert.ok(await run('document.querySelector("#next").disabled'));

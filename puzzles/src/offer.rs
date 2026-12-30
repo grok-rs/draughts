@@ -14,6 +14,15 @@ pub const LINE: usize = 4_096;
 const MOVES: usize = 20;
 const NOTE: usize = 200;
 
+/// Whether it can be a name on GitHub.
+pub fn is_name(text: &str) -> bool {
+    (1..=39).contains(&text.len()) && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+pub fn is_source(text: &str) -> bool {
+    text == "program" || text == "person"
+}
+
 #[derive(Clone)]
 pub struct Offer {
     /// Its number or name, if it has one.
@@ -58,8 +67,8 @@ impl Offer {
         Ok(Offer {
             id: text("id", |t| t.len() <= 16 && t.chars().all(|c| c.is_ascii_alphanumeric()))?,
             puzzle: Puzzle::new(line),
-            by: text("by", |t| (1..=39).contains(&t.len()) && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))?,
-            source: text("source", |t| t == "program" || t == "person")?,
+            by: text("by", is_name)?,
+            source: text("source", is_source)?,
             found: text("found", |t| t.chars().count() <= NOTE && !t.chars().any(char::is_control))?,
         })
     }

@@ -119,3 +119,51 @@ fn check_tells_good_from_bad() {
     assert!(check(&[]).contains("spare pieces   yes: W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,g5,b6,f6,c7 has"));
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// From the hand of somebody into the collection, with the name. What was accepted before keeps the same puzzle away.
+#[test]
+fn an_offer_is_checked_and_joined() {
+    let (network, tables) = ("../shashki/nets/champion.bin", "../shashki/db");
+    if !std::path::Path::new(network).exists() || !std::path::Path::new(tables).join("4.tbl").exists() {
+        return eprintln!("skipped: no network or no tables");
+    }
+    let folder = std::env::temp_dir().join(format!("offer-{}", std::process::id()));
+    let offers = folder.join("offers");
+    std::fs::create_dir_all(&offers).unwrap();
+    let path = |name: &str| folder.join(name).to_str().unwrap().to_owned();
+    let all: Vec<&str> = include_str!("../collection.jsonl").lines().collect();
+    let others: Vec<&str> = all.iter().enumerate().filter(|x| x.0 != 52).map(|x| *x.1).collect();
+    std::fs::write(path("collection.jsonl"), others.join("\n") + "\n").unwrap();
+    std::fs::write(path("new.jsonl"), all[52]).unwrap();
+    std::fs::write(offers.join("README.md"), "no puzzle").unwrap();
+    let run = |words: &[&str]| {
+        let output = Command::new(PUZZLES).args(words).args(["--network", network, "--tables", tables]).output().unwrap();
+        (output.status.code(), String::from_utf8(output.stdout).unwrap() + &String::from_utf8(output.stderr).unwrap())
+    };
+    let (new, whole, folder_of, first) = (path("new.jsonl"), path("collection.jsonl"), path("offers"), path("offers/a-1.jsonl"));
+    let check = ["check", &new, "--collection", &whole, "--accepted", &folder_of];
+    let (status, text) = run(&[&check[..], &["--by", "octo-cat", "--source", "program", "--out", &first]].concat());
+    assert_eq!(status, Some(0), "{text}");
+    let written = std::fs::read_to_string(&first).unwrap();
+    assert!(written.contains(r#","by":"octo-cat","source":"program"}"#), "{written}");
+    let (status, text) = run(&check);
+    assert!(status == Some(1) && text.contains("new            no: the same as") && text.contains("a-1.jsonl:1"), "{text}");
+    let (status, text) = run(&[&check[..], &["--by", "<b>"]].concat());
+    assert!(status == Some(2) && text.contains("--by <b>"), "{text}");
+
+    // A second time it is there already, and that is said.
+    let join = ["join", &whole, &first];
+    let (status, text) = run(&join);
+    assert_eq!(status, Some(0), "{text}");
+    let joined = std::fs::read_to_string(&whole).unwrap();
+    assert!(joined.lines().count() == all.len() && joined.trim_end().ends_with(r#","by":"octo-cat"}"#), "{text}");
+    let (status, text) = run(&join);
+    assert!(status == Some(1) && text.contains("left out: ") && text.contains("a-1.jsonl:1: the same as"), "{text}");
+    assert_eq!(std::fs::read_to_string(&whole).unwrap(), joined);
+    // Of two people with the same puzzle one is named, and the other hears of it.
+    std::fs::write(&whole, others.join("\n") + "\n").unwrap();
+    std::fs::write(offers.join("b-1.jsonl"), &written).unwrap();
+    let (status, text) = run(&["join", &whole, &first, &path("offers/b-1.jsonl")]);
+    assert!(status == Some(1) && text.contains("1 of 2 are new") && text.contains("b-1.jsonl:1: the same as"), "{text}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
