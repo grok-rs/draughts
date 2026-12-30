@@ -264,6 +264,16 @@ try {
   await page("/puzzles", async ({run, text, press, until, disturb}) => {
     disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "^The server cannot be reached"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
   });
+  // Exploring asks once for each position, however many moves it has. If that fails every move says so, and coming back asks again.
+  await page("/", async ({run, text, press, choose, until, disturb}) => {
+    const asked = 'performance.getEntriesByType("resource").map(e => e.name.split("/").pop()).filter(name => /^(state|go|moves)$/.test(name)).join()';
+    const list = async (n, form) => { const all = `[...document.querySelectorAll("#replies > button > span")].map(e => e.textContent)`; await until(`${n} moves with ${form}`, `${all}.length === ${n} && ${all}.every(text => ${form}.test(text))`); };
+    await text("#status", "Standard starting position"); await choose("#players", "pp"); await press("#start"); await text("#status", "White to move");
+    await press("#explore"); await list(7, /^[+-]?\d\.\d\d$/); assert.equal(await run(asked), "state,moves");
+    await press("#replies .best"); await list(7, /^[+-]?\d\.\d\d$/); assert.equal(await run(asked), "state,moves,moves");
+    disturb("/moves", "fail"); await press("#replies .best"); await list(await run("node.state.moves.length"), /^No answer$/); disturb();
+    await press("#back"); await press("#ahead"); await list(await run("node.state.moves.length"), /^[+-]?\d\.\d\d$/);
+  });
   // The lists of openings are fetched when somebody chooses a mode that has one. A list that does not come is said, and choosing again
   // brings it. While it is on its way "Random flying men" waits for it, and men that somebody places stay.
   await page("/", async ({run, text, press, choose, until, disturb}) => {

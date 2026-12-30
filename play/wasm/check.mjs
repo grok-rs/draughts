@@ -52,6 +52,19 @@ for (const [fen,move] of [['W:Wc1,h4,e5:BKf8','e5-f6'],['W:Wd4,c5,h6:BKh4','h6-g
 }
 console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, three men against a king, checks on input and repetition.');
 
+// All moves of a position in one answer are what they are one by one, also with a move that ends the game, a capture with many ways and a
+// draw by repetition. Nobody can ask for a longer search this way.
+const alone = (fen,moves) => game('state',{fen,moves}).moves.map(move => {
+  const next = {fen,moves:[...moves,move],nodes:25000}, state = game('state',next), {depth,score,kind} = state.result === '*' ? game('go',next) : {};
+  return JSON.parse(JSON.stringify({move,state,depth,score,kind}));
+});
+for (const [fen,...moves] of [[library[0][2]],['W:Wc3:Bd6,h8','c3-b4'],['W:WKa1:BKh6',...repeated,...repeated.slice(0,3)],['W:Wa1,c5:Bb6'],['W:WKd4,Kf4,Ke1:BKh4'],
+  ['W:WKe1,Kh6,Kh8,Kg1,Kh2,Ka7:BKf4,Ke7,Kd4,Kc7,Kb4,Kb2,Kf2,Kd2,Kg7']]) {
+  const legal = game('state',{fen,moves}).moves, all = game('moves',{fen,moves,nodes:500000,vary:true});
+  assert.deepEqual(JSON.parse(JSON.stringify(all)),alone(fen,moves),fen); assert.deepEqual(all.map(a => a.move),legal);
+}
+console.log('Passed all moves of a position in one answer.');
+
 // Whole games: captures by start and end alone, and moves by their number in a list.
 const read = (fen,moves) => { const {states,doubt} = game('line',{fen,moves}); return [states.slice(1).map(s=>s.move).join(' '),doubt]; };
 assert.deepEqual(read('W:Wa1:Bc3',['ab2','c3a1']),['a1-b2 c3:a1',null]);

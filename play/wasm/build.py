@@ -74,7 +74,8 @@ def build(stand_ins=False):
     page = (PLAY/'index.html').read_text()
     # The website has no prover: play.py starts it as a program beside the engine.
     for a, b in [('{{OPPONENT}}', release['name'] + (' (stand-ins)' if stand_ins else '') + '</span> · <span>Endgames by principle, no tables'),
-                 ('id="prove"', 'id="prove" hidden'), ('id="proving"', 'id="proving" hidden'), ('ms:+$("ms").value', 'nodes:+$("ms").value')]:
+                 ('id="prove"', 'id="prove" hidden'), ('id="proving"', 'id="proving" hidden'), ('ms:+$("ms").value', 'nodes:+$("ms").value'),
+                 ('TOGETHER=false', 'TOGETHER=true')]:
         assert page.count(a) == 1, a
         page = page.replace(a, b)
     assert page.count('<label>Engine thinks') == 1, '<label>Engine thinks'
@@ -91,7 +92,7 @@ def build(stand_ins=False):
     (OUT/'private/draw.mjs').write_text(languages + ''.join((PLAY/name).read_text() for name in ('words.js','board.js','gif.js'))
                                         + '\nexport const speak = code => { lang = code; };\nexport {film, scenes, painter, readCode, writeCode, WIDTH, HEIGHT, ZOOM};\n')
     config = dict(outputDirectory='public', functions={f'api/{name}.mjs':dict(includeFiles='private/**',maxDuration=most) for name, most in [('game',10),('gif',30),('online',10)]},
-                  rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line']]
+                  rewrites=[dict(source='/'+action,destination='/api/game?action='+action) for action in ['state','go','line','moves']]
                   + [dict(source='/puzzles',destination='/puzzles.html'), dict(source='/gif/:code',destination='/api/gif?code=:code'),
                      dict(source='/growth',destination='/growth.html'), dict(source='/online',destination='/online.html'), dict(source='/r/:code',destination='/online.html')]
                   + [dict(source='/online/'+action,destination='/api/online?action='+action) for action in ['lobby','room','player','act']])

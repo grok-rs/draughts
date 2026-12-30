@@ -308,6 +308,9 @@ function reads(e,p){
 const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate)-worth(a.estimate));
 // "No answer" says that the connection or the engine was busy, and nothing about the move, so an answer may still take its place.
 const unanswered=r=>!r.estimate||r.estimate.kind==="failed";
+// The website, where build.py turns this on, answers for all moves of a position in one request: `moves` in wasm/game.mjs. Each request
+// would be another call of its function, and the limit for an address counts requests. play.py is asked move by move.
+const TOGETHER=false;
 function evaluate(at,again){
   if(at.estimates)return at.estimates;
   // enter() asks before render() has called left().
@@ -341,8 +344,18 @@ function evaluate(at,again){
         if(node===at&&at.estimates===own)replies();
       }
     };
+    // The same in one request. Its answer is written also when the position was left meanwhile: coming back then asks nothing.
+    const together=async()=>{
+      if(!open.length||node!==at||!exploring||at.estimates!==own)return;
+      try{
+        const answers=new Map((await ask("/moves",{fen:from,moves},within(LATE))).map(a=>[a.move,a]));
+        for(const r of open.filter(unanswered)){const a=answers.get(r.move);r.state=a.state;r.estimate=a.state.result==="*"?searched(a):ended(a.state);}
+      }catch{for(const r of open)r.estimate??={kind:"failed"};}
+      if(!shown&&at.estimates===own){arrange(at);shown=true;}
+      if(node===at&&at.estimates===own)replies();
+    };
     // Whatever goes wrong, the position can be asked about again.
-    try{await Promise.all(Array.from({length:4},work));}finally{if(at.estimates===own)at.estimates=null;}
+    try{await (TOGETHER?together():Promise.all(Array.from({length:4},work)));}finally{if(at.estimates===own)at.estimates=null;}
   })();
   return own;
 }
