@@ -82,13 +82,16 @@ async function page(path, test) {
       e.scrollIntoView({block: "center"}); const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return e.contains(document.elementFromPoint(x, y)) && [x, y]; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await ask("Input.dispatchMouseEvent", {type, x, y, button: "left", clickCount: 1});
   };
+  const key = async name => { for (const type of ["keyDown", "keyUp"]) await ask("Input.dispatchKeyEvent", {type, key: name, code: name, windowsVirtualKeyCode: {Tab: 9, Enter: 13, Escape: 27}[name], ...(type === "keyDown" && name === "Enter" && {text: "\r"})}); };
+  // What Chrome tells a screen reader: the role and the name of everything, and "pressed" where there is such a thing.
+  const tree = async () => (await ask("Accessibility.getFullAXTree")).nodes.filter(n => !n.ignored).map(n => [n.role.value, n.name?.value, n.properties?.find(p => p.name === "pressed")?.value.value].filter(Boolean).join(" | "));
   const choose = (selector, value) => run(`{ const e = document.querySelector(${JSON.stringify(selector)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("change", {bubbles: true})); }`);
   const move = async text => { for (const square of text.split(/[-:]/)) await press(`#board [data-sq=${square}]`); };
   const text = (selector, some = ".") => until(`${selector} says ${some}`, `(text => ${new RegExp(some)}.test(text) && text)(document.querySelector(${JSON.stringify(selector)})?.textContent ?? "")`);
   try {
     await ask("Page.navigate", {url: base + path});
     const phone = (width, height) => ask("Emulation.setDeviceMetricsOverride", {width, height, deviceScaleFactor: 2, mobile: true});
-    await test({run, until, press, choose, move, text, phone, disturb: (...what) => { trouble = what.length ? what : null; }});
+    await test({run, until, press, key, tree, choose, move, text, phone, disturb: (...what) => { trouble = what.length ? what : null; }});
     assert.deepEqual(wrong, [], "the browser complains");
   } catch (error) { error.message = `${path}: ${error.message}${wrong.length ? "\n" + wrong.join("\n") : ""}`; throw error; }
   await tell("Target.disposeBrowserContext", {browserContextId});
@@ -164,6 +167,20 @@ try {
     // A type that no puzzle of the collection has: its name and meaning, and no board.
     await run('delete Index.examples["big gift"]; delete number["big gift"]'); await run('[...document.querySelectorAll("#ideas button")].find(b => b.textContent === "Big gift").click()');
     await text("#lesson-says", "three pieces"); await until("no board", 'document.querySelector("#lesson-board").hidden && document.querySelector("#lesson-all").hidden'); await press("#lesson [data-close]");
+  });
+  // A game with keys alone. The board has a stop only where there is something to choose, and says what that is. The answer of the
+  // computer stands in the text that a screen reader says, with the captures that nobody had to choose.
+  await page("/", async ({key, tree, choose, text, run}) => {
+    const at = () => run('document.activeElement.dataset.sq ?? document.activeElement.id'), stops = () => run('[...document.querySelectorAll("#board button")].filter(b => b.tabIndex === 0).length');
+    const go = async goal => { for (let n = 0; ; n++) { if (await at() === goal) return n; assert.ok(n < 60, `The Tab key does not lead to ${goal}`); await key("Tab"); } };
+    await text("#status", "Standard starting position"); assert.equal(await stops(), 0); await choose("#mode", "Position editor"); assert.equal(await stops(), 32); await choose("#mode", "Classical");
+    await go("start"); await key("Enter"); await text("#status", "Your move"); assert.deepEqual([await at(), await stops()], ["board", 4]);
+    assert.equal(await go("c3"), 2); await key("Enter"); assert.equal(await at(), "b4"); assert.equal(await go("d4"), 1);
+    const told = (await tree()).filter(one => /^(group|button) /.test(one)); for (const one of ["group | Board", "button | c3, white man | true", "button | b4, move here", "button | d4, move here", "button | f4"]) assert.ok(told.includes(one), `${one} is not in ${told}`);
+    await key("Escape"); assert.equal(await at(), "c3"); await key("Enter"); await go("d4"); await key("Enter"); await text("#aloud", "^Black played .* Your move"); assert.equal(await at(), "d4");
+    // Black has one move here, and it leaves White one capture.
+    await run('bring(async () => readText("W:Wa3,g1:Ba5"))'); await text("#told", "Board imported"); await go("g1"); await key("Enter"); await key("Enter"); await text("#aloud", "^Black played a5-b4\\. White played a3:c5\\. White wins$");
+    assert.ok((await tree()).includes("status")); await choose("select.lang", "uk"); await text("#aloud", "^Хід чорних: a5-b4\\. Хід білих: a3:c5\\. ");
   });
   // Lost and slow connections, an old browser, the button "back" over an open sheet, and another tab.
   await page("/puzzles", async tools => {

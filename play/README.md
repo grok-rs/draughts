@@ -46,6 +46,9 @@ If a player's only move is a capture it is made without a click, unless *Capture
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a
 search, when it has only one move.
 
+With the keyboard, Tab goes through the pieces that can move, Enter picks one up and leads to where it can go, and Escape leads
+back. A screen reader says these squares, and what the computer played.
+
 *Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
 without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is

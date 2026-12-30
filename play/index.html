@@ -7,11 +7,11 @@
 <script src="/i18n.js"></script><script src="/words.js"></script>
 <body class="match">
 <main>
-  <div id="board" aria-label="Board"></div>
+  <div id="board" role="group" aria-label="Board" tabindex="-1"></div>
   <aside>
     <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
     <div><h1>Russian draughts</h1><p><span>Against</span> <span>{{OPPONENT}}</span></p></div>
-    <div><p id="status" role="status"></p><p id="score"></p></div>
+    <div><p id="status"></p><p id="score"></p><p id="aloud" class="unseen" role="status"></p></div>
     <div id="game" hidden>
       <div class="row" id="steps"><button id="begin" aria-label="First position">«</button><button id="back" aria-label="Move back">‹</button>
         <button id="ahead" aria-label="Move forward">›</button><button id="end" aria-label="Last position">»</button></div>
@@ -92,7 +92,7 @@
 <script>
 const $=id=>document.getElementById(id);
 const initial=START;
-const board=new Board($("board"),move=>play(move));
+const board=new Table($("board"),move=>play(move));
 board.unsure=square=>say(()=>T("Several captures end on {square}. Show the way square by square.",{square}));
 const mode=()=>$("mode").selectedIndex, human=()=>$("side").value, opponent=()=>human()==="W"?"B":"W";
 const players=()=>$("players").value;
@@ -109,7 +109,9 @@ let exploring=false;  // both sides are moved by hand, and every possible move i
 let run=0;            // goes up with everything the player does, and what was begun before is then dropped
 // What the code writes on the page is given as a function and kept, so that it can be written again in another language.
 const texts=new Map(), write=(el,text=()=>"")=>{texts.set(el,text);el.textContent=text();};
-const say=text=>write($("status"),text), cause=err=>err.text?.()??T(lang!=="en"&&/^info string error/.test(err.message)&&!WORDS[err.message]?"Check the position and moves.":err.message);
+// A screen reader says the status, too, and before it what `news` tells: in one text, because of two at once it may leave out one.
+const say=(text,news)=>{write($("status"),text);write($("aloud"),news?()=>[news(),text()].filter(Boolean).join(" "):text);};
+const cause=err=>err.text?.()??T(lang!=="en"&&/^info string error/.test(err.message)&&!WORDS[err.message]?"Check the position and moves.":err.message);
 // An estimate is written with a point; only here it gets the signs of the language.
 const inWords=(text,values)=>lang==="en"||!/^[+-]?\d+\.\d+$/.test(text)?T(text,values):text.replace(".",",").replace("-","−")
 
@@ -162,7 +164,8 @@ function edit(s){
 }
 function reset(){
   if(busy)return;
-  run++; node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null; board.setup=edit;
+  run++; node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null;
+  board.setup=[1,2,4].includes(mode())?edit:null;  // in the other modes no square can be chosen
   $("setup").hidden=false; $("game").hidden=$("film").hidden=true; write($("told")); write($("new"),()=>T("Reset setup"));
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
   const fen=(mode()===3?$("opening").value:mode()===2?$("variant").value:"")||initial;
@@ -367,7 +370,15 @@ function render(){
     auto&&forced(node)&&!computer(turn)?T("One capture is possible. Playing it…"):
     !computer(turn)?(players()==="pc"?T("Your move."):whose())+must():
     !auto?T("Computer to move. Press Continue, or make its move yourself."):
-    players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"));
+    players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"),heard);
+}
+// The moves on the board that nobody has chosen since the last decision of a player: the answer of the computer, and captures made by
+// themselves on the way to it. They are told when a player can decide again, not one after another while the game goes on.
+function heard(){
+  const all=path(node), watched=auto&&players()==="cc", late=root[0]==="B"?1:0;
+  if(!watched&&auto&&!over()&&(computer(side())||forced(node)))return "";
+  const own=before(), from=watched?all.length-1:own?path(own).length+1:0;
+  return all.map((move,i)=>i<from?"":T((i+late)%2?"Black played {move}.":"White played {move}.",{move})).filter(Boolean).join(" ");
 }
 let offered=false, tall=false;
 function replies(){
@@ -472,9 +483,10 @@ function begin(){
   editing=false; exploring=false; board.setup=null; write($("told"));
   $("setup").hidden=true; $("game").hidden=$("film").hidden=false; discard(); write($("new"),()=>T("New game"));
 }
-$("start").onclick=()=>task(async()=>{
+$("start").onclick=e=>task(async()=>{
   const state=await ask("/state",{fen:root,moves:[]});
   auto=true; begin();
+  if(!e.detail)$("board").focus({preventScroll:true});  // the button has gone, and who pressed it with a key goes on from here
   show({parent:null,children:[],state});
 });
 $("begin").onclick=()=>look(first());
