@@ -181,6 +181,8 @@ try {
     // Black has one move here, and it leaves White one capture.
     await run('bring(async () => readText("W:Wa3,g1:Ba5"))'); await text("#told", "Board imported"); await go("g1"); await key("Enter"); await key("Enter"); await text("#aloud", "^Black played a5-b4\\. White played a3:c5\\. White wins$");
     assert.ok((await tree()).includes("status")); await choose("select.lang", "uk"); await text("#aloud", "^Хід чорних: a5-b4\\. Хід білих: a3:c5\\. ");
+    // Black begins this one, so the first move is not White's.
+    await run('bring(async () => readText("B:Wa1:Bh8"))'); await go("pause"); await key("Enter"); await text("#aloud", "^Хід чорних: h8-g7\\. Ваш хід");
   });
   // Lost and slow connections, an old browser, the button "back" over an open sheet, and another tab.
   await page("/puzzles", async tools => {
