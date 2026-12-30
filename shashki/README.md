@@ -39,6 +39,7 @@ Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tab
 made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
 Champion 6 is two networks and some settings, and one option loads it all: `setoption name Champion value nets/champion.bin`.
+Champion 6.1 has another first network, `champion6.1.bin`, with the same second one and the same settings.
 It takes `champion-endings.bin` from beside that file. By hand it is `EvalFile`, `EndFile`, `EndCap` 110, `EndWeaker` true,
 `EndStronger` true, `EndTriangle` false, `Endgame` true, `pace` 1 and `soft_pieces` 24. As a library: `Options::champion6`.
 A side that wins an ending of up to five pieces learns from move to move, so keep the engine for the whole game: with a new one

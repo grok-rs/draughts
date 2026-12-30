@@ -274,7 +274,7 @@ mod tests {
         Arc::new(Network::from_bytes(&std::fs::read(path).unwrap()).unwrap())
     }
 
-    /// Champion 6 as everybody else gets it, from the library or by `Champion=`.
+    /// Champion 6.1 as everybody else gets it, with the settings of champion 6, from the library or by `Champion=`.
     fn champion6() -> Options {
         plain(None).champion6(read("web-champion.bin"), read("web-endings.bin"))
     }
@@ -306,7 +306,7 @@ mod tests {
             ("Champion 3", plain(Some("bots/champion3.bin")), 25_000),
             ("Champion 4", plain(Some("bots/champion4.bin")), 25_000),
             ("Champion 5+", Options { endgame: true, ..plain(Some("bots/champion5-plus.bin")) }, 100_000),
-            ("Champion 6", champion6(), 100_000),
+            ("Champion 6.1", champion6(), 100_000),
         ];
         assert_eq!(BOTS.len(), bots.len());
         for (i, (name, options, nodes)) in bots.iter().enumerate() {
@@ -316,7 +316,7 @@ mod tests {
         }
     }
 
-    /// The site itself plays as champion 6, and with few pieces it takes the positions that a win needs.
+    /// The site itself plays as champion 6.1, and with few pieces it takes the positions that a win needs.
     #[test]
     fn the_site_is_champion_6_and_endings_get_more() {
         for (fen, nodes, most) in [

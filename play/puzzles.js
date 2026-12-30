@@ -260,6 +260,7 @@ function dress() {
   $("next").classList.toggle("main", end); $("hint").disabled = end; $("solution").disabled = over;
   tell("solution", () => running ? T("Stop") : T("Solution"));
   $("copy").hidden = id[0] === "N";  // nobody else has it
+  $("by").hidden = !puzzle.by; if (puzzle.by) tell("by", () => T("Offered by {name}", {name: puzzle.by}));
   tries(); knowledge(end); record();
 }
 // Where the puzzle stands in its row. The row stays as it was when it was entered, or solved ones would drop out of it.

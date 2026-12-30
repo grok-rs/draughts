@@ -148,3 +148,16 @@ html {scrollbar-gutter:stable}
 .match aside > #list {flex:none;height:210px}
 .match #status.good {color:#23683a} .match #status.bad {color:#97301b}
 @media (max-width:420px) {.match nav {column-gap:9px}}
+
+/* While exploring on a phone the board stays in sight above the possible moves, and right below it the buttons for going back and forward.
+   Not sideways, nor in a window where that would leave no room for the rest, and not while somebody types: then the keyboard needs the room. */
+@media(max-width:760px) and (max-aspect-ratio:7/10) and (min-height:500px) {
+  html:has(#game:not([hidden]) #explore[aria-pressed=true]):not(:has(textarea:focus)) {--under:calc(min(92vw,680px) + 7px);scroll-padding-top:calc(var(--under) + 48px)}
+  /* The last shadow hides what scrolls by behind the round corners. */
+  html:has(#game:not([hidden]) #explore[aria-pressed=true]):not(:has(textarea:focus)) .match #board {position:sticky;top:0;z-index:5;box-shadow:0 5px 0 #604d35,0 14px 32px #45392033,0 0 0 8px var(--page)}
+  html:has(#game:not([hidden]) #explore[aria-pressed=true]):not(:has(textarea:focus)) .match #steps {position:sticky;top:var(--under);z-index:4;background:var(--page);box-shadow:0 0 0 7px var(--page)}
+  /* They are in sight wherever the page stands, so nothing has to scroll when one of them gets the focus, as a square does with every tap. */
+  .match #board .sq,.match #steps button {scroll-margin-top:calc(-48px - var(--under))}
+  /* By the standard a grid keeps what is sticky in its own row, although Chrome does not. */
+  html:has(#explore[aria-pressed=true]) .match #game:not([hidden]) {display:flex;flex-direction:column}
+}

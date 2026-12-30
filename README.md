@@ -61,7 +61,7 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 
 | | What you get | Needs |
 |---|---|---|
-| [**Play and analyse**](https://shashki-champion-4.vercel.app) | Champion 6 in the browser: openings, handicaps, a position editor, an estimate for every move, games as PDN and GIF. In English, Ukrainian and Russian | nothing |
+| [**Play and analyse**](https://shashki-champion-4.vercel.app) | Champion 6.1 in the browser: openings, handicaps, a position editor, an estimate for every move, games as PDN and GIF. In English, Ukrainian and Russian | nothing |
 | [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 3,616 combinations in 73 types to solve, each with one solution, with filters and a search | nothing |
 | [**Play online**](https://shashki-champion-4.vercel.app/online) | Games with a friend or a stranger, watching, and nine bots | nothing, not even an account |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve puzzles, and measure the six champions yourself | a Kaggle account to run it |
@@ -74,7 +74,7 @@ On your own computer, with Rust 1.100 and Python 3.10 or newer:
 git clone https://github.com/grok-rs/draughts && cd draughts
 hub=https://huggingface.co/dromix/shashki/resolve/main
 curl -L --create-dirs \
-  -o shashki/nets/champion.bin $hub/champion6.bin \
+  -o shashki/nets/champion.bin $hub/champion6.1.bin \
   -o shashki/nets/champion-endings.bin $hub/champion6-endings.bin
 (cd shashki && cargo build --release)
 python3 play/play.py
@@ -331,6 +331,11 @@ for its [endings](#a-lost-ending-is-not-over), and for games as the website play
 There it beat the engine that the website had on 22 December, champion 5 with some training on endings, by **+5.2 ± 1.3** in 6,000 games, for 14% more time.
 That counts everything new, both networks and some changes of the search.
 
+**Champion 6.1** plays on the website since the end of December. It is the same design and the same second network for endings, but the main network
+learned from 3.6 billion positions instead of 302 million, and more than five times as long. Under the conditions of the website it won twice against champion 6, by a little: by
+**+3.2 ± 1.4**, where openings repeated and the true margin is about twice that, and by **+1.4 ± 1.2** in 6,000 games from 3,000 different openings. There 88 of 100 games were draws. Too small a step for a new number, so
+champion 7 is still to come. The other numbers of this page are those of champion 6.
+
 <details>
 <summary><b>Re-matches: longer, and nobody is picked by them</b></summary>
 <br>
@@ -345,6 +350,7 @@ A title match can flatter its winner, because the winner was picked for winning.
 | Champion 5 against champion 3 | 2,400 | **+23.9 ± 3.9** |
 | Champion 6 against champion 4 | 3,000 | **+9.7 ± 2.9** |
 | Champion 6 against champion 5 | 3,000 | **−1.0 ± 2.5** |
+| Champion 6.1 against champion 6, 500,000 positions a move, no tables | 6,000 | **+1.4 ± 1.2** |
 
 They do not add up. Champion 5 is 21.4 above champion 4 and level with champion 6, which is only 9.7 above champion 4. That is more than
 luck explains, and we do not know the reason. A margin covers luck and nothing else.
@@ -637,9 +643,10 @@ More than 3 billion of these positions are [there to download](https://www.kaggl
 Each has the score of a search. Those from games also have the result of the game, those from inside a search have none.
 
 Will they make a stronger network? Eight networks were trained to see. With 1.75 billion positions instead of 300 million the loss fell by 7.2%, if the
-training was long enough. None of them has played a game yet, and [only games decide](#what-failed). So
-[matches come first](https://github.com/grok-rs/draughts/issues/42), and the [rules for champion 7](https://github.com/grok-rs/draughts/issues/48)
-are written down before it is trained.
+training was long enough. [Only games decide](#what-failed), so they played: 84,000 games, with endgame tables on both sides. The best of them won by 9 Elo
+against the base of champion 6, and four networks trained for twice as many steps by 11. More positions brought about 3 Elo of that, and longer
+training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-28-and-29-december-2026)). The
+[rules for champion 7](https://github.com/grok-rs/draughts/issues/48) are written down before it is trained.
 
 ## Open questions
 
@@ -662,6 +669,8 @@ are written down before it is trained.
 - **Send a change.** A change of the engine is tested by itself in 1,600 endings against a perfect opponent, and a change of the search also in games of the
   old engine against the new one.
   [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+- **Offer hard puzzles.** Let your computer look for them, or make your own: [puzzles/offers](puzzles/offers/README.md) has the commands, and a
+  program checks every one.
 - **Found something, or have a stronger network?** Open an issue.
 
 **If you like the idea of a small engine that proves its rules and publishes its failures, a star helps others to find it.**
