@@ -11,7 +11,7 @@ use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
 use crate::params::Params;
 use crate::score::{MAX_PLY, WIN, is_decisive};
-use crate::search::lines::{SPARE, Study, study};
+use crate::search::lines::{SPARE, study};
 use crate::search::{Budget, Cancel, Memory, OwnLine, RootMove, Shared, Task, held, root_moves, search};
 use crate::tt::Table;
 use std::collections::TryReserveError;
@@ -183,7 +183,7 @@ pub struct Info {
     pub pv: Vec<Move>,
 }
 
-pub use crate::search::lines::Line;
+pub use crate::search::lines::{Line, Study, Wanted, Worth};
 
 /// What `Engine::analyse` has found so far.
 #[derive(Clone, Debug)]
@@ -198,6 +198,11 @@ pub struct Analysis {
     /// Best first: as many as were asked for, or fewer if there are fewer moves or the first depth was not finished. After a call
     /// that ended in the middle of a depth some are from the depth before. None if the side to move has no legal move.
     pub lines: Vec<Line>,
+    /// The value of every move, best first, if [`Wanted::every`] asks for it. Without that, what is known by the way: at the first
+    /// depth not of every move.
+    pub all: Vec<Worth>,
+    /// So many moves are searched already at the depth after the last completed one.
+    pub searched: usize,
     /// Nothing is left to be learned: every line leads to the end of the game, or there is no move.
     pub solved: bool,
 }
@@ -246,8 +251,9 @@ pub struct Engine {
     /// What decides whether the network for endings is asked: `Options::who`
     /// and `end_pieces`. `None` without such a network.
     ends: Option<(Who, u32)>,
-    /// How far the analysis of `position` is.
+    /// How far the analysis of `position` is, and whether the table is ready for it.
     study: Option<Study>,
+    ready: bool,
 }
 
 impl core::fmt::Debug for Engine {
@@ -293,12 +299,13 @@ impl Engine {
             reached: false,
             ends: options.end_network.as_ref().map(|_| (options.who(), options.end_pieces)),
             study: None,
+            ready: false,
         })
     }
 
     /// Forgets everything learned from earlier positions.
     pub fn new_game(&mut self) {
-        self.study = None;
+        (self.study, self.ready) = (None, false);
         self.table.clear();
         match &mut self.threads {
             Threads::Network(t) => t.iter_mut().for_each(Memory::forget),
@@ -310,7 +317,7 @@ impl Engine {
     /// Sets the position to search: `start` followed by `moves`. The moves
     /// must be legal; the search uses them to see repetitions.
     pub fn set_position(&mut self, start: Position, moves: &[Move]) {
-        self.study = None;
+        (self.study, self.ready) = (None, false);
         self.game.clear();
         self.position = moves.iter().fold(start, |p, &m| {
             self.game.push(p.board);
@@ -364,7 +371,8 @@ impl Engine {
     pub fn go(&mut self, limits: &Limits, report: impl FnMut(&Info)) -> Info {
         // Before the table is emptied, which can take longer than a short search.
         let start = now();
-        self.prepare();
+        self.prepare(false);
+        self.ready = false;
         let (job, threads) = self.job();
         match threads {
             Threads::Network(t) => job.run(t, start, limits, report),
@@ -373,22 +381,21 @@ impl Engine {
         }
     }
 
-    /// Looks for the best moves of the current position, as many as `lines`, each with its score and what follows. `report` is
-    /// called whenever a line is new and after every completed depth.
+    /// Looks for the best moves of the current position, each with its score and what follows, and for what else is [`Wanted`]: a
+    /// number asks for so many lines. `report` is called whenever something is new and after every completed depth.
     ///
-    /// Called again for the same position it goes on where it was, also with other `lines`, and many short calls find the same as a
-    /// long one with hardly more nodes. So a program that cannot stop a search from outside makes them short. The game, `pace` and
-    /// `until_won` make no difference to it, and it ends by itself only when it is `solved` or at the largest depth, which is 127.
-    pub fn analyse(&mut self, lines: usize, limits: &Limits, report: impl FnMut(&Analysis)) -> Analysis {
+    /// Called again for the same position it goes on where it was, also if something else is wanted, and many short calls find the
+    /// same as a long one with hardly more nodes. So a program that cannot stop a search from outside makes them short. The game,
+    /// `pace` and `until_won` make no difference to it: a position with a single move is searched like any other. It ends by itself
+    /// only when it is `solved` or at the largest depth, which is 127.
+    pub fn analyse(&mut self, wanted: impl Into<Wanted>, limits: &Limits, report: impl FnMut(&Analysis)) -> Analysis {
         let start = now();
-        let mut study = match self.study.take() {
-            Some(study) => study,
-            None => {
-                self.prepare();
-                Study::new(self.position.legal_moves())
-            }
-        };
-        study.wanted = lines.max(1);
+        if !self.ready {
+            self.prepare(true);
+            self.ready = true;
+        }
+        let mut study = self.study.take().unwrap_or_else(|| Study::new(self.position.legal_moves()));
+        study.want(wanted.into());
         let (job, threads) = self.job();
         let analysis = match threads {
             Threads::Network(t) => job.study(t, start, limits, &mut study, report),
@@ -399,8 +406,26 @@ impl Engine {
         analysis
     }
 
-    /// Before the first search of a position.
-    fn prepare(&mut self) {
+    /// Takes the analysis of the current position away, so that it can go on later: see `resume`.
+    pub fn leave(&mut self) -> Option<Study> {
+        self.study.take()
+    }
+
+    /// Goes on with an analysis that `leave` gave. To be called after `set_position` with the same position and the same moves before
+    /// it. What the table still knows of it helps.
+    ///
+    /// # Panics
+    ///
+    /// If it is about a position with other moves.
+    pub fn resume(&mut self, study: Study) {
+        let moves = self.position.legal_moves();
+        assert!(moves.len() == study.moves() && moves.iter().all(|&m| study.has(m)), "an analysis of another position");
+        self.study = Some(study);
+    }
+
+    /// Before the first search of a position. An analysis goes to and fro between the positions of a game, so it does not empty the
+    /// table for the set-up below but keeps the scores apart that count it and those that do not.
+    fn prepare(&mut self, analysis: bool) {
         // The set-up counts as won until it is reached. Then the table must
         // forget those scores.
         let reached = self.endgame && self.gated();
@@ -412,14 +437,14 @@ impl Engine {
             Color::White => (weaker::<White>(board), self.ends.is_some_and(|(who, most)| who.asks::<White>(board, most))),
             Color::Black => (weaker::<Black>(board), self.ends.is_some_and(|(who, most)| who.asks::<Black>(board, most))),
         };
-        self.table.keep_apart((self.endgame && weak) as u64 | (asked as u64) << 1);
-        if reached && !self.reached {
+        self.table.keep_apart((self.endgame && weak) as u64 | (asked as u64) << 1 | ((analysis && reached) as u64) << 2);
+        if reached && !self.reached && !analysis {
             self.table.clear();
         }
         // After the clear: before it, this search would start at another age
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
-        self.reached = reached;
+        self.reached = reached && (!analysis || self.reached);
     }
 
     fn job(&mut self) -> (Job<'_>, &mut Threads) {
@@ -490,6 +515,8 @@ impl Job<'_> {
             nodes: before + nodes,
             time: start.map_or(Duration::ZERO, |start| start.elapsed()),
             lines: study.lines.clone(),
+            all: study.worths(),
+            searched: study.searched(),
             solved: study.solved(),
         };
         if found.solved() {

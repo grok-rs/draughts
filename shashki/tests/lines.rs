@@ -1,5 +1,6 @@
 //! The best moves of a position with their lines: `Engine::analyse`.
 
+use shashki::engine::Wanted;
 use shashki::score::{WIN, is_decisive};
 use shashki::{Engine, Limits, Move, Options, Position};
 use std::collections::HashSet;
@@ -171,4 +172,98 @@ fn threads_and_the_end_of_a_game() {
     engine.set_position("W:Wa1:Bb2,c3".parse().unwrap(), &[]);
     let found = engine.analyse(3, &Limits::default(), |_| {});
     assert!(found.solved && found.lines.is_empty());
+}
+
+/// Every move has a value: those with a line the one of the line, the others at depth 8 their own and deeper one that is at most four
+/// plies older, or a bound where a later depth has shown less.
+#[test]
+fn every_move_has_a_value() {
+    for fen in POSITIONS {
+        let start: Position = fen.parse().unwrap();
+        let moves = start.legal_moves();
+        let mut one = engine(1);
+        one.set_position(start, &[]);
+        let wanted = Wanted { lines: 2, every: true, ..Wanted::default() };
+        let mut depth = 0;
+        let found = one.analyse(wanted, &Limits::depth(11), |found| {
+            assert!(found.searched <= moves.len() && found.all.is_sorted_by(|a, b| a.score >= b.score), "{fen}");
+            if found.depth == depth {
+                return;
+            }
+            depth = found.depth;
+            assert_eq!(found.all.iter().map(|worth| worth.mv).collect::<HashSet<_>>().len(), moves.len(), "{fen}");
+            for worth in &found.all {
+                let line = found.lines.iter().find(|line| line.pv[0] == worth.mv);
+                if let Some(line) = line {
+                    assert_eq!((worth.depth, worth.score, worth.most), (line.depth, line.score, false), "{fen}");
+                    continue;
+                }
+                let settled = is_decisive(worth.score);
+                assert!(settled || worth.depth >= depth.min(8).max(depth.saturating_sub(4)), "{fen}: {worth:?} at {depth}");
+                assert!(!worth.most || worth.depth == depth, "{fen}: {worth:?} at {depth}");
+                assert!(worth.score <= found.lines.last().unwrap().score, "{fen}: {worth:?} at {depth}");
+            }
+        });
+        assert_eq!((found.depth.max(11), found.all.len()), (11, moves.len()), "{fen}");
+    }
+}
+
+/// The move that was played gets a line, also when it is the worst, and so does the best of the others. It may be asked for later.
+#[test]
+fn a_move_gets_a_line_beside_the_best() {
+    let start: Position = POSITIONS[1].parse().unwrap();
+    for m in start.legal_moves() {
+        let mut engine = engine(1);
+        engine.set_position(start, &[]);
+        let wanted = Wanted { lines: 1, also: Some(m), ..Wanted::default() };
+        let found = engine.analyse(wanted, &Limits::depth(6), |_| {});
+        assert_eq!((found.lines.len(), found.depth), (2, 6));
+        let line = found.lines.iter().find(|line| line.pv[0] == m).unwrap();
+        assert_eq!(line.depth, 6);
+        // Another one at the depth that is there already, and none.
+        let other = *start.legal_moves().iter().find(|&&other| found.lines.iter().all(|line| line.pv[0] != other)).unwrap();
+        let next = engine.analyse(Wanted { also: Some(other), ..wanted }, &Limits::depth(6), |_| {});
+        assert_eq!((next.lines.len(), next.depth), (2, 6));
+        assert!(next.lines.iter().any(|line| line.pv[0] == other && line.depth == 6) && next.nodes > found.nodes);
+        assert_eq!(engine.analyse(1, &Limits::depth(6), |_| {}).lines.len(), 1);
+        // One that is no move of the position is left out.
+        assert_eq!(engine.analyse(Wanted { also: Some(Move::NONE), ..wanted }, &Limits::depth(6), |_| {}).lines.len(), 1);
+    }
+}
+
+/// An analysis that was put aside goes on where it was, whatever was looked at meanwhile, and a position with one move is searched
+/// like any other.
+#[test]
+fn an_analysis_can_wait() {
+    let [first, second] = [POSITIONS[0], "W:Wa1,a3:Bb4,h8"].map(|fen| fen.parse::<Position>().unwrap());
+    assert_eq!(second.legal_moves().len(), 1);
+    let mut engine = engine(1);
+    engine.set_position(first, &[]);
+    let before = engine.analyse(3, &Limits { nodes: Some(100_000), ..Limits::default() }, |_| {});
+    let study = engine.leave().unwrap();
+    engine.set_position(second, &[]);
+    assert_eq!(engine.analyse(3, &Limits::depth(9), |_| {}).depth, 9);
+    engine.set_position(first, &[]);
+    engine.resume(study);
+    let again = engine.analyse(3, &Limits { nodes: Some(1), ..Limits::default() }, |_| {});
+    assert_eq!((again.depth, &again.lines), (before.depth, &before.lines));
+    assert!(again.nodes >= before.nodes);
+    assert!(engine.analyse(3, &Limits::depth(before.depth + 1), |_| {}).nodes > before.nodes);
+}
+
+/// The key set-up of an ending counts as won only before it is reached. An analysis that goes to and fro gives each position its score.
+#[test]
+fn a_goal_that_is_reached_does_not_count_again() {
+    let start: Position = "W:WKe5,Kg1,c3:BKh6,a3".parse().unwrap();
+    let step = start.parse_move("g1-f2").unwrap();
+    let mut engine = engine(1);
+    let mut score = |moves: &[Move]| {
+        engine.set_position(start, moves);
+        engine.analyse(1, &Limits::nodes(20_000), |_| {}).lines[0].score
+    };
+    for _ in 0..3 {
+        assert!(score(&[]) >= 2400);
+        let reached = score(&[step]);
+        assert!(reached.abs() < 2000, "{reached}");
+    }
 }
