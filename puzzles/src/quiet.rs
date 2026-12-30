@@ -4,7 +4,6 @@
 //! composer goes on from it. In the end `check` proves the whole puzzle, without the pieces it does not need.
 
 use crate::check::Checker;
-use crate::climb::BEHIND;
 use crate::compose::Puzzle;
 use crate::random::Random;
 use crate::rating::{self, Rater};
@@ -546,26 +545,40 @@ impl Composer {
 }
 
 /// The solution of a board as far as looks can tell: only one move wins at each step, and at the end Black has no move or is
-/// in zugzwang. `check` has the last word. The looks take `effort` times as long as those of a composer, which has many
-/// boards to look at.
-pub fn solution(board: &Board, tables: Arc<Tables>, effort: u64) -> Option<Vec<Step>> {
-    let mut look = Look::new(tables);
-    look.set_clear(-BEHIND);
-    look.effort = effort;
-    let moves = moves_of_white(board);
-    let mut first: Vec<(Say, Step)> =
-        moves.iter().map(|&w| Step::new(*board, w)).map(|s| (look.say(&s.middle(), Color::Black, true), s)).collect();
+/// in zugzwang. `check` has the last word, and where it says no, a line that does not go to that board may have a proof:
+/// `avoid`.
+pub fn solution(board: &Board, look: &mut Look, avoid: Option<Board>) -> Option<Vec<Step>> {
+    let steps: Vec<Step> = moves_of_white(board).iter().map(|&w| Step::new(*board, w)).collect();
+    let mut first: Vec<(Say, Step)> = steps.iter().map(|s| (look.say(&s.middle(), Color::Black, true), *s)).collect();
     first.retain(|x| x.0 != Say::No);
     // A move that wins comes before those that may, but of two that win neither is a solution.
     first.sort_by_key(|x| x.0 != Say::Win);
     if first.get(1).is_some_and(|x| x.0 == Say::Win) {
         return None;
     }
-    first.into_iter().find_map(|(_, step)| Some(line_from(&mut look, step, FAR, &mut { ANSWERS })?.1))
+    let from = |look: &mut Look, step| Some(line_from(look, step, avoid, FAR, &mut { ANSWERS })?.1);
+    if first.is_empty() {
+        return steps.into_iter().find_map(|s| comes_back(look, &s).then(|| from(look, s))?);
+    }
+    first.into_iter().find_map(|(_, s)| from(look, s))
+}
+
+/// Whether White gives something and may win after every capture. When it comes back late, a look at the gift alone says that
+/// Black is too far ahead.
+fn comes_back(look: &mut Look, step: &Step) -> bool {
+    let middle = step.middle();
+    moves_of_black(&middle).iter().all(|&black| {
+        let before = middle.make::<Black>(black);
+        black.is_capture()
+            && moves_of_white(&before).iter().any(|&w| {
+                look.forget();
+                look.say(&before.make::<White>(w), Color::Black, true) != Say::No
+            })
+    })
 }
 
 /// The line that goes on from a white move and asks the most of White, with the number of his moves that are not forced.
-fn line_from(look: &mut Look, step: Step, far: usize, left: &mut u32) -> Option<(usize, Vec<Step>)> {
+fn line_from(look: &mut Look, step: Step, avoid: Option<Board>, far: usize, left: &mut u32) -> Option<(usize, Vec<Step>)> {
     let middle = step.middle();
     let mut best = (step.replies == 0 || look.is_zugzwang(&middle, true)).then(|| (0, vec![step]));
     for &black in moves_of_black(&middle).iter() {
@@ -574,10 +587,14 @@ fn line_from(look: &mut Look, step: Step, far: usize, left: &mut u32) -> Option<
         }
         *left -= 1;
         let before = middle.make::<Black>(black);
+        if avoid == Some(before) {
+            continue;
+        }
         let list = moves_of_white(&before);
         let mut wins = list.iter().filter(|&&w| look.say(&before.make::<White>(w), Color::Black, true) != Say::No);
         let (Some(&white), None) = (wins.next(), wins.next()) else { continue };
-        let Some((count, mut line)) = line_from(look, Step::new(before, white), far - 1, left) else { continue };
+        let next = Step::new(before, white);
+        let Some((count, mut line)) = line_from(look, next, avoid, far - 1, left) else { continue };
         let count = count + (list.len() > 1) as usize;
         if best.as_ref().is_none_or(|b| count > b.0) {
             line.insert(0, Step { black: Some(black), ..step });
@@ -590,6 +607,7 @@ fn line_from(look: &mut Look, step: Step, far: usize, left: &mut u32) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::climb::BEHIND;
     use crate::compose::End;
     use crate::proof::tests::tables;
     use crate::solve::replay;
@@ -629,5 +647,21 @@ mod tests {
             assert!(Checker::new(Some(tables.clone()), PATIENT, &[]).is_true(&p).is_some());
             assert!(p.end == End::Zugzwang && p.story.types.has(Type::Mutual));
         }
+    }
+
+    /// The solution begins with a gift after which a look says that White does not win, as after all other moves.
+    #[test]
+    fn a_gift_may_come_back_late() {
+        let Some(tables) = tables(4) else { return };
+        let board = "W:WKb2,d2,g3,b4:Bh4,a5,b8,d8".parse::<Position>().unwrap().board;
+        let mut look = Look::new(tables);
+        look.set_clear(-BEHIND);
+        for &m in moves_of_white(&board).iter() {
+            assert_eq!(look.say(&board.make::<White>(m), Color::Black, true), Say::No);
+        }
+        let line = solution(&board, &mut look, None).unwrap();
+        assert_eq!(position(&board, Color::White).move_text(line[0].white), "b4-c5");
+        // Black has to take, so no line goes around the board after it.
+        assert!(solution(&board, &mut look, Some(line[1].before)).is_none());
     }
 }

@@ -14,6 +14,7 @@
 //! loses. Each puzzle that is written has exactly one winning move at each step of its solution, which is proved.
 
 use puzzles::check::Checker;
+use puzzles::climb::BEHIND;
 use puzzles::collection::{self, Collection};
 use puzzles::compose::{Composer, LONGEST, Order, Puzzle, STOPPED};
 use puzzles::fill::Plan;
@@ -21,6 +22,7 @@ use puzzles::rating::Rater;
 use puzzles::refute::{ATTEMPTS, Judge};
 use puzzles::solve::{Solver, Step, replay};
 use puzzles::types::{ALL, Types};
+use puzzles::zugzwang::Look;
 use puzzles::{position, quiet, texts};
 use shashki::{Board, Color, Network, Position, Tables};
 use std::collections::HashMap;
@@ -30,6 +32,8 @@ use std::time::{Duration, Instant};
 
 /// What `solve` says of a line that wins, or was given, and has no proof.
 const DOUBT: &str = "not proved to be the only solution";
+/// Boards for each proof when `solve` chooses between two lines.
+const QUICK: u64 = 100_000;
 
 struct Arguments(HashMap<String, String>, Vec<String>);
 
@@ -323,6 +327,20 @@ fn proved(checker: &mut Checker, line: Vec<Step>, doubt: &'static str) -> Answer
     (line, proof)
 }
 
+/// The line that looks right, or, if a short try proves only this one, a line with another answer of Black: after one of two
+/// captures it can be hard to tell whether White has a second way.
+fn likely(board: &Board, tables: &Arc<Tables>, effort: u64) -> Option<Vec<Step>> {
+    let (mut look, mut quick) = (Look::new(tables.clone()), Checker::new(Some(tables.clone()), QUICK, &[]));
+    look.set_clear(-BEHIND);
+    look.effort = effort;
+    let first = quiet::solution(board, &mut look, None)?;
+    let mut open = |line: &[Step]| line.len() - quick.steps(line).len();
+    // Every line has the first move, so there is no way around the board before it.
+    let place = open(&first).checked_sub(1).filter(|i| *i > 0).map(|i| first[i].before);
+    let other = place.and_then(|b| quiet::solution(board, &mut look, Some(b)));
+    other.filter(|line| open(line) == 0).or(Some(first))
+}
+
 /// Looks for the solution of a board: a strike, and then whatever looks right. If no line is proved, a strike is better than
 /// a guess.
 fn answer(board: &Board, tables: Option<Arc<Tables>>, checker: &mut Checker) -> Option<Answer> {
@@ -330,16 +348,24 @@ fn answer(board: &Board, tables: Option<Arc<Tables>>, checker: &mut Checker) -> 
     let mut solver = Solver::new(3);
     solver.budget(1_000_000);
     let strike = solver.solution(board, LONGEST).ok().flatten().map(|line| proved(checker, line, DOUBT));
-    let good = |a: &Answer| a.1.is_ok();
-    if strike.as_ref().is_some_and(good) {
+    let is_good = |a: &Option<Answer>| a.as_ref().is_some_and(|a| a.1.is_ok());
+    if is_good(&strike) {
         return strike;
     }
-    let mut guess = |effort| {
-        let line = quiet::solution(board, tables.clone()?, effort)?;
-        Some(proved(checker, line, "this is a guess: it is not proved that White wins, nor that he has no other way"))
-    };
-    let quiet = guess(1).filter(good).or_else(|| guess(10));
-    quiet.filter(|a| good(a) || strike.is_none()).or(strike)
+    let mut quiet: Option<Answer> = None;
+    for effort in [1, 10] {
+        let line = tables.as_ref().and_then(|t| likely(board, t, effort));
+        // The same line would have no proof once more.
+        if line.is_none() || line.as_ref() != quiet.as_ref().map(|a| &a.0) {
+            quiet = line.map(|line| {
+                proved(checker, line, "this is a guess: it is not proved that White wins, nor that he has no other way")
+            });
+        }
+        if is_good(&quiet) {
+            return quiet;
+        }
+    }
+    strike.or(quiet)
 }
 
 /// Solves a position. Moves that follow it are taken for the solution, and only proved.
