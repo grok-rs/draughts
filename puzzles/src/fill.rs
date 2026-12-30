@@ -147,7 +147,7 @@ impl Worker<'_> {
     }
 
     fn keep(&mut self, p: Puzzle) -> bool {
-        let rating = self.plan.network.is_some().then(|| self.strikes.rater.rating(&p.line, &p.story));
+        let rating = self.plan.network.is_some().then(|| self.checker.rating(&p.line, &mut self.strikes.rater).0);
         self.shelf.lock().unwrap().collection.add(p, rating).expect("the puzzle can be written")
     }
 
@@ -199,6 +199,8 @@ impl Worker<'_> {
             && self.plan.goals.iter().any(|g| p.story.types.has_all(*g))
             && is_hard(p, self.strikes.rater.rating(&p.line, &p.story))
             && self.shelf.lock().unwrap().collection.place(p).is_some()
+            // Last, because it needs proofs: what comes after the first zugzwang does not count.
+            && is_hard(p, self.checker.rating(&p.line, &mut self.strikes.rater).0)
     }
 
     /// The life of a composer of hard strikes. It goes back with the means of quiet play.

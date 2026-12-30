@@ -33,6 +33,10 @@ fn what_cannot_be_meant_is_refused() {
         (PUZZLES, "fill --minutes 0 --network nothing.bin", "nothing.bin"),
         (PUZZLES, "harden nothing.jsonl --minutes 0", "nothing.jsonl"),
         (PUZZLES, "rate nothing.jsonl --network nothing.bin", "nothing.jsonl"),
+        (PUZZLES, "check --network nothing.bin", "check needs a file"),
+        (PUZZLES, "check nothing.jsonl --network nothing.bin", "nothing.jsonl"),
+        (PUZZLES, "check /dev/null", "check needs --network"),
+        (PUZZLES, "check /dev/null --out /dev/null", "would write over"),
         (PROVE, "positions.txt --tabels here", "no option --tabels"),
         (PROVE, "one.txt two.txt", "one file"),
         (PROVE, "positions.txt --threads 0", "--threads 0"),
@@ -53,8 +57,9 @@ fn what_a_command_knows_is_taken() {
             "fill --minutes 1 --threads 1 --seed 1 --out new.jsonl --floor 1 --hard 0.1 --quiet 0.9 --tables here --types lock \
              --shortest 3 --pieces 4 --kings no --network nothing",
         ),
-        (PUZZLES, "join new.jsonl nothing --floor 1 --ceiling 2 --threads 1 --tables here"),
-        (PUZZLES, "rate nothing --network here"),
+        (PUZZLES, "join new.jsonl nothing --floor 1 --ceiling 2 --threads 1 --tables here --network here"),
+        (PUZZLES, "rate nothing --network here --tables here"),
+        (PUZZLES, "check nothing --network here --collection here --out good --most 1 --threads 1 --tables here"),
         (PUZZLES, "harden nothing --minutes 1 --threads 1 --seed 1 --pieces 4 --count 1 --tables here --out new.jsonl"),
         (PUZZLES, "harden --network nothing"),
         (PUZZLES, "solve W:Wc3:Bd4 --tables here --network nothing"),
@@ -70,4 +75,43 @@ fn a_new_collection_is_announced() {
     let (status, text, files) = run(PUZZLES, "join new.jsonl --threads 1");
     assert!(status == Some(0) && text.contains("a new collection begins"), "{text}");
     assert_eq!(files, ["new.jsonl"]);
+}
+
+/// A copy, a false rating, a wrong line and what is no line, by the program as a whole. The answer is the same with any
+/// number of threads, and only what is good is written.
+#[test]
+fn check_tells_good_from_bad() {
+    let (network, tables) = ("../shashki/nets/champion.bin", "../shashki/db");
+    if !std::path::Path::new(network).exists() || !std::path::Path::new(tables).join("4.tbl").exists() {
+        return eprintln!("skipped: no network or no tables");
+    }
+    let folder = std::env::temp_dir().join(format!("check-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let (file, good) = (folder.join("new.jsonl"), folder.join("good.jsonl"));
+    let all: Vec<&str> = include_str!("../collection.jsonl").lines().collect();
+    let easy = all[0].replace("\"rating\":1515", "\"rating\":9999");
+    assert_ne!(easy, all[0]);
+    let two = r#"{"fen":"W:Wc3,e3:Bd4","moves":["c3:e5"]}"#;
+    let deep = "[".repeat(1_000_000);
+    std::fs::write(&file, [all[52], all[52], "", &easy, two, &deep, "no"].join("\n")).unwrap();
+    let check = |more: &[&str]| {
+        let mut command = Command::new(PUZZLES);
+        command.arg("check").arg(&file).args(["--network", network, "--tables", tables]).args(more);
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let text = check(&["--threads", "3", "--out", good.to_str().unwrap()]);
+    assert_eq!(text, check(&["--threads", "1"]));
+    let blocks: Vec<&str> = text.trim().split("\n\n").collect();
+    let whys =
+        ["new            yes", "no: the same as", "no: rating 1515", "no: 1.e3:c5 wins as well", "more than 4096", "no JSON"];
+    assert_eq!(blocks.len(), whys.len(), "{text}");
+    for (block, why) in blocks.iter().zip(whys) {
+        assert!(block.contains(why), "{why}: {block}");
+    }
+    let written = std::fs::read_to_string(&good).unwrap();
+    assert!(written.lines().count() == 1 && all[52].contains(&written[1..60]), "{written}");
+    assert!(check(&["--collection", "collection.jsonl"]).contains("the same as 53"));
+    std::fs::remove_dir_all(&folder).unwrap();
 }
