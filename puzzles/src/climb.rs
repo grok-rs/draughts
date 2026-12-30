@@ -16,7 +16,7 @@ use shashki::{Board, Color};
 const ROUND: usize = 30;
 /// How far Black may be behind after a wrong move on a full board. Quiet play asks for more, to lose fewer proofs. Here
 /// that left fewer hard strikes in a few short runs.
-const BEHIND: i32 = 50;
+pub(crate) const BEHIND: i32 = 50;
 /// A piece moved somewhere else gives other steps back. With so many pieces and this rating a board is worth a try even if
 /// there is a better one of its kind.
 const NEARLY_FULL: u32 = 10;

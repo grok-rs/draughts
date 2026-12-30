@@ -7,7 +7,7 @@
 //! puzzles join COLLECTION PART... [--floor 50] [--ceiling 500] [--threads 4] [--tables DIR]
 //! puzzles rate FILE --network FILE
 //! puzzles harden FILE... [--minutes 10] [--threads 4] [--pieces 14] [--count 5] [--network FILE] [--out hardest.jsonl]
-//! puzzles solve FEN [--network FILE] [--tables DIR]
+//! puzzles solve FEN [MOVE...] [--network FILE] [--tables DIR]
 //! ```
 //!
 //! White moves and wins: every black piece is taken or locked, whatever Black answers, or every move that Black has left
@@ -19,13 +19,17 @@ use puzzles::compose::{Composer, LONGEST, Order, Puzzle, STOPPED};
 use puzzles::fill::Plan;
 use puzzles::rating::Rater;
 use puzzles::refute::{ATTEMPTS, Judge};
+use puzzles::solve::{Solver, Step, replay};
 use puzzles::types::{ALL, Types};
-use puzzles::{position, texts};
-use shashki::{Color, Network, Position, Tables};
+use puzzles::{position, quiet, texts};
+use shashki::{Board, Color, Network, Position, Tables};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+/// What `solve` says of a line that wins, or was given, and has no proof.
+const DOUBT: &str = "not proved to be the only solution";
 
 struct Arguments(HashMap<String, String>, Vec<String>);
 
@@ -285,21 +289,63 @@ fn harden(a: &Arguments) {
     }
 }
 
+/// A line with the number of positions in its proof, or with what to say without one.
+type Answer = (Vec<Step>, Result<usize, &'static str>);
+
+fn proved(checker: &mut Checker, line: Vec<Step>, doubt: &'static str) -> Answer {
+    let proof = checker.whole(&line).ok_or(doubt);
+    (line, proof)
+}
+
+/// Looks for the solution of a board: a strike, and then whatever looks right. If no line is proved, a strike is better than
+/// a guess.
+fn answer(board: &Board, tables: Option<Arc<Tables>>, checker: &mut Checker) -> Option<Answer> {
+    // As free as for hard puzzles: with 2 it misses an eighth of the strikes in the collection.
+    let mut solver = Solver::new(3);
+    solver.budget(1_000_000);
+    let strike = solver.solution(board, LONGEST).ok().flatten().map(|line| proved(checker, line, DOUBT));
+    let good = |a: &Answer| a.1.is_ok();
+    if strike.as_ref().is_some_and(good) {
+        return strike;
+    }
+    let mut guess = |effort| {
+        let line = quiet::solution(board, tables.clone()?, effort)?;
+        Some(proved(checker, line, "this is a guess: it is not proved that White wins, nor that he has no other way"))
+    };
+    let quiet = guess(1).filter(good).or_else(|| guess(10));
+    quiet.filter(|a| good(a) || strike.is_none()).or(strike)
+}
+
+/// Solves a position. Moves that follow it are taken for the solution, and only proved.
 fn solve(a: &Arguments) {
-    let fen = a.1.get(1).unwrap_or_else(|| fail("solve needs a position"));
+    let [_, fen, moves @ ..] = &a.1[..] else { fail("solve needs a position") };
     let first: Position = fen.parse().unwrap_or_else(|e| fail(&format!("{e}")));
     if first.side != Color::White {
         fail("White has to be the side to move");
     }
-    let mut c = Composer::new(1, Judge::new(a.tables()), Order::default());
-    print!("{}", first.board.diagram());
-    let Some(p) = c.solved(first.board, LONGEST, 1_000_000) else { return println!("no single forced solution") };
+    let (board, tables) = (first.board, a.tables());
+    print!("{}", board.diagram());
+    let mut checker = Checker::patient(tables.clone());
+    let found = if moves.is_empty() {
+        answer(&board, tables, &mut checker)
+    } else {
+        let line = replay(&board, moves.iter().flat_map(|m| m.split_whitespace())).filter(|l| l[l.len() - 1].black.is_none());
+        let line = line.unwrap_or_else(|| fail("these are not legal moves from there that begin and end with White"));
+        Some(proved(&mut checker, line, DOUBT))
+    };
+    let Some((line, proof)) = found else {
+        return println!(
+            "no solution found, which does not mean that there is none: quiet play is looked for with short looks only, and \
+             only with endgame tables. Moves that follow the position are proved."
+        );
+    };
+    let p = Puzzle::new(line);
     println!("{}\n{}", texts(&p).join(" "), p.story.types.names().collect::<Vec<_>>().join(", "));
     if let Some(network) = a.network() {
         println!("about {} for people", Rater::new(Some(network)).rating(&p.line, &p.story));
     }
-    match c.prove(&p, ATTEMPTS.len()) {
-        Some(n) => println!("the only solution, proved with {n} positions"),
-        None => println!("not proved to be the only solution"),
+    match proof {
+        Ok(n) => println!("the only solution, proved with {n} positions"),
+        Err(doubt) => println!("{doubt}"),
     }
 }
