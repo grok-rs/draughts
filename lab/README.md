@@ -118,6 +118,7 @@ happens by itself after every fifth champion.
 | `hub.py`, `stats.py`, `engine.py` | storage, match statistics, running the Rust programs |
 | `selfplay/` | Rust: plays the games, evaluates stored positions |
 | `exam/` | Rust: how well endings are played, by solved ones; `endings` compares two engines, and CI runs it. `men --champion FILE` takes champion 6 with both networks |
+| `lessons.py`, `ends.py` | the lessons on endings of champion 6, for both of its networks; `exam/src/bin/lessons` makes the labels |
 | `lab.py` | commands for your computer |
 | `program.md` | instructions for the research agent |
 

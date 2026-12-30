@@ -301,6 +301,7 @@ jobs:
       # Without tables the tests of the puzzles skip the best of them. Those that need six pieces run in weekly.yml.
       - run: cd shashki && cargo run --locked -- tables build --pieces 4 --threads 4 --out db
       - run: cd lab/selfplay && cargo test --locked
+      - run: cd lab/exam && cargo test --locked
       - run: cd puzzles && cargo test --locked
 
 
@@ -417,10 +418,10 @@ jobs:
           ../.venv/bin/python -m pytest -q -rs tests | tee "$RUNNER_TEMP/tests.txt"
           # A test that finds nothing to work with is skipped in silence. Only the file of recipe 4, which is not public, may be missing.
           if grep -E 'selfplay is not built|private network|could not import' "$RUNNER_TEMP/tests.txt"; then echo "::error::Tests were skipped"; exit 1; fi
-      - name: What the public notebooks do with main
+      - name: What the public notebooks do with main, and the lessons on endings in miniature
         run: |
           cd lab
-          PROGRAMS="$RUNNER_TEMP/programs" CHAMPION6="$PWD/../shashki/nets" ../.venv/bin/python -m pytest -q tests/test_notebooks.py
+          PROGRAMS="$RUNNER_TEMP/programs" CHAMPION6="$PWD/../shashki/nets" ../.venv/bin/python -m pytest -q tests/test_notebooks.py tests/test_lessons.py
 
 
   play:

@@ -31,7 +31,7 @@ while IFS= read -r -d '' file; do
       case $file in shashki/src/* | shashki/Cargo.* | shashki/.cargo/*) want strength ;; esac ;;
     puzzles/offers/*.jsonl) want offers ;;  # nothing else reads them
     puzzles/*) want rust programs site lab play ;;
-    lab/exam/*) want rust lab ;;  # lab/endnet.py packs it for Kaggle
+    lab/exam/*) want rust programs lab ;;  # lab/endnet.py packs it for Kaggle
     lab/selfplay/*) want rust programs lab ;;
     lab/*) want lab ;;
     collect/*.py) want collect site ;;  # play/test_words.mjs looks for its texts

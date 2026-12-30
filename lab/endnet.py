@@ -73,8 +73,8 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def student(path, lr, device, seed=71):
-    """A design group of one member that starts as the engine file at `path`."""
+def student(path, lr, device, seed=71, **more):
+    """A design group of one member that starts as the engine file at `path`. `more`: other settings of the recipe."""
     import torch
     import designs
     import harness
@@ -83,7 +83,7 @@ def student(path, lr, device, seed=71):
     recipe = designs.load_recipe(HERE/'recipe.py', {'centre+deep': plan})
     harness.Clock = clock  # load_recipe counts steps instead; here the time counts
     settings = dict(recipe.SETTINGS, **designs.SETTINGS, HIDDEN=plan['width'], DESIGN='centre+deep',
-                    LR=lr, LR_END=lr/10, EMA=.05)
+                    LR=lr, **{'LR_END': lr/10, 'EMA': .05, **more})
     group = recipe.Group([(seed, settings)], device)
     with torch.no_grad():
         for w, average, values in zip(group.weights, group.average, weights, strict=True):
@@ -164,8 +164,12 @@ def examples(path, high, low):
     return fields, torch.sigmoid(torch.from_numpy(scores)/100)
 
 
-def teach(recipe, group, exact, data, seconds, share, device):
-    """Ordinary positions with the loss of the recipe, and in each batch `share` of teacher boards."""
+def teach(recipe, group, exact, data, seconds, share, device, clock=None, draw=None, order=None):
+    """Ordinary positions with the loss of the recipe, and in each batch `share` of teacher boards.
+
+    `clock`: in place of the seconds. `draw(n)`: which teacher boards come next, if not any. `order(logits, those boards)`:
+    a loss besides.
+    """
     import torch
     import harness
     fields, target = [f.to(device) for f in exact[0]], exact[1].to(device)
@@ -173,16 +177,17 @@ def teach(recipe, group, exact, data, seconds, share, device):
     n = int(share*size)
     sampler = recipe.Sampler(data, size-n, True)
     power = float(group.about[2][0, 0])
-    clock = harness.Clock(seconds)
+    clock = clock or harness.Clock(seconds)
     while (progress := clock.progress()) < 1:
         index = sampler.draw(device)
         normal = recipe.inputs((*data.batch(index), data.visited[index], torch.ones(len(index), device=device)))
         loss = recipe.losses(group.weights, *group.about, *normal).sum()
-        pick = torch.randint(len(target), (n,), device=device)
+        pick = draw(n) if draw else torch.randint(len(target), (n,), device=device)
         w, b, k = (f[pick] for f in fields)
         score = recipe.value(group.weights, group.about[0], torch.cat(recipe.planes(w, b, k)), recipe.bucket(w, b))
-        error = (torch.sigmoid(harness.SLOPE*score[0])-target[pick]).abs()
-        (loss + error.pow(power).sum()).backward()
+        logit = harness.SLOPE*score[0]
+        error = (torch.sigmoid(logit)-target[pick]).abs()
+        (loss + error.pow(power).sum() + (order(logit, pick) if order else 0)).backward()
         group.step(progress, size)
         group.average_over(1/group.steps)
         if group.steps % 1000 == 0:
@@ -352,8 +357,7 @@ def run(smoke, finisher=False, colab=False, seconds=None):
 
 
 def bundle():
-    if digest(NET) != PIN:
-        raise ValueError(f'{NET} is not champion 5')
+    """The sources that a session needs."""
     blob = io.BytesIO()
     with tarfile.open(fileobj=blob, mode='w:gz') as tar:
         def add(source):
@@ -365,30 +369,39 @@ def bundle():
             add(crate/'Cargo.lock')
             for source in sorted((crate/'src').rglob('*.rs')):
                 add(source)
-        for name in ['endnet.py', 'engine.py', 'harness.py', 'recipe.py', 'designs.py', 'netmatch.py', 'stats.py']:
+        for name in ['endnet.py', 'engine.py', 'harness.py', 'recipe.py', 'designs.py', 'netmatch.py', 'stats.py',
+                     'lessons.py', 'ends.py']:
             add(HERE/name)
     return blob.getvalue()
 
 
-def submit(smoke, finisher=False):
+def push(name, arguments, gpu=True, kernels=(), datasets=()):
+    """Starts a private Kaggle session that runs a program of the lab: its file and what follows. `kernels` and `datasets`:
+    what it finds in /kaggle/input."""
     import lab
-    plan = plans(smoke, finisher)
     owner = json.loads(lab.SETTINGS.read_text())['hub'].split('/')[0]
+    program, *rest = map(str, arguments)
     code = 'BUNDLE = '+repr(base64.b64encode(bundle()))+'\n'+f"""
 import base64, io, subprocess, sys, tarfile, tempfile
 source = tempfile.mkdtemp()
 with tarfile.open(fileobj=io.BytesIO(base64.b64decode(BUNDLE)), mode='r:gz') as tar:
     tar.extractall(source, filter='data')
-subprocess.run([sys.executable, '-u', source+'/lab/endnet.py', '--run'{", '--smoke'" if smoke else ""}{", '--finisher'" if finisher else ""}], check=True)
+subprocess.run([sys.executable, '-u', source+{'/lab/'+program!r}, *{rest!r}], check=True)
 """
-    name = ('shashki-finisher' if finisher else NAME)+('-smoke' if smoke else '')
+    mine = lambda names: [x if '/' in x else owner+'/'+x for x in names]
     meta = dict(id=owner+'/'+name, title=name, code_file='run.py', language='python',
-                kernel_type='script', is_private=True, enable_internet=True, enable_gpu=True,
-                machine_shape='NvidiaTeslaT4', kernel_sources=[owner+'/'+SITENET] if plan['games'] else [])
+                kernel_type='script', is_private=True, enable_internet=True, enable_gpu=gpu,
+                kernel_sources=mine(kernels), dataset_sources=mine(datasets), **({'machine_shape': 'NvidiaTeslaT4'} if gpu else {}))
     with tempfile.TemporaryDirectory() as folder:
         Path(folder, 'run.py').write_text(code)
         Path(folder, 'kernel-metadata.json').write_text(json.dumps(meta))
         print(lab.kaggle('kernels', 'push', '-p', folder))
+
+
+def submit(smoke, finisher=False):
+    name = ('shashki-finisher' if finisher else NAME)+('-smoke' if smoke else '')
+    push(name, ['endnet.py', '--run', *['--smoke']*smoke, *['--finisher']*finisher],
+         kernels=[SITENET] if plans(smoke, finisher)['games'] else [])
 
 
 if __name__ == '__main__':
