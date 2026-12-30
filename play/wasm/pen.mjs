@@ -35,7 +35,7 @@ export class Pen {
 
   fill() {
     const color = rgb(this.fillStyle), {circle, points} = this;
-    if (circle) return this.round(circle.x, circle.y, circle.radius + 1, color, d => d - circle.radius);
+    if (circle) return this.round(circle, color);
     const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
     this.shape(Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) + 1, Math.max(...ys) + 1, color, (x, y) => {
       let near = Infinity, inside = false;
@@ -49,7 +49,7 @@ export class Pen {
   }
   stroke() {
     const color = rgb(this.strokeStyle), {circle, points} = this, half = this.lineWidth * this.zoom / 2;
-    if (circle) return this.round(circle.x, circle.y, circle.radius + half + 1, color, d => Math.abs(d - circle.radius) - half);
+    if (circle) return this.round(circle, color, half);
     for (let i = 1; i < points.length; i++) {
       // The lines are diagonals: in every row only the pixels near the line are looked at.
       const [a, b] = [points[i - 1], points[i]], slope = (b[0] - a[0]) / (b[1] - a[1] || 1), wide = 2 * half + 2;
@@ -59,10 +59,24 @@ export class Pen {
       }
     }
   }
-  round(x, y, reach, color, far) { this.shape(x - reach, y - reach, x + reach, y + reach, color, (u, v) => far(Math.sqrt((u - x) ** 2 + (v - y) ** 2))); }
+  // A full circle, or a line on it that is `half` wide to each side. The middle is always a whole pixel, see `spot` in gif.js, so
+  // how much of the pixels around it is inside is worked out once for each size. Most are inside, and those are just written.
+  round({x, y, radius}, color, half) {
+    const size = Math.ceil(radius + (half ?? 0)) + 1, key = radius + " " + half, left = Math.round(x) - size, top = Math.round(y) - size;
+    if (!circles.has(key)) circles.set(key, Float64Array.from({length: 4 * size * size}, (_, i) => {
+      const far = Math.sqrt((i % (2 * size) + .5 - size) ** 2 + (Math.floor(i / 2 / size) + .5 - size) ** 2) - radius;
+      return Math.min(1, Math.max(0, .5 - (half ? Math.abs(far) - half : far)));
+    }));
+    const shares = circles.get(key), {whole, width, globalAlpha, edges: [x0, y0, x1, y1]} = this, full = solid(color);
+    for (let v = Math.max(y0, top); v <= Math.min(y1, top + 2 * size - 1); v++) {
+      for (let u = Math.max(x0, left), i = (v - top) * 2 * size + u - left; u <= Math.min(x1, left + 2 * size - 1); u++, i++) {
+        if (shares[i] * globalAlpha === 1) whole[v * width + u] = full; else this.dot(u, v, color, shares[i]);
+      }
+    }
+  }
 
   fillRect(left, top, wide, high) {
-    const [r, g, b] = rgb(this.fillStyle), color = (0xff000000 | b << 16 | g << 8 | r) >>> 0;
+    const color = solid(rgb(this.fillStyle));
     const [x0, y0, x1, y1] = this.edges, [x, y, right, bottom] = [left, top, left + wide, top + high].map(n => Math.round(n * this.zoom));
     const from = Math.max(x, x0), to = Math.min(right, x1 + 1);
     for (let row = Math.max(y, y0); from < to && row < Math.min(bottom, y1 + 1); row++) this.whole.fill(color, row * this.width + from, row * this.width + to);
@@ -85,11 +99,12 @@ export class Pen {
     return {data: part};
   }
 }
-const colors = new Map();
+const colors = new Map(), circles = new Map();
 function rgb(text) {
   if (!colors.has(text)) colors.set(text, [1, 3, 5].map(i => parseInt(text.slice(i, i + 2), 16)));
   return colors.get(text);
 }
+const solid = ([r, g, b]) => (0xff000000 | b << 16 | g << 8 | r) >>> 0;  // a pixel of `whole`
 function distance(x, y, [ax, ay], [bx, by]) {
   const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
   return Math.sqrt((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2);
