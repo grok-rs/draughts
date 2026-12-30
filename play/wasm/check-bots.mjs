@@ -17,7 +17,7 @@ const engine = (fen, bot, wasm = fresh()) => ask(wasm, 'think', fen, bot);
 // In the order of BOTS in src/lib.rs, where a test looks at the network of each. The last takes more nodes for a move in doubt.
 const most = {beginner: 60, learner: 600, handmade: 25000, champion1: 25000, champion2: 25000, champion3: 25000, champion4: 25000, champion5: 100000, champion6: 220000};
 assert.deepEqual(bots.map(b => b.id), Object.keys(most), 'A new bot needs its most nodes in the list `most` of check-bots.mjs');
-for (const {id, name, about} of bots) assert.ok(/^[a-z]+\d?$/.test(id) && name.toLowerCase().replace(/\W/g, '') === id && about.length < 120, id);
+for (const {id, name, about} of bots) assert.ok(/^[a-z]+\d?$/.test(id) && name.toLowerCase().replace(/\.\d+|\W/g, '') === id && about.length < 120, id);
 for (const beyond of [bots.length, -1]) assert.equal(engine('W:Wa1:Bh8', beyond), null);
 
 // Full boards, kings everywhere, and few pieces: always a legal move, never more nodes than the bot has.

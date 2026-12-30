@@ -565,3 +565,23 @@ Issue 46. `lessons.py` repeats them. For champion 6 the labels took 16 minutes o
 steps) and the second 49 minutes (14,400 steps, best state at 80%). For the second, the plies that a move wastes were tried as an extra loss and
 not used. In miniature the programs agree with those of champion 6, but for the five-move rule: a capture begins it anew now, and 415 of 4,059,502
 boards have another label. No network has been taught with them yet.
+
+## Champion 6.1 (29 and 30 December 2026)
+
+The best of the four networks of 600,000 steps, `r901-k600-s1`, took both lessons on endings of champion 6, beside positions of the big collection and older
+games with 6 to 8 pieces. Fixed before: right order of two moves in lost endings at least 0.80, errors on endings at most 10% above champion 6, error in the
+middlegame at most 5% above that before the lessons. It has 0.829 (champion 6: 0.834), +4.8% and +3.1%, and +3.8%, which is still 20% below champion 6. With
+the older games alone the middlegame lost 7.9%, so that version failed.
+
+Against champion 6, both with the second network of champion 6, 500,000 nodes, no tables, 6,000 games each time. Fixed before: won if the whole 95% range is
+above 0 after all games.
+
+| | Openings | Elo | Pairs |
+|---|---|---:|---|
+| First match | 1,519 different ones of 3,000 | +3.2 ± 1.4 as printed, about ± 2.7 corrected | 0, 53, 2839, 108, 0 |
+| Second match | 3,000 different ones | **+1.4 ± 1.2** | 0, 40, 2896, 64, 0 |
+
+In the second: official tables 0.0 ± 1.3 (874 pairs), flying men +2.4 ± 2.3 (1,000), ten random moves +1.5 ± 2.1 (1,126). 361 won, 5,302 drawn, 337 lost. In endings of up
+to five pieces it plays the second network, so there nothing changed: `men`, 300 starts at 25,000 nodes, 292 won by both.
+
+The owner chose to release it as 6.1 and to keep the number 7 for a clear step.

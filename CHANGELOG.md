@@ -6,7 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Engine:** the website plays champion 6.1. It has learned from twelve times as many positions as champion 6, and is a little stronger:
+  +1.4 ± 1.2 Elo in 6,000 games. Endings of up to five pieces are played as before.
+- **Networks:** `champion6.1.bin` is on [Hugging Face](https://huggingface.co/dromix/shashki). It needs `champion6-endings.bin` beside it, under
+  the name that belongs to it, such as `champion.bin` and `champion-endings.bin`.
 
 ## 30 December 2026
 

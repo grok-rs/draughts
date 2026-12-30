@@ -199,8 +199,8 @@ against a lone king count where it can still go, and with men the leading one ru
 
 `python3 play/wasm/networks.py` downloads the public networks to their places. By hand: install the network of
 [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
-[champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which
-says how long an ending lasts, is
+[champion6.1.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.1.bin) on Hugging Face. Its second network, which
+says how long an ending lasts, is that of champion 6,
 [champion6-endings.bin](https://huggingface.co/dromix/shashki/blob/main/champion6-endings.bin) there; install it as
 `shashki/nets/web-endings.bin`.
 The [bots](wasm/bots.md) of the online page need champions 1 to 4 as `shashki/nets/bots/champion1.bin` to `champion4.bin`,
