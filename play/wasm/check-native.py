@@ -3,6 +3,7 @@
 The evaluation has code of its own for WebAssembly, which no other test runs: a fault there only makes the website play
 worse. Here the same requests go to the module and to the same crate built for this machine, where the evaluation is the
 portable one. Every answer has to be the same to the last node.
+Settings that are wrong on both sides stay unseen there, so the tests of the crate come first: they look at who each bot is.
 """
 import ctypes
 import json
@@ -22,6 +23,7 @@ for (const [name, text, number] of JSON.parse(readFileSync(0, "utf8"))) {
 
 
 def main():
+    subprocess.run(['cargo', '+1.100.1', 'test', '--locked'], cwd=HERE, check=True)
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release'], cwd=HERE, check=True)
     library = ctypes.CDLL(str(HERE/'target/release/libchampion.so'))
     library.input.restype = library.output.restype = ctypes.c_void_p

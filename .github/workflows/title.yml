@@ -7,9 +7,6 @@ on:
     types: [opened, reopened, synchronize, edited, ready_for_review]
 permissions:
   contents: read
-concurrency:
-  group: title-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 jobs:
   title:
     name: Title

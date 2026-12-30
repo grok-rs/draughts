@@ -50,12 +50,18 @@ def texts():
     print('ok   every recipe gives a program and a page')
     # Late in a job a part has few new boards left: a third from searches is thin then, not wrong. Without parts it would be.
     import publish as P; q=P.read_positions; r=np.zeros(3000,q.RECORD); r['white'],r['black']=[sum(1<<q.square(x,y) for x in range(y%2,8,2)) for y in(2,5)]; r['visited'][:1000]=1; r['result'][1000:1900]=1
-    for n in R.RECIPES:
+    def good(n):
         f=Path(tempfile.mkdtemp())/f'big-00001-00{R.tag(n)}.zst'; f.write_bytes(P.pack(r))
-        try: good=P.check(f)==3000
-        except ValueError: good=False
-        shutil.rmtree(f.parent); assert good==('{part}' in str(R.RECIPES[n]['options'])),f'recipe {n}: a shard with a third from searches'
+        try: return P.check(f)==3000
+        except ValueError: return False
+        finally: shutil.rmtree(f.parent)
+    for n in R.RECIPES: assert good(n)==('{part}' in str(R.RECIPES[n]['options'])),f'recipe {n}: a shard with a third from searches'
     print('ok   a shard with a third from searches is good only for a recipe with parts')
+    # Whoever is far ahead wins, the side to move or the other. A wrong sign does not pass, not even that of the lost games alone, but a few odd games do.
+    r['visited'][:1800]=1; r['score'][1800:2700]=[500,-500]*450; right=np.sign(r['score'])
+    for what,result,fine in(('right',right,True),('swapped',-right,False),('wrong where the game was lost',abs(right),False),('wrong in one of 20',np.where(np.arange(3000)%20,right,-right),True)): r['result']=result; assert all(good(n)==fine for n in R.RECIPES),f'results {what}'
+    r['score']//=2; r['score'][1800:1820]=600; r['result'][1800:1820]=[-1,1]*10; assert all(map(good,R.RECIPES)),'few positions far ahead, and an odd game'
+    print('ok   a shard in which the side far ahead mostly loses is refused')
 def main():
     texts()
     T=Path(tempfile.mkdtemp()); run=lambda *c,**k:subprocess.run([str(x) for x in c],check=True,capture_output=True,text=True,**k).stdout
@@ -65,7 +71,7 @@ def main():
     for i in range(4):
         r=np.zeros(3000,ns['R'])
         for q in r: s=rng.permutation(inner)[:10]; q['white']=sum(1<<int(x) for x in s[:5]); q['black']=sum(1<<int(x) for x in s[5:])
-        r['score']=rng.integers(-900,900,3000); r['visited']=rng.random(3000)<.8; r['result']=np.where(r['visited']==1,0,rng.choice([-1,0,0,1],3000)); c=ns['pack'](r); (T/f'shards/{i}.zst').write_bytes(c); total['positions']+=3000; total['searches']+=int(r['visited'].sum()); total['bytes']+=len(c)
+        r['score']=rng.integers(-900,900,3000); r['visited']=rng.random(3000)<.8; r['result']=np.where(r['visited']==1,0,np.sign(r['score'])*rng.integers(0,2,3000)); c=ns['pack'](r); (T/f'shards/{i}.zst').write_bytes(c); total['positions']+=3000; total['searches']+=int(r['visited'].sum()); total['bytes']+=len(c)
     # Boards of few pieces for the second recipe: the four files share some, and all jobs have the same.
     (T/'tiny').mkdir(); tiny=dict(small=0,small_bytes=0); r=np.zeros(900,ns['R'])
     for q in r: n=int(rng.integers(2,7)); s=rng.permutation(inner)[:n]; q['white']=1<<int(s[0]); q['black']=sum(1<<int(x) for x in s[1:]); q['result']=rng.integers(-1,2); q['score']=int(q['result'])*int(rng.integers(300,901))

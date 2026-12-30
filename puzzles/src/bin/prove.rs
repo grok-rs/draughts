@@ -166,12 +166,21 @@ fn answer(engine: &mut Engine, judges: &mut [Judge; 2], tables: &Tables, p: Posi
     Answer { verdict, source, best, first, second, passes }
 }
 
+/// The options. With another one it does not begin: an answer from other tables than those that were meant looks the same.
+const KNOWN: [&str; 6] = ["ms", "threads", "network", "endings", "tables", "truth"];
+
+fn fail(why: &str) -> ! {
+    eprintln!("{why}");
+    std::process::exit(2)
+}
+
 fn main() {
     let mut options = HashMap::new();
     let mut files = Vec::new();
     let mut words = std::env::args().skip(1);
     while let Some(w) = words.next() {
         match w.strip_prefix("--") {
+            Some(name) if !KNOWN.contains(&name) => fail(&format!("no option --{name}, only --{}", KNOWN.join(", --"))),
             Some(name) => drop(options.insert(name.to_string(), words.next().expect("a value"))),
             None => files.push(w),
         }
@@ -179,8 +188,11 @@ fn main() {
     let number = |name: &str, default: u64| options.get(name).map_or(default, |v| v.parse().expect("a number"));
     let limit = Duration::from_millis(number("ms", 10_000));
     let threads = number("threads", 1);
-    assert!(threads > 0, "--threads 0 would answer nothing");
-    let text = std::fs::read_to_string(files.first().expect("a file of positions")).expect("a readable file");
+    if threads == 0 {
+        fail("--threads 0 would answer nothing");
+    }
+    let [file] = &files[..] else { fail("prove needs one file of positions") };
+    let text = std::fs::read_to_string(file).expect("a readable file");
     let mut positions = Vec::new();
     let mut unreadable = false;
     for (n, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {

@@ -4,7 +4,7 @@
     python netmatch.py run --nets FOLDER --out FOLDER     what that notebook does
 
 The networks come from what is attached to the notebook. Every match goes on in turns of 1,000 games, so that all of
-them have about equally many if the time is short.
+them have about equally many if the time is short. No opening comes twice in a match.
 """
 
 import argparse
@@ -61,9 +61,9 @@ def build(work):
     return programs
 
 
-def play(programs, new, old, how, games, seed):
+def play(programs, new, old, how, games, seed, skip=0):
     cpus = sorted(os.sched_getaffinity(0))
-    command = [programs.shashki, "arena", "--games", games, "--concurrency", len(cpus), *how["limit"], "--seed", seed]
+    command = [programs.shashki, "arena", "--games", games, "--concurrency", len(cpus), *how["limit"], "--seed", seed, "--skip", skip]
     command += ["--cpus", ",".join(map(str, cpus))]
     for option, net in (("--option1", new), ("--option2", old)):
         command += ["--engine", programs.shashki, option, f"Hash={how['hash']}", option, f"EvalFile={net}"]
@@ -96,7 +96,8 @@ def run(a):
                 print(f"no time for more than {turn} whole turns", flush=True)
                 return
             start, name = hours(), f"{new} - {old}, {' '.join(map(str, how['limit']))[2:]}"
-            pairs = play(programs, files[new], files[old], how, a.games, 1000 + 100 * turn + i)
+            # Every turn goes on in the same list of openings.
+            pairs = play(programs, files[new], files[old], how, a.games, 1000 + i, turn * ((a.games + 1) // 2))
             longest = max(longest, hours() - start)
             results[name] = stats.add(results.get(name, [0] * 5), pairs)
             (out / "matches.json").write_text(json.dumps(results, indent=1))

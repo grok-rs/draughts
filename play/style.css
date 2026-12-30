@@ -44,6 +44,7 @@ label { font-size:14px; color:var(--soft); }
 #list span { color:var(--soft); }
 nav { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; font-size:14px; }
 nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight:600; text-decoration:none; }
+.unseen { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }  /* only for a screen reader */
 #status.good { color:#2f8a4b; } #status.bad { color:#b9472f; }
 
 .match { --page:#e8dcc7; --ink:#272f21; --soft:#484d36; --panel:#e8dcc7; --light:#d4b895;

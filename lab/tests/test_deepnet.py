@@ -1,5 +1,5 @@
-"""The deep network as an experiment of the lab. Needs torch, and RECIPE4, the file of the frozen recipe 4. The
-comparison with the engine also needs `selfplay`, built in `lab/selfplay` or named by SELFPLAY."""
+"""The deep network as an experiment of the lab. Needs torch. With RECIPE4, the file of the frozen recipe 4, it is tested
+with that. The comparison with the engine also needs `selfplay`, built in `lab/selfplay` or named by SELFPLAY."""
 
 import io
 import json
@@ -19,12 +19,13 @@ from planner import State, constant, to_json
 from test_rescore import SELFPLAY, Fake, Real, lab_with, records
 
 torch = pytest.importorskip("torch")
-pytestmark = pytest.mark.skipif("RECIPE4" not in os.environ, reason="requires the frozen recipe")
+# The frozen recipe 4 is not public. That of today makes the same networks, from batches with one field more.
+RECIPE = os.environ.get("RECIPE4", Path(designs.__file__).with_name("recipe.py"))
 COMMON = {"HIDDEN": 64, "BATCH": 256, "POWER": 2.5, "VISITED_WEIGHT": 0.5}
 
 
 def original():
-    return Path(os.environ["RECIPE4"]).read_text()
+    return Path(RECIPE).read_text()
 
 
 def load(patched=True):
@@ -66,7 +67,8 @@ def batch(env, n=512, seed=0):
     r["kings"][::3] = r["black"][::3] & -r["black"][::3]
     fields = [torch.from_numpy(r[f].astype(np.int32)) for f in ("white", "black", "kings")]
     chance = torch.from_numpy(harness.sigmoid(r["score"] / 100).astype(np.float32))
-    return env["inputs"]((*fields, chance, chance, torch.from_numpy(r["visited"] != 0))), r
+    copies = [torch.ones(n)] if "copies" in env else []  # how often each position is in the data
+    return env["inputs"]((*fields, chance, chance, torch.from_numpy(r["visited"] != 0), *copies)), r
 
 
 def steps(env, group, count):
@@ -116,7 +118,7 @@ def test_the_twin_keeps_its_added_weights_at_zero_and_learns_as_alone():
     for w in group.weights[4:]:
         assert w[0].any() and not w[1].any()
     for a, b in zip(plain.weights, group.weights[:4]):
-        assert torch.allclose(a[0], b[1], atol=1e-5)  # rounding depends on the number of threads
+        assert torch.allclose(a[0], b[1], atol=2e-5)  # rounding depends on the processor and the number of threads
     assert not torch.equal(group.weights[0][0], plain.weights[0][0])  # the design learned something else
 
 
@@ -131,7 +133,7 @@ def test_starts_as_the_plain_network():
 
 def test_export_reads_back_as_trained(tmp_path):
     env = load()
-    group = group_of(env, "centre+deep", "")
+    group = group_of(env, "centre+deep", "", EMA=0.2)  # the averages are not the last weights
     steps(env, group, 10)
     paths = [tmp_path / "deep.bin", tmp_path / "twin.bin"]
     group.export(paths)
@@ -184,6 +186,25 @@ def test_first_layers_stay_within_what_the_engine_adds():
     before = group.weights[names.index("before")].reshape(1, 128, 6, 1, 32)
     centre = group.weights[names.index("before centre")].reshape(1, 128, 1, 128, 32)
     assert (before + centre).abs().max() <= deepnet.FIRST_LIMIT + 1e-6
+
+
+@pytest.mark.parametrize("design", deepnet.CHOICES)
+def test_added_weights_stay_within_8_bits(tmp_path, monkeypatch, design):
+    """With either training, however far a step goes. What is beyond is lost in the file: clipped, or no file at all."""
+    monkeypatch.setattr(harness, "Clock", harness.Clock)  # `load_recipe` replaces it
+    theirs = designs.load_recipe(RECIPE, {design: {**designs.DESIGNS[design], "width": 64}})
+    scales = {"before": designs.Q_WEIGHT, "after": designs.Q_LAST, "end": designs.Q_LAST}
+    scales |= {f"stack {i}": designs.Q_WEIGHT for i in (1, 2, 3)}
+    for env in (load(), vars(theirs)):
+        group = group_of(env, design, LR=5.0)
+        for w in group.weights:
+            w.grad = torch.randn_like(w)
+        group.step(0.0, 1)
+        largest = {n: w.abs().max().item() * scales[n] for n, w in zip(group.names, group.weights[4:]) if n in scales}
+        assert largest == dict.fromkeys(scales, 127)
+        group.average_over(1.0)
+        group.export([tmp_path / "net.bin"])
+        deepnet.engine_file(tmp_path / "net.design.npz", tmp_path / "net.bin")  # would refuse too large output weights
 
 
 def test_what_the_engine_would_refuse_is_not_written(tmp_path):
@@ -270,7 +291,7 @@ def test_it_learns_what_designs_py_learned(monkeypatch):
     """The network that became champion 5 was trained by `designs.py`. The lab's own training has to do the same."""
     monkeypatch.setattr(harness, "Clock", harness.Clock)  # `load_recipe` replaces it
     plan = {**designs.DESIGNS["centre+deep"], "width": 64}
-    theirs = designs.load_recipe(os.environ["RECIPE4"], {"centre+deep": plan})
+    theirs = designs.load_recipe(RECIPE, {"centre+deep": plan})
     env = load()
     settings = {**env["SETTINGS"], **COMMON, "DESIGN": "centre+deep"}
     a = theirs.Group([(3, settings), (4, settings)], "cpu")

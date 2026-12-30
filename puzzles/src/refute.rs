@@ -449,4 +449,38 @@ mod tests {
             assert!(judge.holds(&position(b, Color::Black), SHORTEST.len()).is_some(), "{b:?}");
         }
     }
+
+    /// None of the other white moves may be left out, wherever it stands in the list. The judge has tables of three pieces;
+    /// those of four know which moves win.
+    #[test]
+    fn a_second_solution_is_never_overlooked() {
+        let Some(full) = tables(4) else { return };
+        let mut judge = Judge::new(Some(Arc::new(Tables::open_to("../shashki/db", 3).unwrap())));
+        let white_wins = |b: &Board| b.black == 0 || table_win(Some(&full), &position(b, Color::Black)).unwrap();
+        let (mut r, mut boards, mut second, mut proofs) = (Random(7), 0, 0, 0);
+        while boards < 150 {
+            let mut b = Board { white: 0, black: 0, kings: 0 };
+            for i in 0..4 {
+                let s = r.pick(!b.occupied()).unwrap();
+                *(if i < 2 { &mut b.white } else { &mut b.black }) |= 1 << s;
+                b.kings |= (r.chance(0.2) as u32) << s;
+            }
+            let moves = moves_of_white(&b);
+            // Of two moves there is only one other.
+            if !b.is_valid() || moves.len() < 3 {
+                continue;
+            }
+            for &m in moves.iter() {
+                // Not with `others`, which could leave one out as well.
+                let is_second = moves.iter().any(|&o| o != m && white_wins(&b.make::<White>(o)));
+                let is_proved = judge.is_only_way(&Step::new(b, m), SHORT.len()).is_some();
+                assert!(!is_second || !is_proved, "{b:?} {m:?}");
+                second += is_second as u32;
+                proofs += is_proved as u32;
+            }
+            boards += 1;
+        }
+        println!("{second} moves have another that wins, {proofs} are proved to have none");
+        assert!(second > 200 && proofs > 200);
+    }
 }
