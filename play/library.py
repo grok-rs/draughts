@@ -182,7 +182,7 @@ def files(sources):
     """{name: content}: "index", "first" with the easiest puzzle, for who comes for the first time, and the parts "0", "1", ..."""
     puzzles, parts = read(sources), {}
     for p in puzzles:
-        parts.setdefault(str(int(p["id"]) // PART), {})[p["id"]] = {k: p[k] for k in ("fen", "moves", "end", "answers", "rating") if k in p}
+        parts.setdefault(str(int(p["id"]) // PART), {})[p["id"]] = {k: p[k] for k in ("fen", "moves", "end", "answers", "rating", "by") if k in p}
     # The order "easiest first" of library.js begins with the same one.
     first = min(puzzles, key=lambda p: (p.get("rating") or 9999, p["length"], len(pieces(p["fen"])), int(p["id"])))["id"]
     return {"index": index(puzzles), "first": {first: parts[str(int(first) // PART)][first]}, **parts}

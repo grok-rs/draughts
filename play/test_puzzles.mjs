@@ -26,7 +26,7 @@ for (let number = 1; puzzles.length < 700; number += roll(9) ? 1 : 3) {
   const white = take(2 + roll(7)), black = take(2 + roll(7)), start = white[0].slice(-2), end = String.fromCharCode(start.charCodeAt(0) + (start[0] === "h" ? -1 : 1)) + (+start[1] + 1);
   if ([...white, ...black].some(p => p.endsWith(end))) continue;
   // Only the first move is a real one: the index does not play the others.
-  puzzles.push({id: String(number), fen: `W:W${white}:B${black}`, moves: [`${start}-${end}`], length: moves.length + 1 >> 1, end: ends[roll(3)], types: kinds.filter(() => !roll(9)), ...roll(5) && {rating: roll(9) ? 1200 + roll(1500) : LIMITS[roll(4)] - roll(2)}, score: roll(900) / 10, ...!roll(6) && {best: true}});
+  puzzles.push({id: String(number), fen: `W:W${white}:B${black}`, moves: [`${start}-${end}`], length: moves.length + 1 >> 1, end: ends[roll(3)], types: kinds.filter(() => !roll(9)), ...roll(5) && {rating: roll(9) ? 1200 + roll(1500) : LIMITS[roll(4)] - roll(2)}, score: roll(900) / 10, ...!roll(6) && {best: true}, ...!roll(8) && {by: "octo-cat"}});
 }
 const file = join(folder, "collection.jsonl");
 writeFileSync(file, puzzles.toReversed().map(p => JSON.stringify(p) + "\n").join(""));

@@ -28,4 +28,6 @@ Pull requests are welcome, also from forks and as drafts. Small ones are read so
   Prove, Online, Lab, Collection, CI and README. The check **Title** has to be green, too. A draft may have any
   title, and so may your commits inside of the pull request.
 - If players or users of the engine will notice your change, add a line to [CHANGELOG.md](CHANGELOG.md).
+- Hard puzzles that you have found are welcome, too: [puzzles/offers](puzzles/offers/README.md) says how to find, check and send
+  them. The job `offers` judges them.
 - A merge does not update the website. The owner deploys it.

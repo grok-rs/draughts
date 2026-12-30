@@ -86,6 +86,12 @@ export function line({fen, moves: written}) {
 
 export function game(action, {fen, moves, nodes, vary}) {
   if (action === "line") return line({fen, moves});
+  // For Explore, in one request: where each possible move leads, and what a short search says there. A position has up to about 70 moves,
+  // so the longest answer takes less time than one search of 500,000 nodes in an ending.
+  if (action === "moves") return game("state", {fen, moves}).moves.map(move => {
+    const next = {fen, moves: [...moves, move], nodes: 25000}, state = game("state", next);
+    return {...state.result === "*" && game("go", next), move, state};
+  });
   if (!field(fen) || !Array.isArray(moves) || moves.length > 512
       || !moves.every(m => typeof m === "string" && m.length <= 40 && /^[a-h][1-8]([-:][a-h][1-8])+$/.test(m))) {
     throw new Error("Invalid position or move list");
@@ -130,7 +136,7 @@ export default function handler(req, res) {
   const before = process.cpuUsage();
   try {
     const action = req.query.action;
-    if (!["state","go","line"].includes(action)) throw new Error("Unknown endpoint");
+    if (!["state","go","line","moves"].includes(action)) throw new Error("Unknown endpoint");
     return res.status(200).json(game(action, req.body));
   } catch {
     return res.status(400).json({error:"Check the position and moves."});

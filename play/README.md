@@ -29,7 +29,8 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move, sorted by that estimate, and the best one marked. Beside an estimate in men a small number says what the move gives
 away against the best one. The list has eight rows, seven on a touch screen; *Taller* makes it sixteen, and is offered once
-the moves of a position do not fit. A forced win or loss is given in plies, moves of either side,
+the moves of a position do not fit. On a phone held upright the board and the buttons for going back and forward stay in sight
+above the list. A forced win or loss is given in plies, moves of either side,
 counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
 the line that the search expects after it. *Delete from here* removes a move and all that follows it.
@@ -188,7 +189,8 @@ as the analyst and only inspect losses. Keep these review games out of training.
 The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a position with few pieces gets
-more: 3.2 million nodes with up to five, 1.6 million with six or seven. The local proof
+more: 3.2 million nodes with up to five, 1.6 million with six or seven. *Explore moves* searches 25,000 nodes for each move, with
+one request for a position; `play.py` is asked move by move. The local proof
 checker is excluded. Late-game moves can differ from the
 table-assisted engine. With up to five pieces a second network says how long a win
 takes, for the side that wins and the one that loses. With more, the side that is winning goes by

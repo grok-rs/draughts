@@ -56,6 +56,9 @@ pub struct Prover {
     path: Vec<(Board, bool)>,
     clock: u32,
     left: u64,
+    /// Positions that the engine has looked at, here and in the attempts of a judge, and how many it may.
+    pub looks: u64,
+    pub most: u64,
     /// After this moment there are no more proofs. The numbers of boards alone allow minutes.
     pub deadline: Option<Instant>,
     /// Set from outside, it ends the search at once.
@@ -91,13 +94,15 @@ impl Prover {
             path: Vec::new(),
             clock: 0,
             left: 0,
+            looks: 0,
+            most: u64::MAX,
             deadline: None,
             stop: Arc::default(),
         }
     }
 
     pub fn late(&self) -> bool {
-        self.stop.load(Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
+        self.looks >= self.most || self.stop.load(Relaxed) || self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
     pub fn forget(&mut self) {
@@ -155,7 +160,9 @@ impl Prover {
             Some((false, _)) => Entry { pn: NEVER, dn: 0, at: 0, plies: 0 },
             None => {
                 self.engine.set_position(position(b, side(white)), &[]);
-                let score = self.engine.go(&Limits::nodes(GLANCE), |_| ()).score * if white == self.win { 1 } else { -1 };
+                let info = self.engine.go(&Limits::nodes(GLANCE), |_| ());
+                self.looks += info.nodes;
+                let score = info.score * if white == self.win { 1 } else { -1 };
                 // How far the side with the claim is from a clear win, in steps of less than half a man.
                 let crowd = b.piece_count().saturating_sub(self.tables.as_ref().map_or(5, |t| t.max_pieces()));
                 let (pn, dn) = (1 + crowd + (900 - score).max(0) as u32 / 40, 1 + score.clamp(0, 1_200) as u32 / 60);

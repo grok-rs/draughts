@@ -64,6 +64,13 @@ impl Look {
         }
     }
 
+    /// Forgets what was said and searched. What the engine remembers of other boards can hide a zugzwang from it, however long
+    /// it looks.
+    pub fn forget(&mut self) {
+        self.said = Default::default();
+        self.engine.new_game();
+    }
+
     pub fn say(&mut self, b: &Board, side: Color, long: bool) -> Say {
         let of = |win| if win { Say::Win } else { Say::No };
         // The engine does not search where there is only one move.
