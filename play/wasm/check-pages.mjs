@@ -49,7 +49,7 @@ const status = {updated: t, note: "", problems: [], jobs: [job], machines: [job]
 async function page(path, test) {
   const {browserContextId} = await tell("Target.createBrowserContext"), {targetId} = await tell("Target.createTarget", {url: "about:blank", browserContextId});
   const {sessionId} = await tell("Target.attachToTarget", {targetId, flatten: true}), ask = (method, params) => tell(method, params, sessionId), wrong = [];
-  let trouble = null;  // [part of an address, "fail" or how many ms its answer comes late]
+  let trouble = null;  // [part of an address, "fail" or how many ms its answer comes late or a promise that it waits for]
   hear = (method, params) => {
     if (method === "Runtime.exceptionThrown") wrong.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
     if (method === "Runtime.consoleAPICalled" && ["error", "warning", "assert"].includes(params.type)) wrong.push(params.args.map(a => a.value ?? a.description).join(" "));
@@ -59,7 +59,7 @@ async function page(path, test) {
     if (!ours && !url.endsWith("/growth.json") && !url.endsWith("/status.json")) wrong.push("The page asks for " + url);
     const [, how] = trouble && url.includes(trouble[0]) ? trouble : [];
     if (how === "fail") return ask("Fetch.failRequest", {requestId, errorReason: "ConnectionFailed"}).catch(() => {});
-    if (how) return setTimeout(() => ask("Fetch.continueRequest", {requestId}).catch(() => {}), how);
+    if (how) return (how.then ? how : wait(how)).then(() => ask("Fetch.continueRequest", {requestId})).catch(() => {});
     (ours ? ask("Fetch.continueRequest", {requestId}) : ask("Fetch.fulfillRequest", {requestId, responseCode: 200, responseHeaders: [{name: "Access-Control-Allow-Origin", value: "*"}],
       body: Buffer.from(JSON.stringify(url.endsWith("/growth.json") ? growth : status)).toString("base64")})).catch(() => {});  // a page that is left drops its requests
   };
@@ -183,6 +183,22 @@ try {
   });
   await page("/puzzles", async ({run, text, press, until, disturb}) => {
     disturb("/library/index", "fail"); await run('location.hash = "#library"; location.reload()'); await text("#status", "^The server cannot be reached"); disturb(); await press("#retry"); await until("the shelves", 'document.querySelector(".shelf li") && true');
+  });
+  // The lists of openings are fetched when somebody chooses a mode that has one. A list that does not come is said, and choosing again
+  // brings it. While it is on its way "Random flying men" waits for it, and men that somebody places stay.
+  await page("/", async ({run, text, press, choose, until, disturb}) => {
+    const mode = i => run(`$("mode").selectedIndex = ${i}; $("mode").onchange()`), here = 'performance.getEntriesByType("resource").map(e => e.name.split("/").pop()).filter(name => /^(openings|women)/.test(name)).join()';
+    await text("#status", "Standard starting position"); await press("#start"); await text("#status", "Your move"); await press("#new"); await mode(1); await mode(4); assert.equal(await run(here), "");
+    disturb("/openings.json", "fail"); await mode(3); await text("#status", "^The list could not be loaded. Please try again.$"); assert.equal(await run('$("start").disabled'), true);
+    await choose("select.lang", "uk"); await text("#status", "^Не вдалося завантажити список. Спробуйте ще раз.$"); await choose("select.lang", "ru"); await text("#status", "^Не удалось загрузить список. Попробуйте ещё раз.$");
+    const late = Promise.withResolvers(); disturb("/women.json", late.promise); await mode(2); await text("#status", "^Список ещё загружается.$"); await press("#shuffle"); await choose("select.lang", "en"); await text("#status", "^The list is still loading.$"); late.resolve();
+    await until("random flying men", '$("variant").selectedIndex > 0 && root === $("variant").value && root !== START'); await text("#status", "^Flying men .+ · "); disturb();
+    await mode(3); assert.deepEqual(await run('[$("opening").length, root === $("opening").options[0].value, $("start").disabled]'), [780, true, false]);
+    await choose("#table", "women"); assert.deepEqual(await run('[$("opening").length, root === $("opening").value]'), [149, true]);
+  });
+  await page("/", async ({text, move, until, run, disturb}) => {
+    await text("#status", "Standard starting position"); const late = Promise.withResolvers(); disturb("/openings.json", late.promise); await run('$("mode").selectedIndex = 2; $("mode").onchange()'); await text("#status", "still loading"); await move("c3-c5"); late.resolve();
+    await until("the list", '$("variant").length > 1'); assert.deepEqual(await run('[!!layout.c5, !!layout.c3, $("variant").value]'), [true, false, ""]);
   });
   // A small phone: "Next" is seen without scrolling. "Back" closes the filters, or a type that is explained, and leaves the view as
   // it is, with what was chosen meanwhile. However they are closed, the next "back" leaves the view.
