@@ -35,6 +35,7 @@ fn what_cannot_be_meant_is_refused() {
         (PUZZLES, "rate nothing.jsonl --network nothing.bin", "nothing.jsonl"),
         (PROVE, "positions.txt --tabels here", "no option --tabels"),
         (PROVE, "one.txt two.txt", "one file"),
+        (PROVE, "positions.txt --threads 0", "--threads 0"),
     ] {
         let (status, text, files) = run(program, words);
         assert_eq!(status, Some(2), "{words}: {text}");

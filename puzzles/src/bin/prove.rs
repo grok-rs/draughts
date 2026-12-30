@@ -188,7 +188,9 @@ fn main() {
     let number = |name: &str, default: u64| options.get(name).map_or(default, |v| v.parse().expect("a number"));
     let limit = Duration::from_millis(number("ms", 10_000));
     let threads = number("threads", 1);
-    assert!(threads > 0, "--threads 0 would answer nothing");
+    if threads == 0 {
+        fail("--threads 0 would answer nothing");
+    }
     let [file] = &files[..] else { fail("prove needs one file of positions") };
     let text = std::fs::read_to_string(file).expect("a readable file");
     let mut positions = Vec::new();
