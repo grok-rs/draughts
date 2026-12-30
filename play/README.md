@@ -29,7 +29,8 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move, sorted by that estimate, and the best one marked. Beside an estimate in men a small number says what the move gives
 away against the best one. The list has eight rows, seven on a touch screen; *Taller* makes it sixteen, and is offered once
-the moves of a position do not fit. A forced win or loss is given in plies, moves of either side,
+the moves of a position do not fit. On a phone held upright the board and the buttons for going back and forward stay in sight
+above the list. A forced win or loss is given in plies, moves of either side,
 counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
 the line that the search expects after it. *Delete from here* removes a move and all that follows it.
