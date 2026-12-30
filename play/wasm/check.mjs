@@ -1,11 +1,13 @@
 // Run after build.py. Nothing here needs a deployment or a network connection.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {runInNewContext} from 'node:vm';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','online.css','online.html','online.js','online.png','openings.json','puzzles.html','puzzles.json',
-  'rvb.js','style.css','women.json','words.js']);
+assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
+  'rvb.js','style.css','types.js','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 // A build with stand-ins can be checked like any other, but Vercel has to refuse it.
 const standIns = readFileSync('public/index.html','utf8').includes('(stand-ins)');
@@ -43,7 +45,12 @@ assert.deepEqual(['b2-a3','b2-c3'].map(move => plies('W:Wb2:Ba5,e5',move)),[3,5]
 // One reply is searched as deep as several: f4-e5 gives up men and wins, which depth 1 does not see.
 const sacrifice = game('go',{fen:'W:We1,d2,a3,c3,b4,f4:Bb6,d6,h6,a7,b8,h8',moves:['f4-e5'],nodes:25000});
 assert.ok(sacrifice.depth>1&&(sacrifice.kind==='win'||sacrifice.score<-100),JSON.stringify(sacrifice));
-console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, checks on input and repetition.');
+// Three men weigh as much as a king, and the network for endings is asked all the same: each of these is won by one move.
+for (const [fen,move] of [['W:Wc1,h4,e5:BKf8','e5-f6'],['W:Wd4,c5,h6:BKh4','h6-g7'],['W:WKc1:Bd6,c7,h8','c1-b2']]) {
+  const reply = game('go',{fen,moves:[],nodes:25000});
+  assert.equal(reply.move,move,fen); assert.notEqual(reply.kind,'cp',fen);
+}
+console.log('Passed 780 openings, book legality, forced win, wins in plies, a single reply, three men against a king, checks on input and repetition.');
 
 // Whole games: captures by start and end alone, and moves by their number in a list.
 const read = (fen,moves) => { const {states,doubt} = game('line',{fen,moves}); return [states.slice(1).map(s=>s.move).join(' '),doubt]; };
@@ -83,15 +90,17 @@ for (const nodes of [25000,100000,500000]) {
 }
 console.log('Passed 24 handicap setups and deterministic search at all three node limits.');
 
-// Links to GIFs: a code gives back the position and the moves, and only possible moves make a GIF.
+// Links to GIFs: a code gives back the position and the moves, and only possible moves make a GIF. The last column is the hash of
+// the file: a chat keeps the old one, so when another look is wanted, `writeCode` needs another number.
 const {make} = await import('./target/site/api/gif.mjs'), {writeCode,readCode} = await import('./target/site/private/draw.mjs');
-for (const [below,fen,moves] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8','f6-e7 f8:d6 e5:c7 g3:e5 g5-f6 e5:g7 h6:f8:a3:c1:e3:g1'],
-  ['B','B:WKa1,h2:BKh8,b6,Kd8','b6-a5'], ['W',initial,'c3-b4']]) {
+for (const [below,fen,moves,hash] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8','f6-e7 f8:d6 e5:c7 g3:e5 g5-f6 e5:g7 h6:f8:a3:c1:e3:g1','ec36f500d1951b04'],
+  ['B','B:WKa1,h2:BKh8,b6,Kd8','b6-a5','65c52daf131329ee'], ['W',initial,'c3-b4','8ba962887333bd78']]) {
   const list = moves.split(' '), code = writeCode([{fen},...list.map(move => ({move}))],below), read = readCode(code);
   const sort = f => f.split(':').map(s => s.slice(1).split(',').sort().join());
   assert.deepEqual([read.below,sort(read.fen),read.moves],[below,sort(fen),list.map(m => m.replace(/[-:]/g,''))]);
   const gif = Buffer.from(await make(code));
   assert.equal(gif.toString('latin1',0,6),'GIF89a'); assert.equal(gif.at(-1),0x3b);
+  assert.equal(createHash('sha256').update(gif).digest('hex').slice(0,16),hash,'GIFs look different than before');
   assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[720,786]);
   await assert.rejects(make(code.replace(/-.*/,'-aa')));
   assert.ok(gif.equals(Buffer.from(await make(code.slice(1)))));  // a link from before the number
@@ -107,7 +116,10 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
   const [part,full] = [1,2].map(() => { const pen = new Pen(WIDTH*ZOOM,HEIGHT*ZOOM); return {pen,...painter(below,ZOOM,pen)}; });
   let last = null;
   for (const scene of scenes(states)) {
-    part.draw(scene,last ? part.differ(last,scene) : part.whole); full.draw(scene); last = scene;
+    const boxes = last ? part.differ(last,scene) : [part.whole];
+    for (const box of boxes) part.draw(scene,box);
+    if (last) assert.ok(boxes.every(([,top,,down]) => top>=WIDTH*ZOOM || top+down<=WIDTH*ZOOM));  // not all that is between a piece and the words
+    full.draw(scene); last = scene;
     assert.ok(Buffer.from(part.pen.data.buffer).equals(Buffer.from(full.pen.data.buffer)));
   }
 }
@@ -119,13 +131,39 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
   assert.ok(alone.every((gif,i) => alone.every((other,k) => i===k || !gif.equals(other))));
   (await Promise.all(codes.map(make))).forEach((gif,i) => assert.ok(alone[i].equals(Buffer.from(gif))));
 }
+// Only the one address of a GIF is answered, and whoever has had many waits. Others do not.
+{
+  const {default:answer} = await import('./target/site/api/gif.mjs'), {SHARE} = await import('./target/site/api/game.mjs');
+  const name = writeCode([{fen:initial},{move:'c3-b4'}],'W') + '.gif', ask = async (url,code=name,from='192.0.2.1') => {
+    const res = {headers:{},setHeader(k,v) { this.headers[k] = v; },status(s) { this.code = s; return this; },json() { return this; },send() { return this; }};
+    await answer({url,query:{code},headers:{'x-forwarded-for':from}},res); return [res.code,/s-maxage/.test(res.headers['Cache-Control'])];
+  };
+  for (const url of [`/gif/${name}`,`/gif/${name}?code=${name}`,`/api/gif?code=${name}`]) assert.deepEqual(await ask(url),[200,true],url);
+  for (const url of [`/gif/${name}?1`,`/gif/${name}?code=${name}&1`,`/gif/${name}?`+`code=${name}&`.repeat(2),`/gif/x.gif?code=${name}`,`/gif/%32${name.slice(1)}`]) assert.deepEqual(await ask(url),[404,false],url);
+  assert.deepEqual(await ask(`/gif/${name.slice(0,-4)}`,name.slice(0,-4)),[404,false]);
+  const usage = process.cpuUsage;
+  process.cpuUsage = before => before ? {user:SHARE*1000 + 1000,system:0} : {user:0,system:0};
+  try { assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.2'),[200,true]); } finally { process.cpuUsage = usage; }
+  assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.2'),[429,false]);
+  assert.deepEqual(await ask(`/gif/${name}`,name,'192.0.2.3'),[200,true]);
+}
 console.log('Passed GIFs from links.');
 
-// Every puzzle of the collection, and one composed here, is won by its solution. Nothing in the public files names a
+// Every puzzle of the collection, and one composed here, is won by its solution: Black has no move left, or loses with each. The
+// page plays them without the server, so its positions have to be those of the engine. Nothing in the public files names a
 // folder of the machine that built them.
-const wins = ({fen,moves}) => assert.equal(game('state',{fen,moves}).result,'White wins');
-const collection = JSON.parse(readFileSync('public/puzzles.json','utf8'));
+const {after,looks} = runInNewContext(readFileSync('public/board.js','utf8') + ';({after,looks})');
+const wins = ({fen,moves,answers}) => {
+  const state = game('state',{fen,moves});
+  assert.equal(looks(moves.reduce(after,fen)),looks(state.fen),fen);
+  if (!answers) return assert.equal(state.result,'White wins',fen);
+  assert.deepEqual(Object.keys(answers).sort(),state.moves.sort(),fen);
+  for (const [move,reply] of Object.entries(answers)) assert.ok(game('state',{fen,moves:[...moves,move]}).moves.includes(reply),fen);
+};
+const parts = readdirSync('public/library').filter(name => /^\d+\.json$/.test(name)), collection = parts.flatMap(name => Object.values(JSON.parse(readFileSync('public/library/' + name,'utf8'))));
 collection.forEach(wins);
+const {runs} = JSON.parse(readFileSync('public/library/index.json','utf8'));
+assert.equal(runs.reduce((sum,[from,to]) => sum + to - from + 1,0),collection.length);
 const {start,search,prove,best,output,memory} = new WebAssembly.Instance(new WebAssembly.Module(readFileSync('public/composer.wasm'))).exports;
 start(4,4);
 let size = 0;
@@ -134,7 +172,7 @@ const made = JSON.parse(Buffer.from(memory.buffer,output(),size).toString());
 wins(made);
 assert.ok(made.length>=4);
 const folder = fileURLToPath(new URL('../..', import.meta.url));
-for (const name of readdirSync('public')) {
+for (const name of readdirSync('public',{recursive:true}).filter(name => name !== 'library')) {
   const text = readFileSync('public/'+name,'latin1');
   assert.ok(!text.includes(folder) && !/\/home\/|\/Users\//.test(text),name);
 }

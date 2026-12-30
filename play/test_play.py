@@ -66,6 +66,31 @@ class PlayTests(unittest.TestCase):
         # The tables count to the next capture or man move, so the line is shorter than the count.
         self.assertEqual((answer['kind'], answer['score'], answer['pv']), ('win', -2, ['h8-g7']))
 
+    def test_puzzles(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(play, 'RATINGS', Path(folder)/'ratings.json'):
+            puzzles = play.Puzzles()
+            index, first = puzzles.get('index'), puzzles.get('first')
+            self.assertEqual(index['ratings'], {})
+            [(number, puzzle)] = first.items()
+            self.assertEqual(puzzles.get(str(int(number)//play.library.PART))[number], puzzle)
+            self.assertIsNone(puzzles.get('../play'))
+            # Also when the server has begun anew and the page asks for nothing else.
+            puzzles = play.Puzzles()
+            self.assertEqual(puzzles.rate(puzzle['fen'], 9), {puzzle['fen']: 5})
+            self.assertEqual(puzzles.get('index')['ratings'], {puzzle['fen']: 5})
+            self.assertNotIn('ratings', puzzles.files['index'])
+            self.assertRaises(ValueError, puzzles.rate, 'W:Wa1:Bc3', 3)
+            for part in puzzles.files:
+                for one in puzzles.get(part).values() if part.isdigit() else ():
+                    end = self.engine.state(one['moves'], one['fen'])
+                    if 'answers' not in one:
+                        self.assertEqual(end['result'], 'White wins', one['fen'])
+                        continue
+                    # Zugzwang: Black still has moves, and each of them has an answer that is possible.
+                    self.assertEqual(sorted(one['answers']), sorted(end['moves']), one['fen'])
+                    for move, answer in one['answers'].items():
+                        self.assertIn(answer, self.engine.state([*one['moves'], move], one['fen'])['moves'], one['fen'])
+
     def test_short_win_and_loss(self):
         fen='W:Wa1:Bc3'
         self.assertEqual(solve(fen,'W')[0],'Proven loss')
@@ -149,7 +174,7 @@ class PlayTests(unittest.TestCase):
         server.stdout.readline()
 
         def ask(path, body, seconds):
-            request = urllib.request.Request(f'http://127.0.0.1:{port}{path}', json.dumps(body).encode(), {'Content-Type': 'application/json'})
+            request = urllib.request.Request(f'http://127.0.0.1:{port}{path}', body and json.dumps(body).encode(), {'Content-Type': 'application/json'})
             try:
                 with urllib.request.urlopen(request, timeout=seconds) as reply:
                     return reply.status, json.load(reply)
@@ -167,7 +192,7 @@ class PlayTests(unittest.TestCase):
         time.sleep(0.5)
         # 400 is an answer too: no such puzzle, and a proof without its solver. A question that waits for the thought has none in 10 s.
         for path, body, status in [('/state', {'moves': ['c3-d4']}, (200,)), ('/line', {'moves': ['c3d4', 'f6g5']}, (200,)),
-                                   ('/go', {'moves': ['c3-d4'], 'ms': 150, 'nodes': 25000}, (200,)), ('/list', {}, (200,)),
+                                   ('/go', {'moves': ['c3-d4'], 'ms': 150, 'nodes': 25000}, (200,)), ('/library/index.json', None, (200,)),
                                    ('/rate', {'fen': 'no puzzle', 'stars': 3}, (400,)), ('/prove', {'moves': [], 'fen': 'W:Wa1,c1:Bh8', 'side': 'W'}, (200, 400))]:
             self.assertIn(ask(path, body, 10)[0], status, path)
         self.assertTrue(thought.is_alive())

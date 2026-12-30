@@ -59,7 +59,7 @@ for (const [width, height] of [[1, 1], [7, 5], [200, 150], ...Array.from({length
   const gif = new Gif(width, height, colors), wanted = [];
   for (const kind of [...kinds, null, kinds[1]]) {
     const picture = kind ? Uint8Array.from({length: width * height}, (_, i) => kind(i)) : wanted.at(-1).slice();
-    wanted.push(picture); gif.add(picture, 4 + wanted.length);
+    wanted.push(picture); gif.put(picture); gif.add(4 + wanted.length);
   }
   const read = decode(gif.end());
   same([read.width, read.height, read.colors], [width, height, colors]);
@@ -68,12 +68,14 @@ for (const [width, height] of [[1, 1], [7, 5], [200, 150], ...Array.from({length
 }
 // Only what has changed is written again.
 const gif = new Gif(100, 100, colors), first = new Uint8Array(10000), second = first.slice();
-second[2030] = second[2535] = 1; gif.add(first, 4); gif.add(second, 4); gif.add(second, 4);
-// The same when a part is given, which stands at [28, 18].
-gif.add(new Uint8Array(400).fill(3), 4, [28, 18, 20, 20]);
-const parts = decode(gif.end()).pictures;
-same(parts.map(p => [p.across, p.down]), [[100, 100], [6, 6], [1, 1], [20, 20]]);
-assert.ok(parts[3].picture.every((color, i) => color === (i % 100 >= 28 && i % 100 < 48 && i >= 1800 && i < 3800 ? 3 : 0)));
+second[2030] = second[2535] = 1; for (const picture of [first, second, second]) { gif.put(picture); gif.add(4); }
+// The same when a part is given, which stands at [28, 18]. Two parts make one picture, with what is between them.
+gif.put(new Uint8Array(400).fill(3), [28, 18, 20, 20]); gif.add(4);
+gif.put(new Uint8Array(100).fill(4), [30, 10, 10, 10]); gif.put(new Uint8Array(300).fill(5), [0, 97, 100, 3]); gif.add(4);
+const parts = decode(gif.end()).pictures, inside = (i, left, top, across, down) => i % 100 >= left && i % 100 < left + across && i >= 100 * top && i < 100 * (top + down);
+same(parts.map(p => [p.across, p.down]), [[100, 100], [6, 6], [1, 1], [20, 20], [100, 90]]);
+assert.ok(parts[3].picture.every((color, i) => color === (inside(i, 28, 18, 20, 20) ? 3 : 0)));
+assert.ok(parts[4].picture.every((color, i) => color === (inside(i, 30, 10, 10, 10) ? 4 : inside(i, 0, 97, 100, 3) ? 5 : inside(i, 28, 18, 20, 20) ? 3 : 0)));
 
 // A man takes, becomes a king on the way and goes on; what it took stays until the end.
 const show = line => [...scenes(line)], man = "W:Wb6:Bc7,e7,f4,g3,b4";

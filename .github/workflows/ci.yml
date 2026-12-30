@@ -209,6 +209,11 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
           for tree in . "$RUNNER_TEMP/base"; do cargo build --release --locked --quiet --manifest-path "$tree/shashki/Cargo.toml" & builds+=($!); done
           for build in "${builds[@]}"; do wait "$build"; done
+      - name: Champion 6 under the names that the option Champion looks for
+        run: |
+          cd shashki/nets
+          cp web-champion.bin champion.bin
+          cp web-endings.bin champion-endings.bin
       - name: Compare
         id: compare
         run: python3 -u .github/scripts/strength.py "$RUNNER_TEMP/base" . | tee -a "$GITHUB_STEP_SUMMARY"
@@ -216,21 +221,21 @@ jobs:
       - name: Endings against a perfect opponent
         if: success() || steps.compare.outcome == 'failure'
         run: |
-          base=$RUNNER_TEMP/base nets=$RUNNER_TEMP/champion
-          mkdir "$nets"
-          cp shashki/nets/web-champion.bin "$nets/champion.bin"
-          cp shashki/nets/web-endings.bin "$nets/champion-endings.bin"
+          base=$RUNNER_TEMP/base nets=shashki/nets
           exam=$base/lab/exam
           if [ ! -f "$exam/src/bin/endings.rs" ]; then exam=lab/exam; fi
           cargo build --release --locked --quiet --manifest-path "$exam/Cargo.toml" --bin endings
           "$base/shashki/target/release/shashki" tables build --pieces 4 --threads 4 --out "$RUNNER_TEMP/db"
-          { echo '### Endings: main | this change'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           bad=0
-          "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
-            --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --positions 50 \
-            --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
-            tee -a "$GITHUB_STEP_SUMMARY" || bad=1
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          # Without tables, as on the website, and with them, as at home: there they choose the moves that hold.
+          for tables in '' "$RUNNER_TEMP/db"; do
+            { echo "### Endings${tables:+ with tables}: main | this change"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            "$exam/target/release/endings" --tables "$RUNNER_TEMP/db" --engine "$base/shashki/target/release/shashki" \
+              --engine shashki/target/release/shashki --option "Champion=$nets/champion.bin" --option "Tables=$tables" \
+              --positions 50 --threads 4 --seed "$GITHUB_RUN_ATTEMPT" |
+              tee -a "$GITHUB_STEP_SUMMARY" || bad=1
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
           exit $bad
 
 
@@ -288,7 +293,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - name: Texts, notation, GIFs and estimates of the pages
-        run: for test in words notation moves gif; do node "play/test_$test.mjs"; done
+        run: for test in words notation moves gif puzzles; do node "play/test_$test.mjs"; done
       - uses: ./.github/actions/networks
       - name: The real website cannot be built from stand-ins
         run: |
@@ -340,8 +345,7 @@ jobs:
           python-version: "3.12"
       - name: The versions that collect.yml installs
         run: |
-          grep -ohP '(?<=pip install -q ).+' .github/workflows/collect.yml | tr ' ' '\n' | sort -u | tee "$RUNNER_TEMP/versions.txt"
-          pip install -q -r "$RUNNER_TEMP/versions.txt"
+          pip install -q --require-hashes --only-binary :all: -r collect/requirements-colab.txt
           pip check
       - run: python collect/test_tools.py
       - run: cd collect && mkdir "$RUNNER_TEMP/colab" && python test_colab.py "$RUNNER_TEMP/colab"

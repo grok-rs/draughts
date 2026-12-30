@@ -16,6 +16,16 @@ const compile = (text, more = "") => new Script(`"use strict"; {${text}\n${more}
 const has = (page, name) => { try { compile(page.text, `let ${name};`); return false; } catch { return true; } };
 for (const {name, text} of pages) assert.doesNotThrow(() => compile(text), undefined, name);
 
+// Two lists name the scripts by hand. A script that play.py does not serve breaks the local board, and one that test_words.mjs does
+// not read hides texts without words. words.js and types.js have no place there: each text of theirs would be found in themselves.
+const served = new Map([...read("play.py").matchAll(/^ {4}"\/([^"]*)": \("([^"]+)"/gm)].map(([, path, file]) => [file, path]));
+const worded = JSON.parse(/\bscripts = (\[[^\]]*\])/.exec(read("test_words.mjs"))[1]);
+for (const page of ["index.html", "puzzles.html"]) assert.ok(served.has(page), `play.py serves no ${page}, or its list has a form that this test does not know`);
+for (const {name, files: [, ...scripts]} of pages) for (const file of scripts) {
+  if (served.has(name)) assert.equal(served.get(file), file, `${name} needs ${file}, which is not in FILES of play.py`);
+  if (!["words.js", "types.js"].includes(file)) assert.ok(worded.includes(file), `${name} needs ${file}, which is not in the scripts of test_words.mjs`);
+}
+
 let count = 0;
 for (const {includes, javascript} of JSON.parse(read("../biome.jsonc").replace(/(^|\s)\/\/.*$/gm, "")).overrides) for (const path of includes) {
   const file = path.replace("play/", ""), on = pages.filter(page => page.files.includes(file));

@@ -3,12 +3,14 @@
 //!
 //! Every opening is played twice with colours swapped, and the pair of games
 //! is the unit of the statistics: the two results are not independent, pairs
-//! are. The arena owns the rules; an illegal move, a crash or an exhausted
-//! clock loses the game and is reported. Engine scores never adjudicate a game.
+//! are, as long as no opening comes twice. The arena owns the rules; an illegal
+//! move, a crash or an exhausted clock loses the game and is reported. Engine
+//! scores never adjudicate a game.
 
-use shashki::board::{Color, Position};
+use shashki::board::{Board, Color, Position};
 use shashki::engine::{Engine, Limits, Options};
 use shashki::moves::Move;
+use std::collections::HashSet;
 use std::error::Error;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -23,11 +25,21 @@ usage: shashki arena --engine <command> --engine <command> [options]
   --concurrency N                games at a time, default 1
   --cpus LIST                    pin game i to the i-th CPU, e.g. 8,9,10,11
   --nodes N | --movetime MS | --depth N | --tc SEC+INC
-  --random-plies N               random moves that open each pair, default 6
+  --random-plies N               random moves that open each pair, default 10
   --opening-bias N               largest advantage an opening may give, in points
                                  of the hand-written evaluation, default 80
+  --table FILE                   also open with every position in this file, such as
+                                 ../play/openings.json; repeatable
+  --flying N                     and with N random ones in which one man of each side
+                                 stands on another square before the first move
+  --random N                     and with N of random moves. With these three the match
+                                 has only the openings they name, well mixed, and the
+                                 report has a line for each kind
   --sprt ELO0,ELO1               stop when one hypothesis is accepted (5% errors)
-  --seed N                       opening seed, default 1
+  --seed N                       opening seed, default 1. It alone decides the openings
+                                 and their order, and none comes twice in a match
+  --skip N                       leave out the first N openings of the seed, which
+                                 an earlier match of N pairs has had, default 0
   --verbose                      print every game";
 
 #[derive(Clone)]
@@ -45,8 +57,12 @@ struct Config {
     pace: Pace,
     random_plies: usize,
     opening_bias: i32,
+    tables: Vec<String>,
+    flying: usize,
+    random: Option<usize>,
     sprt: Option<(f64, f64)>,
     seed: u64,
+    skip: usize,
     verbose: bool,
 }
 
@@ -58,10 +74,14 @@ fn parse(args: &[String]) -> Result<Config, String> {
         concurrency: 1,
         cpus: Vec::new(),
         pace: Pace::Fixed("nodes 10000".into()),
-        random_plies: 6,
+        random_plies: 10,
         opening_bias: 80,
+        tables: Vec::new(),
+        flying: 0,
+        random: None,
         sprt: None,
         seed: 1,
+        skip: 0,
         verbose: false,
     };
     let mut words = args.iter();
@@ -97,7 +117,11 @@ fn parse(args: &[String]) -> Result<Config, String> {
                 let (a, b) = value.split_once(',').ok_or_else(bad)?;
                 c.sprt = Some((a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?));
             }
+            "--table" => c.tables.push(value.clone()),
+            "--flying" => c.flying = number()?,
+            "--random" => c.random = Some(number()?),
             "--seed" => c.seed = number()? as u64,
+            "--skip" => c.skip = number()?,
             _ => return Err(format!("unknown option: {flag}\n{USAGE}")),
         }
     }
@@ -247,11 +271,14 @@ struct Outcome {
 }
 
 /// `players[0]` has White.
-fn play(players: [&mut Player; 2], opening: &[Move], pace: &Pace, usage: &mut [Usage; 2]) -> Result<Outcome, String> {
+fn play(players: [&mut Player; 2], opening: &Opening, pace: &Pace, usage: &mut [Usage; 2]) -> Result<Outcome, String> {
     let [white, black] = players;
-    let mut history = vec![Position::START];
-    let mut command = String::from("position startpos moves");
-    for &m in opening {
+    let mut history = vec![opening.start];
+    let mut command = match opening.start {
+        Position::START => String::from("position startpos moves"),
+        start => format!("position fen {start} moves"),
+    };
+    for &m in &opening.moves {
         let p = history[history.len() - 1];
         command.push_str(&format!(" {}", p.move_text(m)));
         history.push(p.make(m));
@@ -319,26 +346,158 @@ fn random(state: &mut u64) -> u64 {
     z ^ z >> 31
 }
 
-/// A random opening that a short search considers playable for both sides.
-fn opening(judge: &mut Engine, plies: usize, bias: i32, seed: &mut u64) -> Vec<Move> {
-    loop {
-        let mut p = Position::START;
-        let mut moves = Vec::new();
-        while moves.len() < plies {
-            let legal = p.legal_moves();
-            if legal.is_empty() {
-                break;
-            }
-            let m = legal[random(seed) as usize % legal.len()];
-            moves.push(m);
-            p = p.make(m);
-        }
-        judge.set_position(p, &[]);
-        let info = judge.go(&Limits::depth(9), |_| {});
-        if moves.len() == plies && info.score.abs() <= bias {
-            return moves;
-        }
+/// Where the openings of a match come from, as the report names them.
+const KINDS: [&str; 3] = ["table", "flying", "random"];
+
+#[derive(Clone, PartialEq, Debug)]
+struct Opening {
+    /// Index into [`KINDS`].
+    kind: usize,
+    start: Position,
+    moves: Vec<Move>,
+}
+
+impl Opening {
+    fn end(&self) -> Position {
+        self.moves.iter().fold(self.start, |p, &m| p.make(m))
     }
+
+    /// The same for two openings that lead to the same pair of games: every pair is played with both colours, so a
+    /// position and its mirror image with the other side to move are one.
+    fn key(&self) -> Board {
+        let end = self.end();
+        if end.side == Color::White { end.board } else { end.board.flipped() }
+    }
+}
+
+/// Every position in the text of a file: one a line, or the strings of JSON.
+fn table(text: &str) -> Result<Vec<Opening>, String> {
+    let fields = text.split(['"', '\n']).map(str::trim).filter(|s| s.starts_with("W:") || s.starts_with("B:"));
+    fields.map(|s| Ok(Opening { kind: 0, start: s.parse().map_err(|e| format!("{s}: {e}"))?, moves: Vec::new() })).collect()
+}
+
+/// The first position with one man of each side on another square.
+fn flying(seed: &mut u64) -> Option<Opening> {
+    let mut one_of = |set: u32| {
+        let nth = random(seed) as usize % set.count_ones() as usize;
+        1 << (0..32).filter(|sq| set >> sq & 1 != 0).nth(nth).expect("fewer than there are")
+    };
+    let mut board = Board::START;
+    // Both leave before one of them lands, so each can also take the place of the other.
+    let from: [u32; 2] = [one_of(board.white), one_of(board.black)];
+    board.white ^= from[0];
+    board.black ^= from[1];
+    let white: u32 = one_of(!board.occupied());
+    board.white |= white;
+    let black: u32 = one_of(!board.occupied());
+    board.black |= black;
+    let moved = white != from[0] && black != from[1] && board.is_valid();
+    moved.then_some(Opening { kind: 1, start: Position { board, ..Position::START }, moves: Vec::new() })
+}
+
+fn random_moves(plies: usize, seed: &mut u64) -> Option<Opening> {
+    let mut p = Position::START;
+    let mut moves = Vec::new();
+    while moves.len() < plies {
+        let legal = p.legal_moves();
+        if legal.is_empty() {
+            return None;
+        }
+        let m = legal[random(seed) as usize % legal.len()];
+        moves.push(m);
+        p = p.make(m);
+    }
+    Some(Opening { kind: 2, start: Position::START, moves })
+}
+
+/// `count` new openings from `draw` that a short search considers playable for
+/// both sides. None ends in a position that is in `seen`, because with a fixed
+/// number of nodes the games from it are copies: they say nothing new, and the
+/// margin counts them. The seed alone decides the list, and a longer one begins
+/// with the shorter. It is made before the first game, so that too few are
+/// noticed in time.
+fn openings(
+    count: usize,
+    bias: i32,
+    mut seed: u64,
+    workers: usize,
+    seen: &mut HashSet<Board>,
+    draw: impl Fn(&mut u64) -> Option<Opening>,
+) -> Result<Vec<Opening>, String> {
+    /// So many draws in a row to nothing new mean that there is no more.
+    const TRIES: usize = 10_000;
+    let judge = |_| Engine::new(&Options { hash_kb: 2 << 10, ..Default::default() });
+    let mut judges = (0..workers).map(judge).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+    let (mut lines, mut tries) = (Vec::new(), 0);
+    while lines.len() < count && tries < TRIES {
+        let mut new = Vec::new();
+        while new.len() < 16 * workers && tries < TRIES {
+            tries += 1;
+            if let Some(line) = draw(&mut seed)
+                && seen.insert(line.key())
+            {
+                tries = 0;
+                new.push((line, false));
+            }
+        }
+        std::thread::scope(|scope| {
+            for (judge, part) in judges.iter_mut().zip(new.chunks_mut(16)) {
+                scope.spawn(move || {
+                    for (line, level) in part {
+                        judge.new_game();
+                        judge.set_position(line.end(), &[]);
+                        *level = judge.go(&Limits::depth(9), |_| {}).score.abs() <= bias;
+                    }
+                });
+            }
+        });
+        lines.extend(new.into_iter().filter(|(_, level)| *level).map(|(line, _)| line));
+    }
+    if lines.len() < count {
+        return Err(format!("too few openings: {count} are needed, and there are only {} within {bias} points", lines.len()));
+    }
+    lines.truncate(count);
+    Ok(lines)
+}
+
+/// All openings of the match, those to be skipped among them.
+fn all_openings(c: &Config, count: usize, workers: usize) -> Result<Vec<Opening>, String> {
+    let (mut seen, seed) = (HashSet::new(), c.seed << 32);
+    let by_moves = |count, seen: &mut _| {
+        openings(count, c.opening_bias, seed, workers, seen, |s| random_moves(c.random_plies, s))
+            .map_err(|e| format!("{e} after {} random moves. Raise --random-plies", c.random_plies))
+    };
+    if c.tables.is_empty() && c.flying == 0 && c.random.is_none() {
+        return by_moves(count, &mut seen);
+    }
+    let mut named = Vec::new();
+    for file in &c.tables {
+        let found = std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|text| table(&text));
+        let found = found.map_err(|e| format!("{file}: {e}"))?;
+        if found.is_empty() {
+            return Err(format!("{file}: no position"));
+        }
+        named.extend(found.into_iter().filter(|line| seen.insert(line.key())));
+    }
+    // In another order for every seed, because tables have their entries sorted.
+    let mut s = !seed;
+    for i in (1..named.len()).rev() {
+        named.swap(i, random(&mut s) as usize % (i + 1));
+    }
+    let flying = openings(c.flying, c.opening_bias, seed ^ 1 << 31, workers, &mut seen, flying)
+        .map_err(|e| format!("{e} for --flying"))?;
+    let kinds = [named, flying, by_moves(c.random.unwrap_or(0), &mut seen)?];
+    // Every part of the match gets its share of each kind, also when it is stopped early or played in turns.
+    let mut all = Vec::new();
+    for kind in kinds {
+        let of = kind.len() as f64;
+        all.extend(kind.into_iter().enumerate().map(|(i, line)| ((i as f64 + 0.5) / of, line)));
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if all.len() < count {
+        return Err(format!("too few openings: {count} are needed, and --table, --flying and --random name only {}", all.len()));
+    }
+    Ok(all.into_iter().map(|(_, line)| line).collect())
 }
 
 /// Results of game pairs from the first engine's point of view.
@@ -401,25 +560,30 @@ fn elo_of(points: f64) -> f64 {
     -400.0 * (1.0 / p - 1.0).log10()
 }
 
+impl std::fmt::Display for Score {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (elo, margin) = self.elo();
+        let Score { wins, draws, losses, pairs } = self;
+        let games = wins + draws + losses;
+        write!(f, "{games} games  +{wins} ={draws} -{losses}  pairs {pairs:?}  Elo {elo:+.1} ± {margin:.1}")
+    }
+}
+
+#[derive(Default)]
 struct Tally {
     score: Score,
+    /// The same for each of [`KINDS`].
+    kinds: [Score; 3],
     usage: [Usage; 2],
     faults: u64,
+    /// The keys of the openings.
+    openings: HashSet<Board>,
 }
 
 fn summary(c: &Config, t: &Tally) -> String {
-    let s = &t.score;
-    let (elo, margin) = s.elo();
-    let mut text = format!(
-        "{} games  +{} ={} -{}  pairs {:?}  Elo {elo:+.1} ± {margin:.1}",
-        s.wins + s.draws + s.losses,
-        s.wins,
-        s.draws,
-        s.losses,
-        s.pairs
-    );
+    let mut text = t.score.to_string();
     if let Some((a, b)) = c.sprt {
-        text.push_str(&format!("  LLR {:.2}", s.llr(a, b)));
+        text.push_str(&format!("  LLR {:.2}", t.score.llr(a, b)));
     }
     if t.faults > 0 {
         text.push_str(&format!("  FAULTS {}", t.faults));
@@ -429,10 +593,12 @@ fn summary(c: &Config, t: &Tally) -> String {
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
     let config = parse(args)?;
-    let tally = Mutex::new(Tally { score: Score::default(), usage: Default::default(), faults: 0 });
+    let pairs = config.games.div_ceil(2);
+    let workers = config.concurrency.min(pairs).max(1);
+    let lines = &all_openings(&config, config.skip + pairs, workers)?[config.skip..];
+    let tally = Mutex::new(Tally::default());
     let next = AtomicUsize::new(0);
     let done = AtomicBool::new(false);
-    let pairs = config.games.div_ceil(2);
     // log((1 - 0.05) / 0.05)
     let bound = 19f64.ln();
 
@@ -440,16 +606,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         let cpu = (!config.cpus.is_empty()).then(|| config.cpus[slot % config.cpus.len()].as_str());
         let start = |i: usize| Player::start(&config.commands[i], &config.options[i], cpu);
         let mut engines = [start(0)?, start(1)?];
-        let mut judge = Engine::new(&Options { hash_kb: 2 << 10, ..Default::default() }).map_err(|e| e.to_string())?;
         loop {
             let pair = next.fetch_add(1, Relaxed);
             if pair >= pairs || done.load(Relaxed) {
                 return Ok(());
             }
-            // The opening depends on the pair alone, not on the scheduling.
-            let mut seed = config.seed << 32 ^ pair as u64;
-            judge.new_game();
-            let line = opening(&mut judge, config.random_plies, config.opening_bias, &mut seed);
+            let line = &lines[pair];
             let mut results = [0.0; 2];
             let mut usage = [Usage::default(); 2];
             let mut faults = 0;
@@ -458,7 +620,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 // `by_color[0]` belongs to White.
                 let mut by_color = [Usage::default(); 2];
                 let order = if game == 0 { [first, second] } else { [second, first] };
-                let outcome = play(order, &line, &config.pace, &mut by_color)?;
+                let outcome = play(order, line, &config.pace, &mut by_color)?;
                 *result = if game == 0 { outcome.white } else { 1.0 - outcome.white };
                 for (color, u) in by_color.iter().enumerate() {
                     let total = &mut usage[color ^ game];
@@ -480,7 +642,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             }
             let mut t = tally.lock().expect("no panics while tallying");
             t.score.add_pair(results);
+            t.kinds[line.kind].add_pair(results);
             t.faults += faults;
+            t.openings.insert(line.key());
             for (total, u) in t.usage.iter_mut().zip(usage) {
                 total.moves += u.moves;
                 total.nodes += u.nodes;
@@ -500,12 +664,18 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         }
     };
     std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..config.concurrency.min(pairs)).map(|i| scope.spawn(move || worker(i))).collect();
+        let handles: Vec<_> = (0..workers).map(|i| scope.spawn(move || worker(i))).collect();
         handles.into_iter().try_for_each(|h| h.join().map_err(|_| "a game thread panicked".to_string())?)
     })?;
 
     let t = tally.into_inner().expect("no panics while tallying");
     println!("final: {}", summary(&config, &t));
+    println!("openings: {} different in {} pairs", t.openings.len(), t.score.pairs.iter().sum::<u64>());
+    if !config.tables.is_empty() || config.flying > 0 {
+        for (kind, score) in KINDS.iter().zip(&t.kinds).filter(|(_, score)| score.pairs != [0; 5]) {
+            println!("  {kind}: {score}");
+        }
+    }
     for (i, u) in t.usage.iter().enumerate() {
         let moves = u.moves.max(1);
         println!(
@@ -543,6 +713,39 @@ mod tests {
             score.add_pair([game(), game()]);
         }
         score
+    }
+
+    /// The next part of a match skips what the parts before have played.
+    #[test]
+    fn a_longer_list_of_openings_begins_with_the_shorter() {
+        let list = |count, workers| openings(count, 80, 1 << 32, workers, &mut HashSet::new(), |s| random_moves(10, s)).unwrap();
+        assert!(list(90, 3).starts_with(&list(40, 1)));
+    }
+
+    #[test]
+    fn a_table_is_read_and_a_mirror_image_is_no_new_opening() {
+        let lines = table(include_str!("../../play/openings.json")).unwrap();
+        assert_eq!(lines.len(), 780);
+        let one = |fen: &str| table(fen).unwrap()[0].key();
+        // The same board seen by the other side: a1 is h8 there.
+        assert_eq!(one("W:Wa1,c3:Bh6"), one("B:Wa3:Bh8,f6"));
+        assert_ne!(one("W:Wa1,c3:Bh6"), one("B:Wa1,c3:Bh6"));
+        assert!(table("W:Wa1:Bz9").is_err());
+    }
+
+    #[test]
+    fn one_man_of_each_side_flies() {
+        let (mut seed, mut all) = (1, HashSet::new());
+        for _ in 0..200_000 {
+            let Some(line) = flying(&mut seed) else { continue };
+            let (board, start) = (line.start.board, Board::START);
+            assert!(board.is_valid() && board.kings == 0);
+            for (now, before) in [(board.white, start.white), (board.black, start.black)] {
+                assert_eq!((now.count_ones(), (now & !before).count_ones()), (12, 1));
+            }
+            all.insert(board);
+        }
+        assert_eq!(all.len(), 9664);
     }
 
     #[test]

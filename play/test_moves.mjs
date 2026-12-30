@@ -11,8 +11,8 @@ const world = runInNewContext(source("i18n.js").split("// From here on only for 
   + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(") + "\nconst show = n => { run++; " + page.match(/^ *if\(deep&&n!==deep\.at\).*$/m)[0] + "};"
-  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reached, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
-const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reached, deepen, show, running, set, resume} = world;
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reachedDepth, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reachedDepth, deepen, show, running, set, resume} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // The engine speaks for the side that answers the move, the list for the side that makes it.
@@ -158,7 +158,7 @@ assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefine
 // Only an estimate in men is searched deeper: not the end of the game, not a forced win, not a settled move. "?" and "…" from Prove settle nothing.
 const [, , ra, rb, rc] = d.replies;
 // The depth is said only where a move has less than was asked: here b, once the baseline is 16 again.
-assert.equal(reached(d), ""); set(16); assert.equal(reached(d), "Depth 15–16 of 16"); assert.equal(reached({replies: [ra, rc]}), ""); set(14); assert.equal(reached({}), "");
+assert.equal(reachedDepth(d), ""); set(16); assert.equal(reachedDepth(d), "Depth 15–16 of 16"); assert.equal(reachedDepth({replies: [ra, rc]}), ""); set(14); assert.equal(reachedDepth({}), "");
 ra.proof = {verdict: "unknown"}; rb.proof = {verdict: "asking"};
 assert.deepEqual(d.replies.map(deepens), [false, false, true, true, true]);
 // The baseline had 1.5 s for each move and a deeper search has more: b, cut short at 15, can still be searched to 16.
@@ -174,7 +174,7 @@ q18["/go a"].answer(deepGo(-40, 18)); await run18;
 assert.deepEqual(asks.slice(n), ["/go a", "/go b", "/go c"]); assert.equal(running(), null);
 // Sorted with the proofs when it ends: b is proved to win and stands above the estimates, whatever its own estimate.
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["b", 15, undefined], ["a", 18, 18], ["c", 17, 18]]);
-assert.equal(reached(d), "Time ran out: depth 17–18 of 18");
+assert.equal(reachedDepth(d), "Time ran out: depth 17–18 of 18");
 // c ended at its limit below 18: the same click asks nothing again.
 n = asks.length; await deepen(d, 18); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 // A failure stops the search, says its cause once, and leaves the button to try again; the next search writes the status anew.

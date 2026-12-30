@@ -31,6 +31,7 @@ pub mod movegen;
 pub mod moves;
 pub mod notation;
 pub mod params;
+mod paths;
 pub mod perft;
 pub mod score;
 mod search;

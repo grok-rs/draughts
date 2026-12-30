@@ -4,6 +4,71 @@ What players, and people who use the engine, the networks or the positions, noti
 the engine is known by its champion and by the commit. What is on `main`, but not on the
 [website](https://shashki-champion-4.vercel.app) yet, stands under "Waiting for the website".
 
+## Waiting for the website
+
+- **Board:** loading the page again keeps the game, with its variations and notes, and the computer goes on if it was its turn. It
+  stays in its tab until *New game* (#86).
+- **Board:** *Take back*, *‹*, the left arrow and *Delete from here* no longer lead one decision too far back while a move is on its
+  way. After a moment the page says that it is sending the move (#87).
+- **Board:** the main page can be played with the keyboard, as Online can: Tab goes through the pieces that can move, Enter picks one
+  up, Escape leads back. For a screen reader the squares have names, and the computer's move is said (#88).
+- **Board:** *Import* and the position editor read positions as other programs write them: squares in numbers and ranges, as in
+  `W:W21-32:B1-12`, small letters, spaces, and either side first. Moves, results and positions may have long dashes, and Cyrillic
+  letters that look like Latin ones (#89).
+- **Board:** the lists of openings are fetched only when *Flying men* or *Opening library* is chosen. If that fails the page says so,
+  and choosing again repairs it; before, the list stayed empty until the page was loaded again (#103).
+- **GIFs** of games are ready in about half the time, on the page and behind a link. They look the same as before (#92).
+- **Website:** three men against a king are played by the network for endings, too, as all other endings of up to five pieces. Such
+  an ending reads as won when it is, and far fewer wins and draws are given away (#94).
+- **Website:** a won position is answered sooner, because the search ends soon after it has found the win (#101).
+
+## 30 December 2026
+
+- **Puzzles:** 3,616 instead of 53, each composed here and proved to have one solution. 709 end in zugzwang, 1,974 begin with a king
+  on the board, and 431 are hard: a rating of 2100 or more, at least 12 pieces, and even sides.
+- **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
+  few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
+  in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
+  strikes.
+- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces 3,611 of the 3,616
+  puzzles, 2,516 before. It proves moves that are given after the position, and no longer denies a solution that it did not find.
+- **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
+  solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
+  On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
+- **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
+- **Engine:** when a piece is given up against a lone king, the five moves until a draw begin again, in games as in the search. So a
+  win that the engine announces there no longer ends as a draw (#95).
+- **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
+  positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** a match of `shashki arena` can also open with the official tables (`--table`) and with flying men (`--flying`). Both
+  are mixed with random moves, and the report tells the score for each kind.
+- **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
+  says so before the first game. Pairs open with 10 random moves instead of 6, and `--skip N` goes on where a match of N pairs has
+  stopped (#80).
+- **Engine:** the network for endings is asked in every ending of up to five pieces, also when both sides weigh the same, as three
+  men and a king do (#94).
+- **Engine:** with endgame tables it no longer gives up lost endings at once, and it tries to win drawn ones. Against a perfect
+  opponent it loses 0.7 half-moves sooner than it must, before 16, and of 300 drawn endings with more material it won 83
+  against a weak one, before 22. The tables still choose the moves that hold and say the score (#79). A program that only
+  asks for the score sets `Options::tables_alone`.
+- **Engine:** a search with a limit of positions or time ends soon after it has found a win, instead of using all of it (#101).
+- **Engine:** a program that asks about both sides of an ending in turn no longer waits while the hash table is emptied, 20 ms a
+  move and more with 256 MB, and `go movetime` keeps its time there (#96).
+- **Engine:** in a library, a search whose report sets the stop flag ends at once. Before, it could go on for 1,024 positions (#81).
+- **Puzzles:** `puzzles` and `prove` refuse options that they do not know, 0 threads and negative minutes, where they used to go on
+  without them. `rate` no longer makes an empty file when there is none, and `join` says when it begins a new collection (#106).
+- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
+- **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
+  time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
+- **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
+  22 beside "Prove" search the moves of the position on the board deeper. A proved win keeps its place when the list is sorted.
+  "Prove" is shown only while exploring.
+
+## 29 December 2026
+
+- **Prove:** more positions are proved, and sooner: with tables of six pieces 368 of 399 positions from games within ten seconds,
+  321 before. The two proofs of a draw run side by side (#33, #77).
+
 ## 28 December 2026
 
 - **Explore:** with `play.py`, four moves of a position are searched at the same time, each by an engine of its own, so the estimates
@@ -21,12 +86,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
 - **Endgame tables:** `shashki tables pack` makes a table file less than a third of its size, and the engine reads it as it is:
   six pieces in 0.75 GB instead of 2.6. Tables of seven pieces can be built too, with 38 GB of memory (#22).
-- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
-- **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
-  time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
-- **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
-  22 beside "Prove" search the moves of the position on the board deeper. A proved win keeps its place when the list is sorted.
-  "Prove" is shown only while exploring.
 
 ## 27 December 2026
 

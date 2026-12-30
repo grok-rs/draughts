@@ -72,9 +72,11 @@ bestmove d4-c5
   Then, if there are any, `moves` and all moves since. Draws by repetition need them.
 - **Moves:** `c3-d4`, and with a colon for a capture: `b6:d4:f6`.
 - **Search:** `go` with `depth`, `nodes`, `movetime`, `wtime` `btime` `winc` `binc` (milliseconds) or `infinite`, which `stop` ends.
+  With `nodes` or a time and no `depth` it also ends once it has looked four half-moves beyond the end of a win that it has found.
   `bestmove none` means that there is no legal move.
 - **Score:** `cp` is not a count of men but a chance: +100 is 73% of the points. `win 9` is a win in at most 9 half-moves,
-  `win -9` a loss. With endgame tables it can also be the way to the next step of a win that the tables know.
+  `win -9` a loss. With endgame tables it can also be the way to the next step of a win that the tables know. In a position
+  that they know the score is theirs. If it is lost or drawn they also say which moves hold, and a search without them picks one.
 - **Result:** `result` answers `*` while the game goes on, and else how it ended.
 - **Errors:** a line that begins with `info string error`. The option or position before it stays.
 - **End:** `quit`, or the end of the input, which also ends a search.

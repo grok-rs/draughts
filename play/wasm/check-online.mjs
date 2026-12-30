@@ -477,6 +477,35 @@ const tests = {
     assert.ok(!JSON.stringify([await w.lobby(), await w.player("Ann"), await w.player("Bob")]).includes(code));
     const ann = await w.player("Ann"); assert.deepEqual([ann.games, ann.rating, ann.friends], [0, 1500, {won: 0, drawn: 0, lost: 1}]); assert.equal((await w.lobby()).totals.games, 1); assert.equal(room.unrated, "private");
   },
+  async "the lobby reads the hall and its rooms at once"(w) {
+    // A process of its own, and which rooms it reads with each command for an answer. All that happens, happens in the other two.
+    let reads, away = false;
+    const s = w.service({store: {...w.store, read: async keys => {
+      if (keys.includes("hall") || keys[0].startsWith("room:")) reads.push(keys.filter(key => key.startsWith("room:")).map(key => key.slice(5)));
+      if (away) throw new Error("no store"); return w.store.read(keys);
+    }}}), look = async (open, live, by = s) => {
+      w.wait(5 * SECOND); reads = []; const hall = await by.lobby();
+      assert.deepEqual([hall.open.map(r => r.code), hall.live.map(r => r.code)], [open, live]); return hall;
+    };
+    await look([], []); assert.deepEqual(reads, [[]]);
+    const {code: game} = await pair(w, "Ann", "Bob", {clock: null}), {code: open} = await w.act("Cid", "create", {clock: null}), {code: hidden} = await w.act("Dan", "create", {private: true, clock: null});
+    await look([open], [game]); assert.deepEqual(reads, [[], [open, game]]); await look([open], [game]); assert.deepEqual(reads, [[open, game]]);
+    // One command, and what has happened in these rooms is in the answer all the same.
+    await w.act("Ann", "move", {code: game, ply: 0, move: "c3-d4"}); const {live: [{last}]} = await look([open], [game]); assert.equal(last, "c3-d4"); assert.equal(reads.length, 1);
+    await w.act("Eve", "join", {code: open}); await look([], [open, game]); assert.equal(reads.length, 1);
+    await w.act("Ann", "resign", {code: game}); await look([], [open]); assert.equal(reads.length, 1); await look([], [open]); assert.deepEqual(reads, [[open]]);
+    // A private game is not even read.
+    await w.act("Fay", "join", {code: hidden}); await look([], [open]); assert.deepEqual(reads, [[open]]);
+    // Only the new room is read again, also when the store was away in between.
+    const {code: next} = await w.act("Gus", "create", {clock: null}); away = true; await assert.rejects(look([], []), /no store/); away = false;
+    await look([next], [open]); assert.deepEqual(reads, [[open], [next]]);
+    // Gus goes away, which ends his room. A process that has not been asked for long says the same as a new one.
+    const old = w.service(); await look([next], [open], old); w.wait(3 * MINUTE); await look([], [open]); await look([], [open]); assert.equal(reads.length, 1);
+    w.wait(HOUR); const {code: rare} = await w.act("Ann", "create", {clock: null}); for (const by of [old, w.service(), s]) await look([rare], [], by);
+    // A room that has lost its record leaves the hall as well.
+    const [text] = await w.store.read(["room:" + rare]); await w.store.swap({["room:" + rare]: text}, {["room:" + rare]: null});
+    await look([], []); assert.ok(!(await w.store.read(["hall"]))[0].includes(rare));
+  },
   async "an invitation that waits"(w) {
     // Ann sends a link, plays a bot, looks for others, and hears from everywhere on the site when her friend has come.
     const {code} = await w.act("Ann", "create", {side: "W", private: true, clock: "5+3"}), told = async () => (await w.act("Ann", "hello", {name: "Ann", where: "bot", rooms: true})).rooms.find(r => r.code === code);
@@ -777,5 +806,6 @@ const costs = {
   bot: await cost("A game against a bot, 58 moves, and some minutes in the room after it", 10.5, tenMinutes("learner", 0)), show: await cost("Two bots, two people watch for five minutes", 5, show(2)),
   lobby: await cost("An hour in the lobby, active, one game running", 60, hour(false, 1)), empty: await cost("An hour in the lobby, active, no games", 60, hour(false, 0)), idle: await cost("An hour in the lobby, untouched, no games", 60, hour(true, 0)),
 };
+assert.ok(costs.lobby.commands <= 1400, "The lobby reads the rooms with a command of their own");
 for (const [name, {commands, calls, requests}] of Object.entries(costs)) console.log(`  ${name}: ${Math.floor(500000 / commands)} a month by Redis, ${Math.floor(1e6 / calls)} by function calls, ${Math.floor(1e6 / requests)} by requests to the CDN`);
 assert.equal(said.length, 0); standIn.close();

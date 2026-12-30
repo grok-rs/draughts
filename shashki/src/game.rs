@@ -85,13 +85,22 @@ fn forced_recapture(p: &Position) -> bool {
     true
 }
 
+fn total(p: &Position) -> u32 {
+    let (w, b, _, _) = material(p);
+    w + b
+}
+
 /// The moves `side` made in the ending the last position is in: the five-move ending if `five`, else three kings
-/// against one.
+/// against one. A capture begins another ending, with moves of its own.
 fn moves_in(history: &[Position], side: Color, five: bool) -> usize {
     let n = history.len();
+    let pieces = total(&history[n - 1]);
     let mut k = 1;
     let mut moves = 0;
-    while k < n && if five { limit(&history[n - 1 - k], side) == 5 } else { three_kings(&history[n - 1 - k], side) } {
+    while k < n
+        && total(&history[n - 1 - k]) == pieces
+        && if five { limit(&history[n - 1 - k], side) == 5 } else { three_kings(&history[n - 1 - k], side) }
+    {
         if history[n - 1 - k].side == side {
             moves += 1;
         }
