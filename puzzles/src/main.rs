@@ -47,6 +47,16 @@ impl Arguments {
     fn number<T: std::str::FromStr>(&self, name: &str, default: T) -> T {
         self.0.get(name).map_or(default, |v| v.parse().unwrap_or_else(|_| fail(&format!("--{name}: not a number: {v}"))))
     }
+    fn threads(&self) -> usize {
+        Some(self.number("threads", 4)).filter(|n| *n > 0).unwrap_or_else(|| fail("--threads 0 would do nothing"))
+    }
+    /// When the time is up that `--minutes` gives from now on.
+    fn end(&self, default: f64) -> Instant {
+        let minutes = self.number("minutes", default);
+        let time = Duration::try_from_secs_f64(60.0 * minutes).ok();
+        time.and_then(|t| Instant::now().checked_add(t))
+            .unwrap_or_else(|| fail(&format!("--minutes {minutes} is no time to run")))
+    }
     fn text(&self, name: &str, default: &str) -> String {
         self.0.get(name).cloned().unwrap_or_else(|| default.into())
     }
@@ -66,16 +76,23 @@ fn fail(why: &str) -> ! {
 
 fn main() {
     let a = Arguments::read();
-    match a.1.first().map(String::as_str) {
-        Some("fill") => fill(&a),
-        Some("join") => join(&a),
-        Some("rate") => rate(&a),
-        Some("harden") => harden(&a),
-        Some("solve") => solve(&a),
+    // Each command with the options that it knows. With another one it does not begin: a run with a mistyped option would look
+    // like the one that was wanted.
+    let command = a.1.first().map_or("", String::as_str);
+    let (run, known): (fn(&Arguments), _) = match command {
+        "fill" => (fill, "minutes threads seed out floor hard quiet network tables types shortest pieces kings"),
+        "join" => (join, "floor ceiling threads tables"),
+        "rate" => (rate, "network"),
+        "harden" => (harden, "minutes threads seed pieces count network tables out"),
+        "solve" => (solve, "network tables"),
         _ => fail(
             "usage: puzzles fill [--minutes 2] [--out FILE] | join COLLECTION PART... | rate FILE | harden FILE... | solve FEN",
         ),
+    };
+    if let Some(name) = a.0.keys().filter(|name| !known.split(' ').any(|k| k == *name)).min() {
+        fail(&format!("{command} has no option --{name}, only --{}", known.replace(' ', ", --")));
     }
+    run(&a);
 }
 
 /// What `fill` is asked for: with no names each type by itself.
@@ -92,7 +109,10 @@ fn goals(names: &str) -> Vec<Types> {
 }
 
 fn fill(a: &Arguments) {
-    let end = Instant::now() + Duration::from_secs_f64(60.0 * a.number("minutes", 2.0));
+    if let Some(word) = a.1.get(1) {
+        fail(&format!("fill takes only options, not `{word}`; its file comes after --out"));
+    }
+    let end = a.end(2.0);
     let names = a.text("types", "");
     let mut goals = goals(&names);
     // Quiet play has its share if everything is wanted, and takes all lives for what only it can make.
@@ -109,17 +129,18 @@ fn fill(a: &Arguments) {
             fail("nothing is left to compose");
         }
     }
-    let order = Order {
-        shortest: a.number("shortest", 3),
-        pieces: a.number("pieces", 0),
-        kings: a.text("kings", "yes") != "no",
-        ..Order::default()
+    let kings = match &*a.text("kings", "yes") {
+        "yes" => true,
+        "no" => false,
+        other => fail(&format!("--kings is yes or no, not {other}")),
     };
+    let order = Order { shortest: a.number("shortest", 3), pieces: a.number("pieces", 0), kings, ..Order::default() };
+    let (threads, seed, floor) = (a.threads() as u64, a.number("seed", 1), a.number("floor", 50));
+    let plan = Plan { end, threads, seed, order, goals, floor, hard, quiet, tables, network: a.network() };
+    // Only now, because it makes the file.
     let out = a.text("out", "new.jsonl");
     let collection = Collection::open(&out).unwrap_or_else(|e| fail(&e));
     let before = collection.puzzles;
-    let (threads, seed, floor) = (a.number("threads", 4), a.number("seed", 1), a.number("floor", 50));
-    let plan = Plan { end, threads, seed, order, goals, floor, hard, quiet, tables, network: a.network() };
     let shelf = puzzles::fill::fill(collection, &plan);
     for (goal, lives) in plan.goals.iter().zip(&shelf.lives) {
         println!("{:>5}  {} ({lives})", shelf.collection.with(*goal), goal.names().collect::<Vec<_>>().join(" + "));
@@ -135,7 +156,7 @@ fn join(a: &Arguments) {
     if let Some(e) = found.iter().find(|e| e.rating.is_none()) {
         fail(&format!("{} has no rating: first `puzzles rate PART --network FILE`", e.id));
     }
-    let (tables, threads, offered) = (a.tables(), a.number("threads", 4), found.len());
+    let (tables, threads, offered) = (a.tables(), a.threads(), found.len());
     let check = |puzzles: &[&Puzzle]| {
         let (next, proofs) = (AtomicUsize::new(0), Mutex::new(vec![None; puzzles.len()]));
         std::thread::scope(|scope| {
@@ -154,6 +175,9 @@ fn join(a: &Arguments) {
         proofs.into_inner().unwrap()
     };
     let before = std::fs::read_to_string(file).map_or(0, |text| text.lines().count());
+    if before == 0 {
+        eprintln!("{file} has no puzzles yet: a new collection begins");
+    }
     let (c, wrong) =
         collection::join(file, found, [a.number("floor", 50), a.number("ceiling", 500)], check).unwrap_or_else(|e| fail(&e));
     for ((_, name), families) in ALL.iter().zip(c.counts) {
@@ -171,6 +195,8 @@ fn join(a: &Arguments) {
 /// Adds the rating to the lines that have none.
 fn rate(a: &Arguments) {
     let [_, file] = &a.1[..] else { fail("rate needs a file") };
+    // `open` would make one.
+    std::fs::metadata(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
     // Not while another program writes to it.
     drop(Collection::open(file).unwrap_or_else(|e| fail(&e)));
     let mut rater = Rater::new(Some(a.network().unwrap_or_else(|| fail("rate needs --network"))));
@@ -187,10 +213,9 @@ fn rate(a: &Arguments) {
 /// Makes puzzles harder for an engine, starting from those in files.
 fn harden(a: &Arguments) {
     let tables = a.tables();
-    let (threads, seed, count): (usize, u64, usize) = (a.number("threads", 4), a.number("seed", 1), a.number("count", 5));
-    let end = Instant::now() + Duration::from_secs_f64(60.0 * a.number("minutes", 10.0));
+    let (threads, seed, count): (usize, u64, usize) = (a.threads(), a.number("seed", 1), a.number("count", 5));
+    let end = a.end(10.0);
     let network = a.network();
-    let mut collection = Collection::open(&a.text("out", "hardest.jsonl")).unwrap_or_else(|e| fail(&e));
     let mut first = Vec::new();
     for file in &a.1[1..] {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
@@ -201,6 +226,7 @@ fn harden(a: &Arguments) {
         }
     }
     let order = Order { pieces: a.number("pieces", 14), hard: true, ..Order::default() };
+    let mut collection = Collection::open(&a.text("out", "hardest.jsonl")).unwrap_or_else(|e| fail(&e));
     let composer = |t: usize, hash_kb: usize| {
         let judge = Judge::new(tables.clone()).with_solvers(network.clone(), hash_kb);
         Composer::new(seed.wrapping_mul(1_000_003) + ((t as u64) << 32), judge, order)
