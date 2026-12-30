@@ -81,10 +81,18 @@ params! {
     /// With at most so many pieces on the board the estimate prunes less.
     /// 24 is always.
     soft_pieces: 0, 0..=24, 4;
+    /// There a node is cut off when the estimate exceeds beta by this much for
+    /// every ply of depth.
+    soft_rfp: 80, 0..=300, 10;
     /// 1: the search of an analysis, which finds sacrifices sooner and plays games
     /// worse (see `search`). It asks the network for endings from every root,
     /// whatever `Options::end_weaker` says.
     analysis: 0, 0..=1, 1;
+    /// After a search limited by nodes alone, so many percent of them more for an
+    /// analysis that may know a better move, and up to two and a half times that to
+    /// check it, see `engine::Second`. 0: none. Where it changes no move, the engine
+    /// plays as without it.
+    second_look: 0, 0..=100, 5;
 }
 
 #[cfg(test)]

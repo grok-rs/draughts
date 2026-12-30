@@ -80,6 +80,12 @@ pub struct Shared<'a> {
     pub nodes: OwnLine<AtomicU64>,
 }
 
+impl<'a> Shared<'a> {
+    pub const fn new(table: &'a Table, tables: Option<&'a Tables>, cancel: Option<&'a AtomicBool>) -> Shared<'a> {
+        Shared { table, tables, cancel, stop: AtomicBool::new(false), nodes: OwnLine(AtomicU64::new(0)) }
+    }
+}
+
 /// Alone on its cache line (two, as they are fetched in pairs): all threads
 /// write it all the time, and would take from each other what is next to it.
 #[repr(align(128))]
@@ -98,6 +104,38 @@ pub struct Memory<E> {
     params: Params,
 }
 
+/// What belongs to one way of searching: `Memory` without the evaluation, which is
+/// the same for all, and without what every search writes anew.
+pub struct Habits {
+    history: Box<History>,
+    lessons: Box<Lessons>,
+    reductions: Box<[[i16; 64]; 64]>,
+    params: Params,
+}
+
+impl Habits {
+    pub fn new(params: Params) -> Habits {
+        let (history, lessons) = (Box::new(History::new()), Box::new(Lessons::new()));
+        Habits { history, lessons, reductions: reductions(&params), params }
+    }
+
+    pub fn forget(&mut self) {
+        *self.history = History::new();
+        *self.lessons = Lessons::new();
+    }
+}
+
+fn reductions(params: &Params) -> Box<[[i16; 64]; 64]> {
+    let mut reductions = Box::new([[0; 64]; 64]);
+    for (depth, row) in reductions.iter_mut().enumerate().skip(1) {
+        for (index, r) in row.iter_mut().enumerate().skip(1) {
+            let growth = (depth as f64).ln() * (index as f64).ln();
+            *r = (params.lmr_base as f64 + params.lmr_slope as f64 * growth) as i16;
+        }
+    }
+    reductions
+}
+
 #[derive(Clone, Copy)]
 struct Line {
     len: usize,
@@ -111,17 +149,11 @@ impl<E> Memory<E> {
     }
 
     pub fn new(eval: E, params: Params) -> Memory<E> {
-        let mut reductions = Box::new([[0; 64]; 64]);
-        for (depth, row) in reductions.iter_mut().enumerate().skip(1) {
-            for (index, r) in row.iter_mut().enumerate().skip(1) {
-                let growth = (depth as f64).ln() * (index as f64).ln();
-                *r = (params.lmr_base as f64 + params.lmr_slope as f64 * growth) as i16;
-            }
-        }
+        let Habits { history, lessons, reductions, params } = Habits::new(params);
         Memory {
             eval,
-            history: Box::new(History::new()),
-            lessons: Box::new(Lessons::new()),
+            history,
+            lessons,
             killers: [[Move::NONE; 2]; MAX_PLY],
             path: Box::new([Board { white: 0, black: 0, kings: 0 }; GAME_TAIL + MAX_PLY + 1]),
             pv: Box::new([Line { len: 0, moves: [Move::NONE; MAX_PLY] }; MAX_PLY + 1]),
@@ -133,6 +165,14 @@ impl<E> Memory<E> {
     pub fn forget(&mut self) {
         *self.history = History::new();
         *self.lessons = Lessons::new();
+    }
+
+    /// Another way of searching takes over, and the way until now waits in `habits`.
+    pub fn exchange(&mut self, habits: &mut Habits) {
+        core::mem::swap(&mut self.history, &mut habits.history);
+        core::mem::swap(&mut self.lessons, &mut habits.lessons);
+        core::mem::swap(&mut self.reductions, &mut habits.reductions);
+        core::mem::swap(&mut self.params, &mut habits.params);
     }
 }
 
@@ -194,8 +234,8 @@ impl History {
 /// How a search limited by nodes spends them (`Params::pace`). A move that has
 /// stayed the best for some depths with a steady score is played early; an
 /// unclear one gets more. Together about as many nodes as without.
-struct Pace {
-    /// The nodes of a usual search.
+pub struct Pace {
+    /// `Pace::usual`.
     usual: u64,
     /// For how many depths the best move has been the same.
     kept: u32,
@@ -204,8 +244,13 @@ struct Pace {
 }
 
 impl Pace {
+    /// The nodes of a usual search with this limit.
+    pub const fn usual(nodes: u64) -> u64 {
+        nodes / 10 * 11
+    }
+
     fn new(nodes: u64) -> Pace {
-        Pace { usual: nodes / 10 * 11, kept: 0, last: Move::NONE, score: 0 }
+        Pace { usual: Pace::usual(nodes), kept: 0, last: Move::NONE, score: 0 }
     }
 
     /// After a depth: the nodes allowed from now on, 0 to stop here.
@@ -358,6 +403,9 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
     /// Looks at what the root, `S` to move, asks of the search.
     fn begin<S: Side>(&mut self, root: &Board) {
         self.memory.eval.begin::<S>(root);
+        if self.analysing {
+            self.memory.eval.everywhere();
+        }
         self.white = S::WHITE;
         self.stubborn = self.memory.eval.stubborn::<S>(root);
         let measured = self.memory.eval.measured(root);
@@ -598,7 +646,7 @@ impl<'a, E: Evaluator> Searcher<'a, E> {
         let mut estimate = 0;
         let p = &self.memory.params;
         let (rfp_margin, futility_base, futility_slope, probcut_depth) = if b.piece_count() as i32 <= p.soft_pieces {
-            (80, 150, 120, i32::MAX)
+            (p.soft_rfp, 150, 120, i32::MAX)
         } else {
             (p.rfp_margin, p.futility_base, p.futility_slope, p.probcut_depth)
         };

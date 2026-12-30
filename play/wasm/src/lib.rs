@@ -365,6 +365,17 @@ mod tests {
         format!("{}\n{}\n{}", p.move_text(info.best().unwrap()), info.depth, info.nodes)
     }
 
+    /// By Sergey Boyko, https://64-100.com/kudesnik-kombinatsiy, after 1.g1-f2 d2-e1. Only 2.c1-b2 wins, and White gives four
+    /// men for one and the new king. With as many nodes as the site takes for a move the engine mostly plays 2.f4-g5, a draw. A
+    /// second look, which the site does not have, finds the win.
+    #[test]
+    fn a_second_look_finds_a_long_sacrifice() {
+        let mut options = champion6();
+        assert!(options.params.set("second_look", 25));
+        let said = found(&options, "W:Wa1,c1,f2,h2,a3,e3,g3,f4,a5:BKe1,h6,a7,c7,e7,g7,b8,h8", 500_000);
+        assert!(said.starts_with("c1-b2\n"), "{said}");
+    }
+
     /// What the server gets for a request.
     fn asked(request: &str, call: impl Fn(usize) -> usize) -> String {
         INPUT.with_borrow_mut(|buf| buf[..request.len()].copy_from_slice(request.as_bytes()));

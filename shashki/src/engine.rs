@@ -11,12 +11,12 @@ use crate::eval::nnue::{Network, Nnue};
 use crate::moves::Move;
 use crate::params::Params;
 use crate::score::{MAX_PLY, WIN, is_decisive};
-use crate::search::{Budget, Memory, OwnLine, RootMove, Shared, Task, held, root_moves, search};
+use crate::search::{Budget, Habits, Iteration, Memory, Pace, RootMove, Shared, Task, held, root_moves, search};
 use crate::tt::Table;
 use std::collections::TryReserveError;
 use std::mem::DropGuard;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// When to stop thinking. Every set limit applies; with none set the search
@@ -229,6 +229,7 @@ pub struct Engine {
     /// What decides whether the network for endings is asked: `Options::who`
     /// and `end_pieces`. `None` without such a network.
     ends: Option<(Who, u32)>,
+    second: Option<Second>,
 }
 
 impl core::fmt::Debug for Engine {
@@ -273,6 +274,7 @@ impl Engine {
             endgame: options.endgame,
             reached: false,
             ends: options.end_network.as_ref().map(|_| (options.who(), options.end_pieces)),
+            second: Second::new(&options.params)?,
         })
     }
 
@@ -283,6 +285,9 @@ impl Engine {
             Threads::Network(t) => t.iter_mut().for_each(Memory::forget),
             Threads::Deep(t) => t.iter_mut().for_each(Memory::forget),
             Threads::Handcrafted(t) => t.iter_mut().for_each(Memory::forget),
+        }
+        if let Some(second) = &mut self.second {
+            second.forget();
         }
     }
 
@@ -368,11 +373,140 @@ impl Engine {
             position: &self.position,
             game: &self.game,
         };
+        let second = self.second.as_mut();
         match &mut self.threads {
-            Threads::Network(t) => job.run(t, start, limits, report),
-            Threads::Deep(t) => job.run(t, start, limits, report),
-            Threads::Handcrafted(t) => job.run(t, start, limits, report),
+            Threads::Network(t) => job.think(t, second, start, limits, report),
+            Threads::Deep(t) => job.think(t, second, start, limits, report),
+            Threads::Handcrafted(t) => job.think(t, second, start, limits, report),
         }
+    }
+}
+
+/// A second look at a position in which the first search sees no win (`Params::second_look`).
+///
+/// A win that begins with a quiet move and gives pieces away looks bad until the search has gone all the way, so its first move
+/// gets no nodes that would show it. An analysis (`Params::analysis`) finds such moves many times sooner, but plays worse
+/// otherwise. So it only proposes: with a share of the nodes it says which move it would play. If that is another one, the
+/// position after it is searched as for a game, where such a win shows soon, and only if that says clearly more than the first
+/// search is the move changed. With champion 6.1, `end_weaker` false, 500,000 nodes and a share of 25% that happened in 2 of 3,000
+/// positions from games where a good move is hard to find, and neither move was worse. Of 64 hidden wins it found about 50 instead of 43. A share of 25% is
+/// too small for 100,000 nodes: the analysis needs about 80,000 for a long sacrifice, as in the test of play/wasm.
+///
+/// It has a table and habits of its own. So as long as it changes no move, the first search finds move after move what it finds without.
+struct Second {
+    /// In percent of the nodes of the first search.
+    share: u64,
+    table: Table,
+    analysis: Habits,
+    /// The first way of searching, for the position after the move.
+    check: Habits,
+}
+
+impl Second {
+    /// A table of 4 MB found hardly more: 21 instead of 20 of 68.
+    const TABLE_KB: usize = 1 << 10;
+    /// With fewer pieces the first search sees enough.
+    const FEWEST: u32 = 8;
+    /// A first search that says so much has found the win.
+    const CLEAR: i32 = 300;
+    /// The check has to say so much more than the first search.
+    const MARGIN: i32 = 60;
+    /// Halfway through, a check that says less than the first search by more than this ends, after a quarter by three times this.
+    const HOPE: i32 = 40;
+
+    fn new(params: &Params) -> Result<Option<Second>, TryReserveError> {
+        if params.second_look == 0 {
+            return Ok(None);
+        }
+        let check = Params { pace: 0, ..params.clone() };
+        // Offers come right after moves that look winning for the other side: they are not to end there.
+        let analysis = Params { analysis: 1, soft_rfp: 120, ..check.clone() };
+        let table = Table::new(Second::TABLE_KB)?;
+        Ok(Some(Second { share: params.second_look as u64, table, analysis: Habits::new(analysis), check: Habits::new(check) }))
+    }
+
+    fn forget(&mut self) {
+        self.table.clear();
+        self.analysis.forget();
+        self.check.forget();
+    }
+
+    /// Whether a position is worth it, after a first search with this result. `nodes` is its limit.
+    fn wanted(job: &Job, info: &Info, nodes: u64) -> bool {
+        let moves = job.position.legal_moves();
+        // A search in doubt has taken many more nodes already. So up to a share of 31% the longest answer takes no longer than
+        // without a second look.
+        moves.len() > 1
+            && !moves[0].is_capture()
+            && job.position.board.piece_count() >= Second::FEWEST
+            && info.score < Second::CLEAR
+            // Where everything loses, no other move holds out longer than the one of the proof.
+            && !is_decisive(info.score)
+            && info.nodes <= Pace::usual(nodes)
+    }
+
+    /// What is to be played after a first search with this result, and all the nodes. `nodes` is the limit.
+    fn look<E: Evaluator>(&mut self, job: &Job, memory: &mut Memory<E>, info: Info, nodes: u64, limits: &Limits) -> Info {
+        let share = nodes / 100 * self.share;
+        let first = info.best();
+        let goal = info.score + Second::MARGIN;
+        let (looked, best) = self.search(job, memory, limits, share, None, |it, spent| {
+            Some(it.best.mv) != first && it.best.score >= goal && spent >= 0.25
+        });
+        let info = Info { nodes: info.nodes + looked, ..info };
+        let Some(best) = best.filter(|best| Some(best.mv) != first) else { return info };
+        let (mut kept, mut said) = (0, Info { score: -WIN, pv: vec![best.mv], ..info.clone() });
+        let (checked, reply) = self.search(job, memory, limits, share / 2 * 5, Some(best.mv), |it, spent| {
+            (said.depth, said.score) = (it.depth + 1, -it.best.score);
+            said.pv.truncate(1);
+            said.pv.extend_from_slice(&it.best.pv);
+            kept = if said.score >= goal { kept + 1 } else { 0 };
+            let hope = if spent >= 0.5 { Second::HOPE } else { 3 * Second::HOPE };
+            spent >= 0.25 && (kept >= 2 || said.score < info.score - hope)
+        });
+        if reply.is_none() {
+            // The move has won.
+            said.score = WIN - 1;
+        }
+        // One that was ended from outside has checked nothing.
+        let ended = limits.stop.as_ref().is_some_and(|stop| stop.load(Relaxed));
+        let info = if said.score >= goal && !ended { said } else { info };
+        Info { nodes: info.nodes + checked, ..info }
+    }
+
+    /// A search of the position, as an analysis, or of the one after the move `after`, as a check, until `enough`, which also gets
+    /// the part of the nodes that is spent. The nodes and the best move.
+    fn search<E: Evaluator>(
+        &mut self,
+        job: &Job,
+        memory: &mut Memory<E>,
+        limits: &Limits,
+        nodes: u64,
+        after: Option<Move>,
+        mut enough: impl FnMut(&Iteration, f64) -> bool,
+    ) -> (u64, Option<RootMove>) {
+        let root = after.map_or(*job.position, |m| job.position.make(m));
+        let game: Vec<Board> = job.game.iter().copied().chain(after.map(|_| job.position.board)).collect();
+        let moves = root.legal_moves();
+        if moves.is_empty() {
+            return (0, None);
+        }
+        // Their scores do not compare.
+        self.table.keep_apart(after.is_some() as u64);
+        self.table.next_age();
+        let habits = if after.is_some() { &mut self.check } else { &mut self.analysis };
+        let shared = Shared::new(&self.table, job.tables, limits.stop.as_deref());
+        let budget = Budget { depth: u32::MAX, nodes: nodes.max(1), soft: None, hard: None };
+        memory.exchange(habits);
+        let task = Task { root: &root, game: &game, moves, first_depth: 1, budget, main: true };
+        let list = search(&shared, memory, task, |it| {
+            // `enough` first: it also keeps what this depth says, and a proof counts more than all before it.
+            if enough(&it, it.nodes as f64 / budget.nodes as f64) || is_decisive(it.best.score) {
+                shared.stop.store(true, Relaxed);
+            }
+        });
+        memory.exchange(habits);
+        (shared.nodes.0.load(Relaxed), list.into_iter().next())
     }
 }
 
@@ -386,6 +520,28 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
+    /// `run`, and a second look where it is wanted.
+    fn think<E: Evaluator + Send>(
+        &self,
+        threads: &mut [Memory<E>],
+        second: Option<&mut Second>,
+        start: Option<Instant>,
+        limits: &Limits,
+        mut report: impl FnMut(&Info),
+    ) -> Info {
+        let mut info = self.run(threads, start, limits, &mut report);
+        // Only a limit of nodes says what a share of the search is, and a second look watches no clock.
+        let Limits { nodes: Some(nodes), depth: None, move_time: None, clock: None, stop, .. } = limits else { return info };
+        let ended = stop.as_ref().is_some_and(|stop| stop.load(Relaxed));
+        if let Some(second) = second.filter(|_| !ended && Second::wanted(self, &info, *nodes)) {
+            info = second.look(self, &mut threads[0], info, *nodes, limits);
+            info.time = start.map_or(Duration::ZERO, |start| start.elapsed());
+            // Also if the move stays: the last report has all the nodes.
+            report(&info);
+        }
+        info
+    }
+
     fn run<E: Evaluator + Send>(
         &self,
         threads: &mut [Memory<E>],
@@ -400,13 +556,7 @@ impl Job<'_> {
             last.score = -WIN;
             return last;
         }
-        let shared = |tables| Shared {
-            table: self.table,
-            tables,
-            cancel: limits.stop.as_deref(),
-            stop: AtomicBool::new(false),
-            nodes: OwnLine(AtomicU64::new(0)),
-        };
+        let shared = |tables| Shared::new(self.table, tables, limits.stop.as_deref());
         let budget = limits.budget(start);
         let (first, helpers) = threads.split_first_mut().expect("at least one thread");
         // The tables count to the next capture or man move and not to the end, so to them all moves of a lost position look
@@ -494,6 +644,108 @@ mod tests {
             }
         }
         results
+    }
+
+    /// The move that an engine with this second look plays, and what it says.
+    fn looked(fen: &str, second_look: i32, nodes: u64) -> (String, Info) {
+        let params = Params { second_look, soft_pieces: 24, ..Default::default() };
+        let mut engine = Engine::new(&Options { params, hash_kb: 4 << 10, ..Default::default() }).unwrap();
+        engine.set_position(fen.parse().unwrap(), &[]);
+        let mut said = vec![];
+        let info = engine.go(&Limits::nodes(nodes), |info| said.push((info.score, info.pv.clone())));
+        if info.nodes > nodes {
+            assert_eq!(said.last(), Some(&(info.score, info.pv.clone())), "{fen}: a second look reports its answer");
+        }
+        (engine.position().move_text(info.best().unwrap()), info)
+    }
+
+    /// Puzzles 487, 557, 2121 and 3277 of the collection. Their first moves are quiet, and pieces are given after them. The check
+    /// proves that they win, and a proof is not lost: it is played and said.
+    #[test]
+    fn a_second_look_plays_a_win_that_it_has_proved() {
+        let mut missed = 0;
+        for (fen, best) in [
+            ("W:Wc1,b2,a3,b6,f6,e7:Bf2,h2,d4,f4,b8,d8,f8", "a3-b4"),
+            ("W:Wa1,b2,e3,b4,g5:Bf4,b6,h6,g7", "b2-a3"),
+            ("W:We1,b2,h2,a3,h4:Bb4,f4,c5,g7", "e1-f2"),
+            ("W:Wa1,c1,e1,g1,f2,f4,e5:Bb2,d2,a3,c3,e3,b4,d4,e7,g7", "e5-d6"),
+        ] {
+            let (first, _) = looked(fen, 0, 20_000);
+            let (second, info) = looked(fen, 50, 20_000);
+            missed += (first != best) as u32;
+            assert!(second == best && info.score > 0 && is_decisive(info.score), "{fen}: {second}, {}", info.score);
+            // All its nodes: a half for the look, and at most two and a half times that for the check.
+            assert!(info.nodes <= 55_000, "{fen}: {} nodes", info.nodes);
+        }
+        assert!(missed > 0, "the first search finds them all, so this shows nothing");
+    }
+
+    /// Where the first search has proved a loss, its move holds out longest, and a second look keeps it.
+    #[test]
+    fn a_second_look_leaves_a_proved_loss_alone() {
+        for fen in [
+            "B:Wa1,c1,e1,g1,d2,h4,f6:Bb2,f2,h2,a3,c3,e3,g3,b4,f4,a5,h6,f8",
+            "B:Wa1,c1,e1,h2,h4,f6:Bb2,d2,f2,a3,c3,e3,g3,b4,d4,a5,f8",
+            "B:Wb2,h2,a3,g3,h4:Bb4,f4,c5,f6",
+        ] {
+            let (first, second) = (looked(fen, 0, 20_000), looked(fen, 50, 20_000));
+            assert!(first.1.score < 0 && is_decisive(first.1.score), "{fen}: {}", first.1.score);
+            assert_eq!((second.0, second.1.score, second.1.nodes), (first.0, first.1.score, first.1.nodes), "{fen}");
+        }
+    }
+
+    /// Until it changes a move, a second look leaves no trace: the first search says the same as in an engine without, move after
+    /// move. With another limit beside that of nodes there is none.
+    #[test]
+    fn a_second_look_leaves_the_first_search_alone() {
+        let network = Arc::new(Network::from_bytes(&random_deep_file(&mut 5, 128, 128)).unwrap());
+        let (mut looked, mut changed) = (0, 0);
+        for (network, end_network) in [(None, None), (Some(network.clone()), Some(network))] {
+            let mut engines = [0, 50].map(|second_look| {
+                let params = Params { second_look, pace: 1, ..Default::default() };
+                let options = Options {
+                    network: network.clone(),
+                    end_network: end_network.clone(),
+                    end_weaker: true,
+                    params,
+                    ..Default::default()
+                };
+                Engine::new(&Options { hash_kb: 1 << 10, endgame: true, ..options }).unwrap()
+            });
+            let nodes = Limits::nodes(6_000);
+            let depth = Limits { depth: Some(8), ..nodes.clone() };
+            let time = Limits { move_time: Some(Duration::from_secs(60)), ..nodes.clone() };
+            let clock = Limits { clock: Some((Duration::from_secs(6_000), Duration::ZERO)), ..nodes.clone() };
+            for (limits, alone) in [(nodes, true), (depth, false), (time, false), (clock, false)] {
+                engines.iter_mut().for_each(Engine::new_game);
+                let (start, mut moves) = (Position::START, vec![]);
+                for _ in 0..60 {
+                    let [without, with] = engines.each_mut().map(|engine| {
+                        engine.set_position(start, &moves);
+                        let mut said = vec![];
+                        let info = engine.go(&limits, |info| said.push((info.depth, info.score, info.nodes, info.pv.clone())));
+                        (info, said)
+                    });
+                    let Some(best) = without.0.best() else { break };
+                    let other = with.0.best() != Some(best);
+                    // What the first search said, and one more line if there was a second look.
+                    let more = with.0.nodes > without.0.nodes;
+                    assert_eq!(with.1[..without.1.len()], without.1);
+                    assert_eq!(with.1.len(), without.1.len() + more as usize);
+                    assert!(!more || with.1.last().unwrap().2 == with.0.nodes);
+                    if !other {
+                        assert_eq!((with.0.depth, with.0.score, &with.0.pv), (without.0.depth, without.0.score, &without.0.pv));
+                    }
+                    changed += other as u32;
+                    // A usual first search, a half for the look, and two and a half times that for the check.
+                    assert!(with.0.nodes <= without.0.nodes.max(6_600 + 3_000 + 7_500), "{} nodes", with.0.nodes);
+                    looked += more as u32;
+                    assert!(alone || with.0.nodes == without.0.nodes);
+                    moves.push(best);
+                }
+            }
+        }
+        assert!(looked > 20 && changed > 0, "{looked} looks, {changed} moves changed");
     }
 
     /// The cache of a deep network changes nothing but the time, with the endgame

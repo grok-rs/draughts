@@ -13,6 +13,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   this takes 10 to 20% more time, and for a few positions several times as much as before.
 - **Engine:** the option `analysis` (0 or 1) switches that search on. It is for looking at positions and not for games, where
   it plays worse, so it is off unless it is asked for.
+- **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
+  of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
+  unless it is asked for.
 
 ## 30 December 2026
 
