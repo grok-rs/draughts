@@ -39,6 +39,7 @@ FILES = {
     "/composer.js": ("composer.js", "text/javascript"),
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
     "/explorer.js": ("explorer.js", "text/javascript"),
+    "/symbols.js": ("symbols.js", "text/javascript"),
     "/explorer.wasm": ("wasm/explorer/target/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/explorer-plain.wasm": ("wasm/explorer/target/plain/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/i18n.js": ("i18n.js", "text/javascript"),

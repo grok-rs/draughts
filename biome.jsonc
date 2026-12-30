@@ -16,8 +16,8 @@
         "noUnusedFunctionParameters": "off",  // a function says what it is given, also when it does not need all of it
         // These are used by another script of the page, or by the server.
         "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
-          "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "TYPES", "Table", "User", "WORDS", "Wish", "ask",
-          "film", "labelOf", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
+          "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "Signs", "TYPES", "Table", "User", "WORDS", "Wish",
+          "ask", "film", "labelOf", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
           "shelves", "still", "translate", "typesLike", "within", "writeCode", "writeGame"
         ]}}}
       },
@@ -45,6 +45,7 @@
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [
       "Board", "LOCALES", "START", "T", "Table", "after", "lang", "translate", "within", "writeGame"
     ]}},
+    {"includes": ["play/explorer.js"], "javascript": {"globals": ["Signs"]}},
     {"includes": ["play/types.js"], "javascript": {"globals": ["T", "WORDS"]}},
     {"includes": ["play/library.js"], "javascript": {"globals": ["T", "TYPES", "WORDS", "nameOf", "named", "pieces", "readPosition"]}},
     {"includes": ["play/puzzles.html", "play/puzzles.js"], "javascript": {"globals": [

@@ -120,8 +120,16 @@ each other. The search is that of `shashki` as WebAssembly, `wasm/explorer`, and
 7.6 MB to load, once. The server has no part in it. No page asks it yet.
 
 A worker hears nothing while it computes. So the search asks every 15 ms whether to go on: Chrome suspends the module for that, and a browser that
-cannot gets the search in slices. Three lines cost about two and a half times the positions of one, all lines six times. The work of one position stays in one worker: workers that
+cannot gets the search in slices. Three lines cost about two and a half times the positions of one, all lines six times. So the moves without a
+line get their exact value from a search that is four half-moves shallower, which takes 1.3 times the positions of three lines alone. The work of one position stays in one worker: workers that
 share out the first moves are no faster, and memory that they share needs a standard library of Rust that is built for it.
+
+The worker also looks through a whole game, in rounds that go deeper and deeper: on a laptop 60 positions reached depth 8 in a second, 13 in 7
+and 16 in 23. Positions where something may still change come first. When somebody looks at a position the game waits, and the answer begins
+after some 25 ms, or 100 in slices, with what the game has found there. The worker keeps what it knows of the last 1,000 positions.
+
+The numbers are those of the page for playing, on the scale of the engine: chances, not men. What a move is worth in points, and which sign it
+gets (!!, !, ? or ??), is in [`symbols.js`](symbols.js).
 
 `python3 play/wasm/build.py` makes both modules, for `play.py` as well. `node play/wasm/check-explorer.mjs` tests the worker of the built site.
 
@@ -234,6 +242,7 @@ node play/wasm/check-explorer.mjs
 node play/test_online.mjs
 node play/test_words.mjs
 node play/test_puzzles.mjs
+node play/test_symbols.mjs
 ```
 
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
