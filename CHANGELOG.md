@@ -24,6 +24,8 @@ Nothing at the moment.
 - **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** a match of `shashki arena` can also open with the official tables (`--table`) and with flying men (`--flying`). Both
+  are mixed with random moves, and the report tells the score for each kind.
 - **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
   says so before the first game. Pairs open with 10 random moves instead of 6, and `--skip N` goes on where a match of N pairs has
   stopped (#80).
