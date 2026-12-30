@@ -149,7 +149,7 @@ def test_export_reads_back_as_trained(tmp_path):
     exact = designs.values(paths[0].with_suffix(".design.npz"), r, rounded=False)
     rounded = designs.values(paths[0].with_suffix(".design.npz"), r)
     assert np.abs(exact - expected[0]).max() <= 1.01
-    assert np.abs(rounded - expected[0]).mean() < 7
+    assert np.abs(rounded - expected[0]).mean() < 25  # the weights by case are still smaller than a step of its integers
     # The twin's file is what harness.export makes of its weights.
     columns, bias, output, output_bias = (w[1].detach().numpy() for w in group.average[:4])
     harness.export(tmp_path / "plain.bin", columns, bias[0], output.T.reshape(6, 2, 64), output_bias[0])
@@ -157,9 +157,7 @@ def test_export_reads_back_as_trained(tmp_path):
     if SELFPLAY.is_file():
         r.tofile(tmp_path / "positions")
         engine = harness.evaluations(SELFPLAY, paths[0], tmp_path / "positions")
-        # The engine rounds the output weights of the bucket and of the centre each by itself and adds them,
-        # `designs.values` adds and then rounds: up to about ten points apart. With weights on the grid they agree.
-        assert np.abs(rounded - engine).mean() < 20
+        assert np.abs(rounded - engine).max() <= 1
         names = ["", "", "", "", *group.names]
         with torch.no_grad():
             for i in (2, names.index("centre")):

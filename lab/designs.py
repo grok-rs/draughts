@@ -196,12 +196,24 @@ def by_case(hidden, weights, cases, held, rows):
 def forward(plan, weights, views, k, rounded=False):
     """Outputs of all members, (members, batch), for `views`, (2 * batch, INPUTS), own views first.
 
-    `rounded`: with the integers of an engine. The ceiling is never rounded.
+    `rounded`: with the integers of the engine, for the designs it can play to the last one. The gradient passes as if there
+    were none, so a network can learn with them. The ceiling is never rounded.
     """
     import torch
 
-    step = (lambda x, q: (x * q).round() / q) if rounded else (lambda x, q: x)
-    down = (lambda x, q: (x * q + 1e-3).floor() / q) if rounded else (lambda x, q: x)
+    through = lambda x, whole: whole.detach() + (x - x.detach())  # the value of `whole`, the gradient of `x`
+    step = (lambda x, q: through(x, (x * q).round() / q)) if rounded else (lambda x, q: x)
+    down = (lambda x, q: through(x, (x * q + 1e-3).floor() / q)) if rounded else (lambda x, q: x)
+
+    def byte(x):
+        """`byte` of deep.rs: what enters the first layer behind the accumulators."""
+        return through(x, (((x * harness.QA**2).round() + 7) * 254 / 2**16).floor() / Q_IN) if rounded else x
+
+    def squared(x):
+        """The first half of `activate` in deep.rs. The squares need more digits than a float has."""
+        t = (x.double() * (4 * Q_IN * Q_WEIGHT)).round()
+        return through(x**2, ((((t * t / 2**16).floor() + 1) * (129 * 4)) / 2**16).floor().float() / Q_IN) if rounded else x**2
+
     names = ["columns", "bias", "output", "output bias", *extras_names(plan)]
     w = dict(zip(names, weights, strict=True))
     own = views[: len(views) // 2]
@@ -217,13 +229,11 @@ def forward(plan, weights, views, k, rounded=False):
     if plan["centre"]:
         enemy = own[:, 64:96] + own[:, 96:128]
         held = (enemy[:, CENTRE].long() * torch.tensor([2**i for i in range(len(CENTRE))], device=views.device)).sum(1)
-        if rounded:  # an engine adds both weights first and rounds once
-            both = step(w["output"][:, :, choice] + w["centre"][:, :, held], harness.QB)
-            result = (hidden * both.transpose(1, 2)).sum(2) + step(w["output bias"], harness.QA * harness.QB)[:, 0, choice]
-            result = result + step(w["centre bias"], harness.QA * harness.QB)[:, 0, held]
-        else:
-            more, *before_centre = by_case(hidden, [w[n] for n in ("centre", "before centre") if n in w], HELD, held, 64)
-            result = result + (more[..., 0].float() + w["centre bias"][:, 0, held])
+        cases = [step(w[n], q) for n, q in (("centre", harness.QB), ("before centre", Q_WEIGHT)) if n in w]
+        more, *before_centre = by_case(hidden, cases[:1] if rounded else cases, HELD, held, 64)
+        if rounded:
+            before_centre = by_case(byte(hidden), cases[1:], HELD, held, 64)
+        result = result + (more[..., 0].float() + step(w["centre bias"], harness.QA * harness.QB)[:, 0, held])
 
     if plan["tables"]:
         # Numbers below 6561 need more than 16 bits, so no matrix product here.
@@ -240,18 +250,14 @@ def forward(plan, weights, views, k, rounded=False):
             vectors = vectors.reshape(members, batch, len(PATCHES), -1).sum(2)
 
     if plan["units"]:
-        units = down(hidden, Q_IN) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
+        units = byte(hidden) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
         units = units.float().unflatten(2, (BUCKETS, -1))
         if plan["tables"] == 2:
             units = units + vectors[:, :, None]
         size = units.shape[3]
         sums = units.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]  # (members, batch, units)
         if plan["centre"]:
-            if rounded:
-                more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))
-                sums = sums + more.gather(2, held[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
-            else:
-                sums = sums + before_centre[0].float()
+            sums = sums + before_centre[0].float()
         units = down(sums.clamp(0, 1), Q_IN)
         # The weights behind them are few: one row for each position is cheap.
         after = step(w["after"], Q_LAST).reshape(members, BUCKETS, -1)[:, k]
@@ -266,7 +272,7 @@ def forward(plan, weights, views, k, rounded=False):
             at = slice(i * BUCKETS * 2 * size, (i + 1) * BUCKETS * 2 * size)
             bias = step(w["stack bias"][:, :, at], Q_IN).reshape(members, BUCKETS, 2 * size)[:, k]
             square_of, line = (torch.cat([sums, sums], 2) + bias).chunk(2, 2)
-            active = down(torch.cat([square_of.clamp(-1, 1) ** 2, line.clamp(0, 1)], 2), Q_IN)
+            active = torch.cat([squared(square_of.clamp(-1, 1)), down(line.clamp(0, 1), Q_IN)], 2)
             end = step(w["end"][:, :, at], Q_LAST).reshape(members, BUCKETS, 2 * size)[:, k]
             result = result + (active * end).sum(2)
 
