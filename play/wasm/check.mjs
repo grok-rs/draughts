@@ -1,5 +1,6 @@
 // Run after build.py. Nothing here needs a deployment or a network connection.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
@@ -84,15 +85,17 @@ for (const nodes of [25000,100000,500000]) {
 }
 console.log('Passed 24 handicap setups and deterministic search at all three node limits.');
 
-// Links to GIFs: a code gives back the position and the moves, and only possible moves make a GIF.
+// Links to GIFs: a code gives back the position and the moves, and only possible moves make a GIF. The last column is the hash of
+// the file: a chat keeps the old one, so when another look is wanted, `writeCode` needs another number.
 const {make} = await import('./target/site/api/gif.mjs'), {writeCode,readCode} = await import('./target/site/private/draw.mjs');
-for (const [below,fen,moves] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8','f6-e7 f8:d6 e5:c7 g3:e5 g5-f6 e5:g7 h6:f8:a3:c1:e3:g1'],
-  ['B','B:WKa1,h2:BKh8,b6,Kd8','b6-a5'], ['W',initial,'c3-b4']]) {
+for (const [below,fen,moves,hash] of [['W','W:Wf4,e5,g5,f6,h6:Bb2,d2,f2,h2,g3,c5,f8','f6-e7 f8:d6 e5:c7 g3:e5 g5-f6 e5:g7 h6:f8:a3:c1:e3:g1','ec36f500d1951b04'],
+  ['B','B:WKa1,h2:BKh8,b6,Kd8','b6-a5','65c52daf131329ee'], ['W',initial,'c3-b4','8ba962887333bd78']]) {
   const list = moves.split(' '), code = writeCode([{fen},...list.map(move => ({move}))],below), read = readCode(code);
   const sort = f => f.split(':').map(s => s.slice(1).split(',').sort().join());
   assert.deepEqual([read.below,sort(read.fen),read.moves],[below,sort(fen),list.map(m => m.replace(/[-:]/g,''))]);
   const gif = Buffer.from(await make(code));
   assert.equal(gif.toString('latin1',0,6),'GIF89a'); assert.equal(gif.at(-1),0x3b);
+  assert.equal(createHash('sha256').update(gif).digest('hex').slice(0,16),hash,'GIFs look different than before');
   assert.deepEqual([gif.readUInt16LE(6),gif.readUInt16LE(8)],[720,786]);
   await assert.rejects(make(code.replace(/-.*/,'-aa')));
   assert.ok(gif.equals(Buffer.from(await make(code.slice(1)))));  // a link from before the number
@@ -108,7 +111,10 @@ for (const [below,fen] of [['W',initial],['W','W:Wb6:Bc7,e7,f4,g3,b4'],['B','B:W
   const [part,full] = [1,2].map(() => { const pen = new Pen(WIDTH*ZOOM,HEIGHT*ZOOM); return {pen,...painter(below,ZOOM,pen)}; });
   let last = null;
   for (const scene of scenes(states)) {
-    part.draw(scene,last ? part.differ(last,scene) : part.whole); full.draw(scene); last = scene;
+    const boxes = last ? part.differ(last,scene) : [part.whole];
+    for (const box of boxes) part.draw(scene,box);
+    if (last) assert.ok(boxes.every(([,top,,down]) => top>=WIDTH*ZOOM || top+down<=WIDTH*ZOOM));  // not all that is between a piece and the words
+    full.draw(scene); last = scene;
     assert.ok(Buffer.from(part.pen.data.buffer).equals(Buffer.from(full.pen.data.buffer)));
   }
 }
