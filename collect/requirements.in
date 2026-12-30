@@ -1,0 +1,5 @@
+# What the job `collect` of collect.yml installs beside its login, in the versions of requirements-colab.txt.
+-c requirements-colab.txt
+kaggle==2.2.6
+numpy==2.5.5
+zstandard==0.26.0

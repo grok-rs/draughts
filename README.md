@@ -62,7 +62,7 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 | | What you get | Needs |
 |---|---|---|
 | [**Play and analyse**](https://shashki-champion-4.vercel.app) | Champion 6 in the browser: openings, handicaps, a position editor, an estimate for every move, games as PDN and GIF. In English, Ukrainian and Russian | nothing |
-| [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 53 combinations to solve, each with one solution | nothing |
+| [**Puzzles**](https://shashki-champion-4.vercel.app/puzzles) | 3,616 combinations in 73 types to solve, each with one solution, with filters and a search | nothing |
 | [**Play online**](https://shashki-champion-4.vercel.app/online) | Games with a friend or a stranger, watching, and nine bots | nothing, not even an account |
 | [**Quickstart on Kaggle**](https://www.kaggle.com/code/dromix/russian-draughts-engine-quickstart) | Ask the engine about positions, solve puzzles, and measure the six champions yourself | a Kaggle account to run it |
 | [**Train from zero on Kaggle**](https://www.kaggle.com/code/dromix/train-a-draughts-network-from-zero) | Your own network, from self-play to its first match, in about half an hour without a GPU | a Kaggle account to run it |
@@ -97,7 +97,7 @@ Champion 6 with both networks, on one thread of a laptop (Intel Core Ultra 7 155
 | **Weighs** | 1.2 MB for the program, after `strip`, and 4.8 MB for each of its two networks |
 | **Is written in** | about 7,000 lines of Rust, without tests and comments |
 | **Knows the moves** | counts all 110,917,189 ways to play the first 11 half-moves in 0.5 s, with the generator that is proved |
-| **Solves puzzles** | finds the first move of 52 of [our 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
+| **Solves puzzles** | finds the first move of 52 of [our first 53](puzzles) in 25,000 positions, the quickest level of the website, and of all 53 in 500,000 |
 
 How these numbers were taken, and how to repeat them: [shashki](shashki#measured).
 
@@ -675,7 +675,7 @@ are written down before it is trained.
 | [lab/endings](lab/endings) | The research on won endings, its exam and every try |
 | [lab/notebooks](lab/notebooks) | The three notebooks on Kaggle |
 | [proofs](proofs) | The rules of the game, and the proofs in Lean 4 and Verus |
-| [puzzles](puzzles) | Composes combinations with one proved solution |
+| [puzzles](puzzles) | Composes combinations and quiet wins, each with one proved solution |
 | [collect](collect) | Keeps the machines playing for the next champion, and counts the positions |
 | [play](play) | The board in the browser, on your own computer or as a website |
 

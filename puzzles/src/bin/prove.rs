@@ -4,35 +4,25 @@
 //! Prints a line of JSON for each position of the file, with a verdict for the side to move: `win`, `loss`, `draw`
 //! or `unknown`, and its `source`. A win or a loss is what the `tables` say, or the `rules` for a side without a
 //! move, or a `search` that ends on them at a depth it finished; the search alone never ends on a draw. A draw is
-//! a `proof` in two parts by `Judge::holds`, that White cannot win and that Black cannot. `checked` says whether
+//! a `proof` in two parts by `Judge::holds`, that White cannot win and that Black cannot; the two run side by
+//! side, so with the search a position takes three threads. `checked` says whether
 //! the two pass a check here without the engine, and is null when there are not both: nothing checks a win or a
 //! loss a second time. Of the game before, only the plies without a capture or a man's move are counted, from the
 //! counter in the FEN, and no other drawing rule.
 //!
 //! `--truth DIR` adds what other tables say, to test proofs found with smaller ones.
 
+use puzzles::position;
 use puzzles::refute::{ATTEMPTS, Judge};
-use puzzles::solve::{moves_of_black, moves_of_white};
+use puzzles::solve::{Boards, moves_of_black, moves_of_white};
 use shashki::board::{Black, White};
 use shashki::egdb::Outcome;
 use shashki::score::is_decisive;
 use shashki::{Board, Color, Engine, Limits, Network, Options, Position, Tables};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-/// That White does not win on `b`. Returns the decisions of Black that the proof took.
-fn white_cannot_win(judge: &mut Judge, b: &Board, white_to_move: bool) -> Option<usize> {
-    if !white_to_move {
-        return judge.holds(b, ATTEMPTS.len());
-    }
-    let mut decisions = 0;
-    for &m in moves_of_white(b).iter() {
-        decisions += judge.holds(&b.make::<White>(m), ATTEMPTS.len())?;
-    }
-    Some(decisions)
-}
 
 /// Whether the tables say that White wins; `None` if they do not have the board.
 fn table_win(tables: &Tables, b: &Board, side: Color) -> Option<bool> {
@@ -43,7 +33,7 @@ fn table_win(tables: &Tables, b: &Board, side: Color) -> Option<bool> {
 /// Checks a proof without the engine and without the code that found it: on every board of `set`, Black to move,
 /// either the tables deny a win of White, or Black has a move after which they deny it or every move of White
 /// leads back into the set. Then White can never leave the set, and nothing in it is lost.
-fn closed(tables: &Tables, set: &HashSet<Board>) -> bool {
+fn closed(tables: &Tables, set: &Boards) -> bool {
     let inside = |b: &Board| set.contains(b) || table_win(tables, b, Color::Black) == Some(false);
     set.iter().all(|b| match table_win(tables, b, Color::Black) {
         Some(win) => !win,
@@ -58,7 +48,7 @@ fn closed(tables: &Tables, set: &HashSet<Board>) -> bool {
 }
 
 /// The same for a whole position: the boards that the proof starts from are inside too.
-fn checked(tables: &Tables, set: &HashSet<Board>, b: &Board, white_to_move: bool) -> bool {
+fn checked(tables: &Tables, set: &Boards, b: &Board, white_to_move: bool) -> bool {
     let inside = |b: &Board| set.contains(b) || table_win(tables, b, Color::Black) == Some(false);
     closed(tables, set) && if white_to_move { moves_of_white(b).iter().all(|&m| inside(&b.make::<White>(m))) } else { inside(b) }
 }
@@ -88,22 +78,27 @@ fn engine(tables: &Arc<Tables>, network: &Option<Arc<Network>>, endings: &Option
     Engine::new(&search).expect("memory for the search")
 }
 
-/// The two proofs of a draw, the second only after the first: the decisions of each, and whether the two pass the
-/// check. Without both there is no claim to check.
+/// The two proofs of a draw: the boards of each, and whether the two pass the check. Without both there is no claim
+/// to check. The two run side by side, each with a judge of its own and all the time until `end`: one proves nothing
+/// that the other can use, and a share of the time for each made the answer depend on how the time was split.
 fn neither_wins(
-    judge: &mut Judge,
+    judges: &mut [Judge; 2],
     tables: &Tables,
     b: &Board,
     white: bool,
-    half: Instant,
     end: Instant,
 ) -> (Option<usize>, Option<usize>, Option<bool>) {
-    judge.deadline = Some(half);
-    let first = white_cannot_win(judge, b, white);
-    judge.deadline = Some(end);
-    let second = first.and_then(|_| white_cannot_win(judge, &b.flipped(), !white));
+    let side = |white| if white { Color::White } else { Color::Black };
+    let [one, other] = judges;
+    one.prover.deadline = Some(end);
+    other.prover.deadline = Some(end);
+    let flipped = b.flipped();
+    let (first, second) = std::thread::scope(|pair| {
+        let second = pair.spawn(|| other.holds(&position(&flipped, side(!white)), ATTEMPTS.len()));
+        (one.holds(&position(b, side(white)), ATTEMPTS.len()), second.join().expect("a proof"))
+    });
     let passes =
-        second.map(|_| checked(tables, judge.proved(), b, white) && checked(tables, judge.proved(), &b.flipped(), !white));
+        first.and(second).map(|_| checked(tables, one.proved(), b, white) && checked(tables, other.proved(), &flipped, !white));
     (first, second, passes)
 }
 
@@ -119,9 +114,9 @@ struct Answer {
     passes: Option<bool>,
 }
 
-fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, limit: Duration) -> Answer {
+fn answer(engine: &mut Engine, judges: &mut [Judge; 2], tables: &Tables, p: Position, limit: Duration) -> Answer {
     let start = Instant::now();
-    judge.forget();
+    judges.iter_mut().for_each(Judge::forget);
     let plain = |verdict, source| Answer { verdict, source, best: String::new(), first: None, second: None, passes: None };
     if let Some(outcome) = tables.outcome(&p) {
         return plain(word(outcome), "tables");
@@ -133,7 +128,7 @@ fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, 
     // The search cannot end on a draw and the draw proof cannot end on a win, so they run side by side and the one
     // that settles the position stops the other.
     let stop = Arc::new(AtomicBool::new(false));
-    judge.stop = stop.clone();
+    judges.iter_mut().for_each(|judge| judge.prover.stop = stop.clone());
     let (settled, (first, second, passes)) = std::thread::scope(|pair| {
         let search = pair.spawn(|| {
             // Here and not before the proofs start, so that clearing the table takes no time from them.
@@ -152,7 +147,7 @@ fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, 
             });
             settled
         });
-        let draw = neither_wins(judge, tables, &p.board, p.side == Color::White, start + limit / 2, start + limit);
+        let draw = neither_wins(judges, tables, &p.board, p.side == Color::White, start + limit);
         if draw.2 == Some(true) {
             stop.store(true, Relaxed);
         }
@@ -171,12 +166,21 @@ fn answer(engine: &mut Engine, judge: &mut Judge, tables: &Tables, p: Position, 
     Answer { verdict, source, best, first, second, passes }
 }
 
+/// The options. With another one it does not begin: an answer from other tables than those that were meant looks the same.
+const KNOWN: [&str; 6] = ["ms", "threads", "network", "endings", "tables", "truth"];
+
+fn fail(why: &str) -> ! {
+    eprintln!("{why}");
+    std::process::exit(2)
+}
+
 fn main() {
     let mut options = HashMap::new();
     let mut files = Vec::new();
     let mut words = std::env::args().skip(1);
     while let Some(w) = words.next() {
         match w.strip_prefix("--") {
+            Some(name) if !KNOWN.contains(&name) => fail(&format!("no option --{name}, only --{}", KNOWN.join(", --"))),
             Some(name) => drop(options.insert(name.to_string(), words.next().expect("a value"))),
             None => files.push(w),
         }
@@ -184,8 +188,11 @@ fn main() {
     let number = |name: &str, default: u64| options.get(name).map_or(default, |v| v.parse().expect("a number"));
     let limit = Duration::from_millis(number("ms", 10_000));
     let threads = number("threads", 1);
-    assert!(threads > 0, "--threads 0 would answer nothing");
-    let text = std::fs::read_to_string(files.first().expect("a file of positions")).expect("a readable file");
+    if threads == 0 {
+        fail("--threads 0 would answer nothing");
+    }
+    let [file] = &files[..] else { fail("prove needs one file of positions") };
+    let text = std::fs::read_to_string(file).expect("a readable file");
     let mut positions = Vec::new();
     let mut unreadable = false;
     for (n, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
@@ -212,12 +219,13 @@ fn main() {
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
-                let mut judge = Judge::new(Some(tables.clone())).with_solvers(network.clone(), 1 << 10);
+                let mut judges: [Judge; 2] =
+                    std::array::from_fn(|_| Judge::new(Some(tables.clone())).with_solvers(network.clone(), 1 << 10));
                 let mut engine = engine(&tables, &network, &endings);
                 while let Some(&p) = positions.get(next.fetch_add(1, Relaxed)) {
                     let start = Instant::now();
                     let Answer { verdict, source, best, first, second, passes } =
-                        answer(&mut engine, &mut judge, &tables, p, limit);
+                        answer(&mut engine, &mut judges, &tables, p, limit);
                     let ms = start.elapsed().as_millis();
                     let known = truth.as_ref().and_then(|t| t.outcome(&p));
                     let _lock = out.lock();
@@ -228,7 +236,7 @@ fn main() {
                         second.is_some(),
                         first.unwrap_or(0) + second.unwrap_or(0),
                         passes.map_or("null".to_string(), |passes| passes.to_string()),
-                        judge.proved().len(),
+                        judges.iter().map(|judge| judge.proved().len()).sum::<usize>(),
                         known.map_or("", word)
                     );
                 }
@@ -261,7 +269,7 @@ mod tests {
         let (_, tables) = tables();
         let p: Position = "W:Wb4,a5,h6,Kf8:Bd4,Kf4,Kg5,a7".parse().unwrap();
         let mut judge = Judge::new(Some(tables.clone()));
-        assert!(white_cannot_win(&mut judge, &p.board, true).is_some());
+        assert!(judge.holds(&p, ATTEMPTS.len()).is_some());
         let set = judge.proved().clone();
         assert!(checked(&tables, &set, &p.board, true));
         let needed: Vec<Board> = set.iter().copied().filter(|b| table_win(&tables, b, Color::Black).is_none()).collect();
@@ -281,7 +289,7 @@ mod tests {
     #[test]
     fn the_verdict_is_what_larger_tables_say() {
         let (small, full) = tables();
-        let mut judge = Judge::new(Some(small.clone()));
+        let mut judges: [Judge; 2] = std::array::from_fn(|_| Judge::new(Some(small.clone())));
         let mut engine = engine(&small, &None, &None);
         for (fen, source) in [
             ("W:WKa1,b4,Kd6:Bh6", "search"),
@@ -296,7 +304,7 @@ mod tests {
         ] {
             let p: Position = fen.parse().unwrap();
             let truth = full.outcome(&p).map_or("loss", word);
-            let a = answer(&mut engine, &mut judge, &small, p, Duration::from_secs(20));
+            let a = answer(&mut engine, &mut judges, &small, p, Duration::from_secs(20));
             assert_eq!((a.verdict, a.source), (truth, source), "{fen}");
             assert_eq!(a.passes, (source == "proof").then_some(true), "{fen}");
             assert_eq!(a.best.is_empty(), source != "search", "{fen}");
@@ -307,41 +315,41 @@ mod tests {
     #[test]
     fn one_proof_is_not_a_draw() {
         let (small, full) = tables();
-        let mut judge = Judge::new(Some(small.clone()));
+        let mut judges: [Judge; 2] = std::array::from_fn(|_| Judge::new(Some(small.clone())));
         for fen in ["B:WKa5:BKa1,b4,a7", "B:WKa5:BKd2,Kf2,c3", "W:WKb8:BKh2,Ke3,Kh8"] {
             let p: Position = fen.parse().unwrap();
             assert_eq!(full.outcome(&p).map(word), Some(if p.side == Color::White { "loss" } else { "win" }));
             let end = Instant::now() + Duration::from_millis(300);
-            let proofs = neither_wins(&mut judge, &small, &p.board, p.side == Color::White, end, end);
+            let proofs = neither_wins(&mut judges, &small, &p.board, p.side == Color::White, end);
             assert!(matches!(proofs, (Some(_), None, None)), "{fen}");
-            // The same from the side of the winner: no proof at all.
+            // The same from the side of the winner: only that the other side cannot win.
             let end = Instant::now() + Duration::from_millis(300);
-            let proofs = neither_wins(&mut judge, &small, &p.board.flipped(), p.side != Color::White, end, end);
-            assert_eq!(proofs, (None, None, None), "{fen}");
+            let proofs = neither_wins(&mut judges, &small, &p.board.flipped(), p.side != Color::White, end);
+            assert!(matches!(proofs, (None, _, None)), "{fen}");
         }
     }
 
-    /// A draw whose proofs take some hundred times the time they get first.
+    /// A draw of which one proof takes many times the time it gets first.
     #[test]
     fn a_proof_cut_short_is_none_and_more_time_finds_it() {
         let (small, _) = tables();
-        let mut judge = Judge::new(Some(small.clone()));
+        let mut judges: [Judge; 2] = std::array::from_fn(|_| Judge::new(Some(small.clone())));
         let p: Position = "W:WKf4,Kh4:BKh2,g7".parse().unwrap();
         let end = Instant::now() + Duration::from_millis(2);
-        let (_, second, passes) = neither_wins(&mut judge, &small, &p.board, true, end, end);
-        assert_eq!((second, passes), (None, None));
+        let (first, _, passes) = neither_wins(&mut judges, &small, &p.board, true, end);
+        assert_eq!((first, passes), (None, None));
         let end = Instant::now() + Duration::from_secs(60);
-        assert_eq!(neither_wins(&mut judge, &small, &p.board, true, end, end).2, Some(true));
+        assert_eq!(neither_wins(&mut judges, &small, &p.board, true, end).2, Some(true));
     }
 
     /// With no time the search returns the score that it starts every move with, which reads as a loss.
     #[test]
     fn a_search_cut_short_proves_nothing() {
         let (small, _) = tables();
-        let mut judge = Judge::new(Some(small.clone()));
+        let mut judges: [Judge; 2] = std::array::from_fn(|_| Judge::new(Some(small.clone())));
         let mut engine = engine(&small, &None, &None);
         let p = "W:Wc1,Ke1,Kf2,Kc3,Ke3,Kd4,f4,Ka5,Kb6,Kc7,Kh8:BKb2,d2,Kg3,Kg5,Kd6,h6,a7,Ke7,Kg7,Kb8".parse().unwrap();
-        assert_eq!(answer(&mut engine, &mut judge, &small, p, Duration::ZERO).verdict, "unknown");
+        assert_eq!(answer(&mut engine, &mut judges, &small, p, Duration::ZERO).verdict, "unknown");
     }
 
     /// White wins with 20 plies played and no longer with 22: a win found with more plies left is not taken with fewer.
@@ -355,12 +363,12 @@ mod tests {
                 return;
             }
         };
-        let mut judge = Judge::new(Some(tables.clone()));
+        let mut judges: [Judge; 2] = std::array::from_fn(|_| Judge::new(Some(tables.clone())));
         let mut engine = engine(&tables, &None, &None);
         // The win gets the time of a slow machine; the false one came at once, so a short limit shows it.
         for (played, verdict, seconds) in [(20, "loss", 20), (22, "unknown", 2)] {
             let p: Position = format!("B:WKa1,Kc1,Ka3:Ba5,c5,d6,Ke7:{played}").parse().unwrap();
-            let a = answer(&mut engine, &mut judge, &tables, p, Duration::from_secs(seconds));
+            let a = answer(&mut engine, &mut judges, &tables, p, Duration::from_secs(seconds));
             assert_eq!(a.verdict, verdict, "{played}");
         }
     }

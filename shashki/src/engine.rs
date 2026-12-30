@@ -212,9 +212,6 @@ pub struct Engine {
     /// What decides whether the network for endings is asked: `Options::who`
     /// and `end_pieces`. `None` without such a network.
     ends: Option<(Who, u32)>,
-    /// Whether the last search was one of the weaker side of an ending, and
-    /// whether it asked the network for endings.
-    mode: (bool, bool),
 }
 
 impl core::fmt::Debug for Engine {
@@ -258,7 +255,6 @@ impl Engine {
             endgame: options.endgame,
             reached: false,
             ends: options.end_network.as_ref().map(|_| (options.who(), options.end_pieces)),
-            mode: (false, false),
         })
     }
 
@@ -326,29 +322,32 @@ impl Engine {
     /// Searches the current position. `report` is called after every
     /// completed depth.
     pub fn go(&mut self, limits: &Limits, report: impl FnMut(&Info)) -> Info {
+        // Before the table is emptied, which can take longer than a short search.
+        let start = now();
         // The set-up counts as won until it is reached. Then the table must
         // forget those scores.
         let reached = self.endgame && self.gated();
-        // So it must when the other network is asked, as their scores do not
-        // compare, and when the search begins to look at every move.
+        // The scores of the two networks do not compare, nor do those of the weaker
+        // side, which looks at every move. Each kind of search has its own, so that
+        // an engine which is asked about both sides in turn remembers both.
         let board = &self.position.board;
         let (weak, asked) = match self.position.side {
             Color::White => (weaker::<White>(board), self.ends.is_some_and(|(who, most)| who.asks::<White>(board, most))),
             Color::Black => (weaker::<Black>(board), self.ends.is_some_and(|(who, most)| who.asks::<Black>(board, most))),
         };
-        let mode = (self.endgame && weak, asked);
-        if reached && !self.reached || mode != self.mode {
+        self.table.keep_apart((self.endgame && weak) as u64 | (asked as u64) << 1);
+        if reached && !self.reached {
             self.table.clear();
         }
         // After the clear: before it, this search would start at another age
         // than without the clear, and the next new game would not empty the table.
         self.table.next_age();
-        (self.reached, self.mode) = (reached, mode);
+        self.reached = reached;
         let job = Job { table: &self.table, tables: self.tables.as_deref(), position: &self.position, game: &self.game };
         match &mut self.threads {
-            Threads::Network(t) => job.run(t, limits, report),
-            Threads::Deep(t) => job.run(t, limits, report),
-            Threads::Handcrafted(t) => job.run(t, limits, report),
+            Threads::Network(t) => job.run(t, start, limits, report),
+            Threads::Deep(t) => job.run(t, start, limits, report),
+            Threads::Handcrafted(t) => job.run(t, start, limits, report),
         }
     }
 }
@@ -362,8 +361,13 @@ struct Job<'a> {
 }
 
 impl Job<'_> {
-    fn run<E: Evaluator + Send>(&self, threads: &mut [Memory<E>], limits: &Limits, mut report: impl FnMut(&Info)) -> Info {
-        let start = now();
+    fn run<E: Evaluator + Send>(
+        &self,
+        threads: &mut [Memory<E>],
+        start: Option<Instant>,
+        limits: &Limits,
+        mut report: impl FnMut(&Info),
+    ) -> Info {
         let elapsed = || start.map_or(Duration::ZERO, |start| start.elapsed());
         let mut last = Info { depth: 0, score: 0, nodes: 0, time: Duration::ZERO, pv: Vec::new() };
         let moves = root_moves(self.position, self.tables);
@@ -660,15 +664,14 @@ mod tests {
         assert_eq!(eval.evaluate::<White>(&kings.board, 0), Scale::default().read(1300));
     }
 
-    /// A new game right after a search that emptied the table itself, on a
-    /// change of mode, still starts with an empty table.
+    /// A new game right after a search that emptied the table itself, with the
+    /// key set-up on the board, still starts with an empty table.
     #[test]
-    fn a_new_game_forgets_a_search_that_changed_the_mode() {
+    fn a_new_game_forgets_a_search_that_emptied_the_table() {
         let options = Options { endgame: true, hash_kb: 1 << 10, ..Default::default() };
         let run = |games| {
             let mut engine = Engine::new(&options).unwrap();
-            // Black is the weaker side.
-            engine.set_position("B:WKa1,Kc1,c3:BKh8,h6".parse().unwrap(), &[]);
+            engine.set_position("B:WKe5,Kf2,c3:BKh8,a3".parse().unwrap(), &[]);
             let mut last = None;
             for _ in 0..games {
                 engine.new_game();
@@ -680,9 +683,47 @@ mod tests {
         assert_eq!(run(2), run(1));
     }
 
+    /// Emptying the table is a part of the time: no memory is written faster than this.
+    #[test]
+    fn the_clock_runs_while_the_table_is_emptied() {
+        let mut engine = Engine::new(&Options { endgame: true, hash_kb: 64 << 10, ..Default::default() }).unwrap();
+        engine.go(&Limits::nodes(1), |_| {});
+        engine.set_position("B:WKe5,Kf2,c3:BKh8,a3".parse().unwrap(), &[]);
+        let time = engine.go(&Limits::nodes(1), |_| {}).time;
+        assert!(time > Duration::from_micros(300), "{time:?}");
+    }
+
+    /// An engine that is asked about both sides of an ending in turn finds nothing of the one
+    /// in a search of the other, and what it knew of a side is still there.
+    #[test]
+    fn each_side_of_an_ending_has_its_own_memory() {
+        let run = |options: &Options, sides: &str| {
+            let mut engine = Engine::new(options).unwrap();
+            let mut last = None;
+            for side in sides.chars() {
+                // Only the table is to go from one search to the next.
+                engine.threads = Engine::new(&Options { hash_kb: 1, ..options.clone() }).unwrap().threads;
+                engine.set_position(format!("{side}:WKa1,Kc1,c3:BKh8,h6").parse().unwrap(), &[]);
+                let info = engine.go(&Limits::depth(8), |_| {});
+                last = Some((info.nodes, info.score, info.pv));
+            }
+            last
+        };
+        let plain = Options { hash_kb: 1 << 10, endgame: true, ..Default::default() };
+        let both = Options { end_network: Some(constant(1300)), end_weaker: true, end_stronger: true, ..plain.clone() };
+        for options in [plain, both] {
+            for (side, turns) in [("W", "WBW"), ("B", "BWB")] {
+                let (first, again) = (run(&options, side), run(&options, &side.repeat(2)));
+                assert_ne!(again, first);
+                assert_eq!(run(&options, turns), again);
+                assert_eq!(run(&options, &turns[1..]), first);
+            }
+        }
+    }
+
     /// With `end_weaker` the network for endings is asked by the weaker side of
-    /// an ending alone: the stronger searches as without it, a new mode in the
-    /// same game starts with an empty table.
+    /// an ending alone: the stronger searches as without it, and finds nothing of
+    /// the other kind of search in the same game.
     #[test]
     fn only_the_weaker_side_asks_the_network_for_endings() {
         let plain = Options { hash_kb: 1 << 10, network: Some(constant(50)), endgame: true, ..Default::default() };

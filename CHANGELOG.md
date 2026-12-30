@@ -6,8 +6,35 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+Nothing at the moment.
+
+## 30 December 2026
+
+- **Puzzles:** 3,616 instead of 53, each composed here and proved to have one solution. 709 end in zugzwang, 1,974 begin with a king
+  on the board, and 431 are hard: a rating of 2100 or more, at least 12 pieces, and even sides.
+- **Puzzles:** the composer tells 74 types of puzzles apart instead of 11, and composes towards those of which there are too
+  few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
+  in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
+  strikes.
+- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces 3,611 of the 3,616
+  puzzles, 2,516 before. It proves moves that are given after the position, and no longer denies a solution that it did not find.
+- **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
+  solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.
+  On a phone "Next" is always in sight and "back" closes the filters, and a lost connection is said in the language of the page.
+- **Board:** when two captures end on the same square, the board asks for the way instead of choosing one, on all pages.
 - **Engine:** the text of a capture by a king always names its landing squares in an order that the rules allow. In rare
   positions with many kings the last two jumps came in the wrong order; the moves themselves were right. Now it is proved.
+- **Engine:** no opening comes twice in a match of `shashki arena`, so its margin is no longer too small. If there are too few, it
+  says so before the first game. Pairs open with 10 random moves instead of 6, and `--skip N` goes on where a match of N pairs has
+  stopped (#80).
+- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
+- **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
+  time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
+
+## 29 December 2026
+
+- **Prove:** more positions are proved, and sooner: with tables of six pieces 368 of 399 positions from games within ten seconds,
+  321 before. The two proofs of a draw run side by side (#33, #77).
 
 ## 28 December 2026
 
@@ -24,9 +51,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   its own, and *Taller* shows sixteen rows instead of eight, or of seven on a touch screen (#17).
 - **Endgame tables:** `shashki tables pack` makes a table file less than a third of its size, and the engine reads it as it is:
   six pieces in 0.75 GB instead of 2.6. Tables of seven pieces can be built too, with 38 GB of memory (#22).
-- **Explore:** with `play.py`, the estimates and the Puzzles page no longer wait until the computer has thought about its move.
-- **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
-  time. A search that needs more than 1.5 s stops earlier. Before, it was what 150 ms found.
 
 ## 27 December 2026
 

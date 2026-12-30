@@ -6,6 +6,7 @@ import {join} from "node:path";
 import {storeFrom} from "../private/store.mjs";
 import {online, Refusal} from "../private/rooms.mjs";
 import * as bots from "../private/bots.mjs";
+import {plain} from "../private/plain.mjs";
 
 // The engine is loaded for the first move, so that the many answers without one do not pay for it.
 let game, list;
@@ -18,13 +19,6 @@ export const engine = {
 const FRESH = {lobby: 3, room: 1, player: 10};  // seconds an answer may be used again for everybody
 const FIELD = {room: ["code", /^[A-HJ-KM-NP-Z2-9]{6}$/, "There is no such room. Games are kept for a week."], player: ["id", /^[0-9a-f]{24}$/, "There is no such player."]};
 const MOST = 4096;
-
-// Every way to write an address has its own place in the cache of the CDN, so only one is answered: `?&`, `?action=1` or %6c
-// would lead past it. Whether Vercel adds `action` to the address that the function sees is not documented; both are fine.
-function plain(url, ...parts) {
-  const [, path, query] = /^([^?]*)\??(.*)$/s.exec(url), given = query ? query.split("&") : [];
-  return !/%|\/\/|.\/$/.test(path) && new Set(given).size === given.length && given.every(part => parts.includes(part));
-}
 
 // The address of the sender, only to count: hashed with a secret and forgotten after minutes. One home has one /64 in IPv6.
 function sender(req, secret) {

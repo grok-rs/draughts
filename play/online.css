@@ -1,7 +1,6 @@
 /* The lobby and the rooms, on top of style.css. Whatever changes with the news has its own place, so nothing moves. */
 .online :focus-visible {outline:3px solid #364426;outline-offset:2px} .online main:focus {outline:none}
 .online [hidden] {display:none!important}
-.online .unseen {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .online h2 {font:bold 20px/1.2 Georgia,serif;margin:0 0 8px} .online h3 {font:bold 16px/1.2 Georgia,serif;margin:0 0 6px}
 .online form {display:grid;gap:10px;margin:0} .online form label,.online .row > * {min-width:0}
 .online button {font:inherit;color:inherit;cursor:pointer}

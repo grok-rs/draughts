@@ -46,6 +46,9 @@ If a player's only move is a capture it is made without a click, unless *Capture
 looking around in the game; *Take back* then leads to the last real decision. The computer answers at once, without a
 search, when it has only one move.
 
+With the keyboard, Tab goes through the pieces that can move, Enter picks one up and leads to where it can go, and Escape leads
+back. A screen reader says these squares, and what the computer played.
+
 *Copy game* copies the game as PDN, with variations and the notes written under *Note for this position*. *Copy board*
 copies only the position. *Import game or board* reads both, and also plain moves, `c3xe5`, `ce5`, `22-18` and captures
 without the squares between. If a capture can be read in two ways, the one is taken with which the rest of the game is
@@ -81,11 +84,26 @@ behind links are written on the server, which has its letters from `wasm/letters
 
 ## Puzzles
 
-`/puzzles` has the [collection](../puzzles) and *Make a new puzzle*. That runs the composer in the browser, in up to four
+`/puzzles` shows an easy puzzle at once, and has a library: puzzles by type, and all of them with filters, a search and an order.
+A puzzle that is solved without help earns a king, with a hint or the solution a man. *Again* finds those with a man. All of this,
+favourites and new puzzles are kept in the browser, by position. Every view has an address: `#41` is a puzzle,
+`#boards?type=lock&level=2,3` a selection and `#12?type=lock` a puzzle of a selection.
+
+[`library.py`](library.py) turns `puzzles/collection.jsonl` and its parts `collection-2.jsonl`, `collection-3.jsonl` and so on, or
+`puzzles/puzzles.json` while there is none of them, into what the page loads from `/library/`: `index.json` with everything that
+filters need, 24 KB for a thousand puzzles after compression, and the solutions in parts of fifty. `play.py` does it when a file has changed, and the website when it is built. With 20,000 puzzles
+that takes two seconds and a search 10 ms. [`library.js`](library.js) reads and searches the index, [`types.js`](types.js) has the
+types and what they mean in all languages, and `puzzles.js` is the page. The server is asked once for each move of White, and once after a wrong one.
+
+*Make a new puzzle* runs the composer in the browser, in up to four
 workers: `wasm/composer` as WebAssembly, without a network or endgame tables. It takes ten seconds, and about half a minute
 or more for puzzles of six moves. Each has a proof that there is no second solution, like those of the collection. To make
-that possible within seconds without tables, only puzzles count in which every other move leaves Black clearly ahead. New
-puzzles are kept in the browser. The local page needs `python3 play/wasm/build.py` once.
+that possible within seconds without tables, only puzzles count in which every other move leaves Black clearly ahead. If the
+module has `types()`, a JSON list of the types that it can aim at, the page asks which one, and `start(seed, shortest, wanted)`
+gets its place in that list, from 1. The local page needs `python3 play/wasm/build.py` once, and only there puzzles get stars.
+
+`node play/test_puzzles.mjs` compares every filter with a plain count, and tests addresses, progress and the search. It fails
+when the crate in `puzzles` has a type without a name and a meaning in `types.js`, and `test_words.mjs` when a language lacks them.
 
 ## Independent checks
 
@@ -193,13 +211,14 @@ python3 play/wasm/check-native.py
 node play/wasm/check-pages.mjs
 node play/test_online.mjs
 node play/test_words.mjs
+node play/test_puzzles.mjs
 ```
 
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:
 `networks.py` puts champion 5 in the place of the second, and `build.py --stand-ins` makes a book of all legal moves. All checks
 work on such a build, and so does `serve.mjs`. It says "(stand-ins)" on the page, and Vercel does not deploy it.
-`check-native.py` compares the module with the same engine built for this machine, and `check-pages.mjs` plays on the pages in
-Chrome or Chromium.
+`check-native.py` tests that the site and every bot have their networks and settings, and compares the module with the same engine
+built for this machine. `check-pages.mjs` plays on the pages in Chrome or Chromium.
 
 The scripts of a page share their names, and [Biome](https://biomejs.dev), which looks for faults in them, reads one file at a time.
 So `biome.jsonc` lists what each file takes from the others, and a new shared name needs its place there. `node play/test_pages.mjs`
