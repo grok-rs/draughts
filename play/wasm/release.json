@@ -13,7 +13,7 @@
     "champion5-plus.bin": "43a2be03ef01df19948848ec2e81ae7cea39885d4e79076c0ffbc54bc5bce355"
   },
   "endings_sha256": "5e5a06b7842cdeb04f2543518130062e77d9be7bfc2af8b27229832cd690e824",
-  "public": "https://huggingface.co/dromix/shashki/resolve/de94df851504f6f319e2a2033ec04d18cd5c782c",
+  "public": "https://huggingface.co/dromix/shashki/resolve/af152e9d9e4f5f8ac741fe999943eebecc7cc1cc",
   "public_names": {
     "web-champion.bin": "champion6.1.bin",
     "web-endings.bin": "champion6-endings.bin",
