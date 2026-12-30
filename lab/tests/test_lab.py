@@ -453,6 +453,14 @@ def test_both_kinds_of_positions_count_the_same_on_the_holdout(tmp_path):
     records[records["visited"] == 0].tofile(tmp_path / "games")
     old = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "games")
     assert old["visited_loss"] is None and old["loss"] == old["game_loss"]
+    # Boards that the tables play change nothing, whatever is said about them.
+    small = harness.piece_counts(records) <= 6
+    assert 0.02 < small.mean() < 0.9 and result["small_loss"] > 0
+    records["score"][small] *= -1
+    records.tofile(tmp_path / "all")
+    again = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "all")
+    assert all(again[k] == result[k] for k in ("loss", "game_loss", "visited_loss", "search_loss", "unit"))
+    assert again["small_loss"] != result["small_loss"]
 
 
 def test_risk_of_a_false_gain_in_loss():

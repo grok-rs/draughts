@@ -554,8 +554,9 @@ Kaggle), new seed against old seed:
 - **The margins are too small.** They are those of `shashki arena`, which then opened with 6 random moves and repeated many of them (#80). For 2,500 pairs
   they should be about 1.7 times as wide, for 1,000 less. The rule was met also then: +8.9 ± 1.9.
 - The gain shrinks with more nodes, from 9 to 3 and from 11 to 5 Elo.
-- On the older benchmark of the lab the best pair is 6% worse than `w512` on positions from games, and still wins. So that number does not
-  tell which network plays better.
+- On the older benchmark of the lab the best pair is 6% worse than `w512` on positions from games, and still wins. The reason is in the 6.6% of them with
+  two to six pieces, which these networks never saw and the tables play. Without them the winner is the better one there, too, so
+  `harness.score` leaves them out since 30 December. Losses from before that day are no longer comparable with new ones.
 - These networks never saw fewer than seven pieces. Without tables they need the lessons on endings first (#46).
 - Not done: positions scored again with 20,000 nodes (`rescore.py`).
 
