@@ -8,7 +8,8 @@
 A session writes `new.jsonl`: the collection, and after it every new puzzle as soon as it is proved, with a name and not
 yet with a number. It works in shifts of half an hour, each with another seed. `shifts.jsonl` has a line for each, written
 before it begins: what stops one costs only that shift, and a session that is started again in the same folder goes on with
-the next. A session that Kaggle ends leaves no output, so it finishes before that.
+the next. `new.jsonl.roots` has the zugzwangs from which quiet play has gone back, so that the next shifts take others. A session
+that Kaggle ends leaves no output, so it finishes before that.
 
 Then `puzzles join puzzles/collection.jsonl new.jsonl --network FILE` proves the puzzles that are wanted once more and takes them into the
 collection.
@@ -57,8 +58,9 @@ def begin(out, given):
     if not new.exists():
         before = next(iter(given.rglob(new.name)), None)
         # A session whose build failed has no shifts.
-        if before and before.with_name(shifts.name).exists():
-            shutil.copyfile(before.with_name(shifts.name), shifts)
+        for file in (shifts, new.with_name(new.name + '.roots')) if before else ():
+            if before.with_name(file.name).exists():
+                shutil.copyfile(before.with_name(file.name), file)
         # Under another name first, so that half a file is never taken for a whole one.
         shutil.copyfile(before or ROOT/'puzzles/collection.jsonl', out/'copy')
         (out/'copy').rename(new)

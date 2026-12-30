@@ -12,6 +12,7 @@ pub mod quiet;
 pub mod random;
 pub mod rating;
 pub mod refute;
+pub mod roots;
 pub mod solve;
 pub mod types;
 pub mod undo;

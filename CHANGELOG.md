@@ -6,7 +6,10 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-Nothing at the moment.
+- **Explore:** on a phone held upright the board and the buttons for going back and forward stay in sight above the possible
+  moves (#91).
+- **Explore:** on the website the estimates of a position come in little more than half the time, with one request instead
+  of two for each move. Stepping through a game quickly no longer comes near the limit of requests (#90).
 
 ## 30 December 2026
 
@@ -31,7 +34,7 @@ Nothing at the moment.
   few: `puzzles fill`, which takes the place of `puzzles compose`. Much of its time goes to a new kind, quiet play that ends
   in zugzwang. Each puzzle has an estimate of how hard it is for people, and with `--hard` it composes fuller and harder
   strikes.
-- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces 3,611 of the 3,616
+- **Puzzles:** `puzzles solve` solves quiet play and hard strikes too: with endgame tables of six pieces all 3,616
   puzzles, 2,516 before. It proves moves that are given after the position, and no longer denies a solution that it did not find.
 - **Puzzles:** a library by type with examples, filters, a search and levels, and an easy puzzle at once for a first visit. A puzzle
   solved without help earns a king, with help a man, and *Again* finds those to repeat. Old links and progress stay.

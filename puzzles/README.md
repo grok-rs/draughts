@@ -62,7 +62,8 @@ Hard strikes:
 
 Quiet play:
 
-1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move.
+1. `zugzwang.rs` finds small zugzwangs in the endgame tables and lets them grow: Black loses because he has to move. Those
+   that quiet play has used before come up again and again, and give little the next time. So the others come first.
 2. `quiet.rs` goes back from there over quiet moves, captures and crownings, as long as no other white move wins and every
    other answer of Black loses. The most promising line goes back next, and each step is proved before the steps that
    come before it are tried. A line that is a puzzle on a full board gets much more time for its proof.
@@ -117,7 +118,10 @@ is the share of the lives of composers for hard strikes: a fifth without `--type
 puzzles only. `--quiet` is the share of the other lives for quiet play: half without `--types`, and with it nothing, half
 or all, as some or all of the types need it. In `--types` a comma separates wishes, and a plus joins types that one puzzle
 has to have together. At the end it lists how many families each type has and, in brackets, how many lives were spent on
-it. The same seed with one thread composes the same puzzles in the same order, and only the clock decides where it stops.
+it. The same seed with one thread composes the same puzzles in the same order from the same files, and only the clock decides
+where it stops. The zugzwangs that quiet play has used are in a file beside the other, with `.roots` after its name, so that
+`fill` begins with others when it goes on. With those of 1,260 gardens in it, quiet play found 90 puzzles that the collection
+did not have, and 45 without it (20 seeds, 27 minutes each way). If the file is lost, only time is lost with it.
 
 `check` judges puzzles from anybody. It needs only the position and the moves, and believes nothing else in the file:
 
@@ -158,11 +162,11 @@ spare piece, is named and left out. It works out all ratings itself, so it needs
 what is in it stays as it is. One program at a time can write to a file.
 
 `solve` looks for the solution of a position and proves it: a strike or, with endgame tables, quiet play until a zugzwang.
-With tables of six pieces it solves 3,611 of the 3,616 puzzles here, most in less than a tenth of a second and the slowest in
-16. The other five it proves when their moves are given: moves after the position are taken for the solution, and only
-proved. With tables of four pieces it solved 162 of 181 (every twentieth puzzle): 141 of 144 strikes and 21 of 37 that end
-in zugzwang. A line without a proof is no more than a guess, and it says so. Where nothing is found there may be a
-solution all the same. Of 300 boards from games nine in ten had an answer within five seconds, and the slowest took 37.
+With tables of six pieces it solves all 3,616 puzzles here, most in less than a tenth of a second and the slowest in six.
+With tables of four pieces it solved 153 of 181 (every twentieth puzzle): 139 of 145 strikes and 14 of 36 that end in
+zugzwang. Moves after the position are taken for the solution, and only proved. A line without a proof is no more than a
+guess, and it says so. Where nothing is found there may be a solution all the same. Of 300 boards from games nine in ten had
+an answer within five seconds, and the slowest took 27.
 
 The `rating` comes from the first look of champion 6 at every move, the pieces given and the answers that Black has
 (`rating.rs`). On 170 puzzles that people had rated by solving them it was wrong by 260 points on average, so take it as

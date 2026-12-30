@@ -6,6 +6,7 @@ use crate::compose::{Composer, Order, Puzzle, STOPPED, Strike, from_corner};
 use crate::random::Random;
 use crate::rating::Rater;
 use crate::refute::{Judge, SHORT};
+use crate::roots::Roots;
 use crate::types::Types;
 use crate::{climb, quiet};
 use shashki::{Network, Tables};
@@ -52,6 +53,7 @@ pub struct Plan {
 /// What the composers share.
 pub struct Shelf {
     pub collection: Collection,
+    roots: Roots,
     /// Lives spent on each goal, and how many of them on hard strikes.
     pub lives: Vec<usize>,
     pub hard: usize,
@@ -249,16 +251,22 @@ impl Worker<'_> {
         for _ in 0..ROOTS {
             // A hard one is welcome also if there is enough of all that it shows.
             let offer = &mut |p: &Puzzle| (self.wants(p, order) || self.is_steep(p)) && (p.proof == 0 || self.keep(p.clone()));
+            let root = composer.roots.last().copied();
             if !composer.next(&late, offer) {
-                return composer.begin(self.seed, &late);
+                let shelf = self.shelf;
+                return composer.begin(self.seed, &|b| shelf.lock().unwrap().roots.visits(b), &late);
+            }
+            // A visit that was cut short does not count.
+            if let Some(root) = root.filter(|_| !late()) {
+                self.shelf.lock().unwrap().roots.visit(&root).expect("the visit can be written");
             }
         }
     }
 }
 
 /// Composes until the time is up. Every puzzle is in the file as soon as it is proved.
-pub fn fill(collection: Collection, plan: &Plan) -> Shelf {
-    let shelf = Mutex::new(Shelf { collection, lives: vec![0; plan.goals.len()], hard: 0, tried: 0 });
+pub fn fill(collection: Collection, roots: Roots, plan: &Plan) -> Shelf {
+    let shelf = Mutex::new(Shelf { collection, roots, lives: vec![0; plan.goals.len()], hard: 0, tried: 0 });
     std::thread::scope(|scope| {
         for t in 0..plan.threads {
             let shelf = &shelf;
@@ -283,19 +291,14 @@ mod tests {
     use crate::solve::replay;
     use shashki::Position;
 
-    /// With as many boards as an ordinary strike has, this one had no proof.
-    #[test]
-    fn a_hard_strike_has_time_for_its_proof() {
-        let Some(tables) = tables(4) else { return };
-        let file = std::env::temp_dir().join(format!("puzzles-{}-hard", std::process::id()));
-        let shelf = Mutex::new(Shelf {
-            collection: Collection::open(file.to_str().unwrap()).unwrap(),
-            lives: vec![0],
-            hard: 0,
-            tried: 0,
-        });
+    /// Runs `test` with a worker that has a file of its own and until `end`.
+    fn with_worker(name: &str, tables: Arc<Tables>, end: Instant, test: impl FnOnce(&mut Worker)) {
+        let file = std::env::temp_dir().join(format!("puzzles-{}-{name}", std::process::id()));
+        let path = file.to_str().unwrap();
+        let (collection, roots) = (Collection::open(path).unwrap(), Roots::beside(path).unwrap());
+        let shelf = Mutex::new(Shelf { collection, roots, lives: vec![0], hard: 0, tried: 0 });
         let plan = Plan {
-            end: Instant::now(),
+            end,
             threads: 1,
             seed: 1,
             order: Order::default(),
@@ -306,23 +309,50 @@ mod tests {
             tables: Some(tables.clone()),
             network: None,
         };
-        let mut worker = Worker {
+        test(&mut Worker {
             plan: &plan,
             shelf: &shelf,
             strikes: Composer::new(1, Judge::new(Some(tables.clone())), plan.order),
-            checker: Checker::new(Some(tables.clone()), PROOF, &SHORT),
+            checker: Checker::new(Some(tables), PROOF, &SHORT),
             calm: None,
             seed: 1,
-        };
-        let board = "W:Wb2,f2,d4,Ke5,c7,g7:Bd2,e3,b4,d6,b8,h8".parse::<Position>().unwrap().board;
-        let line = replay(&board, "f2-g3 h8:f6 d4:f2 d6:f4:h2 f2-g3 h2:f4 b2-a3 b8:d6 a3:c5:e7:g5:e3:c1".split(' ')).unwrap();
-        assert!(worker.checker.whole(&line).is_none());
-        worker.strikes.keep(Puzzle::new(line));
-        let mut back = quiet::Composer::new(tables, None);
-        // It climbs nowhere, and only sets how far Black may be behind.
-        climb::climb(&mut back, &mut worker.strikes, 0, &|| false);
-        worker.keep_steep(&mut back);
-        assert_eq!(shelf.lock().unwrap().collection.puzzles, 1);
-        std::fs::remove_file(file).unwrap();
+        });
+        std::fs::remove_file(path).unwrap();
+        let _ = std::fs::remove_file(format!("{path}.roots"));
+    }
+
+    /// With as many boards as an ordinary strike has, this one had no proof.
+    #[test]
+    fn a_hard_strike_has_time_for_its_proof() {
+        let Some(tables) = tables(4) else { return };
+        with_worker("hard", tables.clone(), Instant::now(), |worker| {
+            let board = "W:Wb2,f2,d4,Ke5,c7,g7:Bd2,e3,b4,d6,b8,h8".parse::<Position>().unwrap().board;
+            let moves = "f2-g3 h8:f6 d4:f2 d6:f4:h2 f2-g3 h2:f4 b2-a3 b8:d6 a3:c5:e7:g5:e3:c1";
+            let line = replay(&board, moves.split(' ')).unwrap();
+            assert!(worker.checker.whole(&line).is_none());
+            worker.strikes.keep(Puzzle::new(line));
+            let mut back = quiet::Composer::new(tables, None);
+            // It climbs nowhere, and only sets how far Black may be behind.
+            climb::climb(&mut back, &mut worker.strikes, 0, &|| false);
+            worker.keep_steep(&mut back);
+            assert_eq!(worker.shelf.lock().unwrap().collection.puzzles, 1);
+        });
+    }
+
+    /// A zugzwang from which it has gone back is noted, if the time was not up, and the next garden does not give it again.
+    #[test]
+    fn visits_are_counted() {
+        let Some(tables) = tables(4) else { return };
+        let root = "B:Wf6:Bh6,h8".parse::<Position>().unwrap().board;
+        let now = Instant::now();
+        for (end, visits) in [(now, 0), (now + std::time::Duration::from_secs(3_600), 1)] {
+            with_worker("visits", tables.clone(), end, |worker| {
+                let mut calm = quiet::Composer::new(tables.clone(), None);
+                calm.roots.push(root);
+                worker.play_quietly(&mut calm, &Order::default());
+                assert_eq!(worker.shelf.lock().unwrap().roots.visits(&root), visits);
+                assert!(!calm.roots.contains(&root) && calm.roots.is_empty() == (visits == 0));
+            });
+        }
     }
 }
