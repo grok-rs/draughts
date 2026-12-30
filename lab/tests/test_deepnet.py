@@ -189,7 +189,7 @@ def test_first_layers_stay_within_what_the_engine_adds():
 
 
 @pytest.mark.parametrize("design", deepnet.CHOICES)
-def test_added_weights_stay_within_8_bits(monkeypatch, design):
+def test_added_weights_stay_within_8_bits(tmp_path, monkeypatch, design):
     """With either training, however far a step goes. What is beyond is lost in the file: clipped, or no file at all."""
     monkeypatch.setattr(harness, "Clock", harness.Clock)  # `load_recipe` replaces it
     theirs = designs.load_recipe(RECIPE, {design: {**designs.DESIGNS[design], "width": 64}})
@@ -202,6 +202,9 @@ def test_added_weights_stay_within_8_bits(monkeypatch, design):
         group.step(0.0, 1)
         largest = {n: w.abs().max().item() * scales[n] for n, w in zip(group.names, group.weights[4:]) if n in scales}
         assert largest == dict.fromkeys(scales, 127)
+        group.average_over(1.0)
+        group.export([tmp_path / "net.bin"])
+        deepnet.engine_file(tmp_path / "net.design.npz", tmp_path / "net.bin")  # would refuse too large output weights
 
 
 def test_what_the_engine_would_refuse_is_not_written(tmp_path):
