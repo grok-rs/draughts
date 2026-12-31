@@ -325,8 +325,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except ConnectionError:
+            pass  # The page hung up just before, or within its question. Nobody reads this, and nothing is wrong.
 
     def local(self):
         """Other websites must not reach the engine through the browser."""

@@ -222,6 +222,16 @@ class PlayTests(unittest.TestCase):
             self.assertEqual(self.engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 20)['move'], 'h8-g7')
         self.assertEqual(sent, ['position', 'isready', 'go', 'stop', 'position', 'isready', 'go'])
 
+    def test_an_answer_to_a_page_that_is_gone_is_no_error(self):
+        question = b'POST /state HTTP/1.1\r\nHost: here\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{"moves":[]}'
+        for sent in (question, question[:-3]):  # hung up while the answer was made, and within the question
+            page, browser = socket.socketpair()
+            self.addCleanup(page.close)
+            browser.sendall(sent)
+            browser.close()
+            # An error would come out here, and in play.py go to the terminal.
+            play.Handler(page, None, mock.Mock(hosts={'here'}, rules=self.engine))
+
     def test_an_estimate_has_its_depth_and_is_the_same_each_time(self):
         ask = self.served()
         estimate = lambda move: ask('/go', {'moves': [move], 'ms': 5000, 'depth': 8, 'nodes': 25000}, 10)[1]
