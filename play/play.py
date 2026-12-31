@@ -16,6 +16,7 @@ import json
 import re
 import select
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -107,15 +108,46 @@ class Engine:
             lines = self.until("moves:")
         return {"result": outcome, "fen": lines[-2], "moves": lines[-1].split()[1:]}
 
-    def go(self, moves, fen, ms, nodes=None, depth=None):
+    def search(self, command, page=None):
+        """The lines of a search. None if `page`, the connection of the page that asks, was closed first: nobody waits for that move,
+        but the next question waits for this engine, so the search is stopped."""
+        if page is None:
+            self.send(command)
+            return self.until("bestmove")
+        left, (over, end) = [], socket.socketpair()
+
+        def watch():
+            if page in select.select([page, over], [], [])[0]:
+                left.append(page)
+                self.send("stop")
+
+        # A thread, and not one select() for the page and the engine: on Windows that knows connections, but not the pipe of a program.
+        watcher = threading.Thread(target=watch)
+        self.send(command)
+        watcher.start()
+        try:
+            # Also a search that is stopped ends with its move. That is read here, so that nothing of it is left for the next question.
+            lines = self.until("bestmove")
+        finally:
+            # The caller holds the lock until the thread has ended: a "stop" after that would end the search of somebody else.
+            # One that comes when the move is already there does nothing.
+            end.close()
+            watcher.join()
+            over.close()
+        return None if left else lines
+
+    def go(self, moves, fen, ms, nodes=None, depth=None, page=None):
+        """The move and what it is worth. None if `page` hung up, see `search`."""
         with self.lock:
             if depth:
                 # What an earlier search left in the table would change the estimate: the same question has to get the same answer.
                 self.send("ucinewgame")
             self.position(moves, fen)
             # With several kings a depth can take very long, and a search that the time ends can end elsewhere each time.
-            self.send(f"go depth {depth} nodes 1000000 movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
-            lines = self.until("bestmove")
+            command = f"go depth {depth} nodes 1000000 movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}"
+            lines = self.search(command, page)
+        if lines is None:
+            return None
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
         if infos:
@@ -342,16 +374,15 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"verdict": verdict}
             elif self.path == "/settle":
                 result = self.server.prover.settle(self.server.rules.state(moves, fen), min(max(int(request["ms"]), 100), 60000), self.connection)
-                # Nobody reads the answer to a page that hung up.
-                if result is None:
-                    return
             elif self.path == "/state":
                 result = self.server.rules.state(moves, fen)
             elif self.path == "/go":
                 result = self.choose(moves,fen,request)
             else:
                 return self.answer(404, "text/plain", b"not found")
-            self.answer(200, "application/json", json.dumps(result).encode())
+            # Nobody reads the answer to a page that hung up during a proof or a search.
+            if result is not None:
+                self.answer(200, "application/json", json.dumps(result).encode())
         except (ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
             self.answer(400, "application/json", json.dumps({"error": str(error)}).encode())
 
@@ -381,7 +412,7 @@ class Handler(BaseHTTPRequestHandler):
         # A short search, an estimate or the answer to a puzzle, does not wait for the thought about a move.
         engine = self.server.estimates if "nodes" in request else self.server.engine
         depth = min(max(int(request["depth"]),1),60) if request.get("depth") else None
-        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),depth=depth)
+        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),depth=depth,page=self.connection)
 
     def log_message(self, *_):
         pass

@@ -108,6 +108,9 @@ let tool="W";         // what a click puts on the board in the position editor: 
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
 let run=0;            // goes up with everything the player does, and what was begun before is then dropped
+let thought=null;     // the question about the computer's move that is out: play.py stops a search whose page hung up
+// The only way to a new run, because the next move of the computer would wait for a thought that goes on for nobody.
+const anew=()=>{thought?.abort();return ++run;};
 let broken=false;     // `auto` went off only because a request failed: also when the page is left, for the browser drops what is on its way
 let sending=0;        // the run of a move that the board shows already and the server has not answered: `node` is the position before it
 // What the code writes on the page is given as a function and kept, so that it can be written again in another language.
@@ -167,7 +170,7 @@ function edit(s){
 }
 function reset(){
   if(busy)return;
-  run++; node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null;
+  anew(); node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null;
   board.setup=[1,2,4].includes(mode())?edit:null;  // in the other modes no square can be chosen
   $("setup").hidden=false; $("game").hidden=$("film").hidden=true; write($("told")); write($("new"),()=>T("Reset setup"));
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
@@ -221,7 +224,7 @@ async function enter(n,id){
 }
 // Shows a position, then plays on by itself until a player has something to decide.
 async function show(n){
-  const id=++run;
+  const id=anew();
   try{
     await enter(n,id);
     while(id===run&&auto&&!over()&&(computer(side())||forced(node))){
@@ -242,12 +245,16 @@ async function show(n){
   }
 }
 async function think(){
-  const about={fen:root,moves:path(node),ms:+$("ms").value,vary:$("vary").checked};
+  const about={fen:root,moves:path(node),ms:+$("ms").value,vary:$("vary").checked}, {signal}=thought=new AbortController();
   if(checked===side()){
-    try{return await ask("/go",{...about,verified:true});}
-    catch{checked=null;write($("proof"),()=>T("The game has left the checked strategy."));}
+    try{return await ask("/go",{...about,verified:true},signal);}
+    catch(err){
+      // Whoever gives the question up has not left the strategy, and may come back to it.
+      if(signal.aborted)throw err;
+      checked=null;write($("proof"),()=>T("The game has left the checked strategy."));
+    }
   }
-  return ask("/go",about);
+  return ask("/go",about,signal);
 }
 // Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
@@ -722,7 +729,7 @@ function shelve(games){
 }
 async function take(i){
   const told=$("told"), game=library[i];
-  if(!editing){run++;auto=false;render();}  // the game waits meanwhile
+  if(!editing){anew();auto=false;render();}  // the game waits meanwhile
   write(told,()=>T("Importing…"));
   try{
     if(!game.node){
@@ -848,7 +855,7 @@ async function fetchTables(){
 const loading=()=>T("The list is still loading.");
 // Waits for the lists, and says whether they are there and nobody has begun something else meanwhile.
 async function listed(){
-  const id=++run;
+  const id=anew();
   if(tables.idf.length)return true;
   say(loading);
   try{await(fetching??=fetchTables());}

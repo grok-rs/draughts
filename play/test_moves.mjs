@@ -172,6 +172,31 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   // Nothing is asked about a position that is only passed, or not explored.
   const passed = position(); on(passed); const quick = evaluate(passed); on(other); await quick; off(); on(other); await evaluate(other); assert.equal(asked.length, 5);
 }
+// The thought of the computer. What drops it hangs up as well, because play.py stops a search only then, and the next move waits for it.
+{
+  const asked = [], said = [];
+  const world = runInNewContext(part("let run=0;", "let broken=") + "let node, broken = false, sending = 0, auto = true, checked = null;\n"
+    + "const root = 'W:Wa1:Bh8', path = n => n.moves, side = () => 'W', over = () => node.over, computer = () => true, forced = () => false, players = () => 'pc', board = {}, wait = async () => {}, load = wait;\n"
+    + "const $ = id => ({id, value: '1000', checked: true}), T = text => text, inWords = T, render = () => {}, cause = err => err.message, write = (el, text) => said.push(el.id + ' ' + text()), say = text => said.push(text());\n"
+    + "const enter = async (n, id) => { if (id === run) node = n; }, child = (n, move) => ({moves: [...n.moves, move], state: {moves: []}, over: true});\n"
+    + part("async function show(n){", "// Longer than the longest") + "\n;({show, anew, check: color => { checked = color; }, now: () => ({node, auto, checked})})",
+    {asked, said, AbortController, performance, ask: (where, about, signal) => new Promise((answer, fail) => { asked.push({where, about: plain(about), signal, answer, fail}); signal?.addEventListener("abort", () => fail(signal.reason)); })});
+  const {show, anew, check, now} = world, at = (...moves) => ({moves, state: {moves: ["a", "b"]}}), gone = () => asked.map(q => q.signal?.aborted);
+  // Going back, Pause and Explore show a position, and that asks anew. The question before is given up, and says nothing on the page.
+  const first = show(at("m")); await turn(); assert.deepEqual(gone(), [false]);
+  const second = show(at()); await first; await turn(); assert.deepEqual(gone(), [true, false]); assert.deepEqual(asked[1].about.moves, []);
+  assert.equal(now().auto, true); assert.deepEqual(said, []);
+  asked[1].answer({move: "a", source: "x"}); await second; assert.deepEqual(plain(now().node.moves), ["a"]); assert.equal(asked.length, 2);
+  // A new game, or another one, asks nothing at once.
+  asked.length = 0; const third = show(at("m")); await turn(); anew(); await third; assert.deepEqual(gone(), [true]); assert.equal(now().auto, true); assert.deepEqual(said, []);
+  // A question about the checked strategy that is given up does not end the strategy, and no search follows it. One that fails does both.
+  asked.length = 0; check("W"); const fourth = show(at("m")); await turn(); assert.equal(asked[0].about.verified, true);
+  const fifth = show(at("m")); await fourth; await turn(); assert.deepEqual(gone(), [true, false]); assert.equal(now().checked, "W"); assert.deepEqual(said, []);
+  asked[1].fail(new Error("Outside verified strategy")); await turn(); assert.equal(now().checked, null); assert.equal(said.length, 1);
+  assert.deepEqual(asked.map(q => q.about.verified), [true, true, undefined]); anew(); await fifth; assert.deepEqual(gone(), [true, true, true]);
+  // Nothing in the page begins a new run without `anew`, or its thought would go on.
+  assert.deepEqual(page.match(/.*(\+\+run\b|\brun\s*(\+\+|\+?=(?!=))).*/g).filter(line => !line.startsWith("let run=0;")), [part("const anew=", "let broken=").trim()]);
+}
 // A request is given up at its limit.
 assert.ok(limits.length && limits.every(l => l.ms === 15000));
 const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
