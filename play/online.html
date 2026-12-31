@@ -43,6 +43,7 @@
     <details id="bot" name="how"><summary>Play a bot</summary><form>
       <label>Bot<select name="bot"></select></label>
       <p class="about"></p>
+      <label>Thinking time of the bot<select name="think"><option value="">Usual</option><option value="1">About 1 second a move</option><option value="2">About 2 seconds a move</option></select></label>
       <div class="row"><label>You play<select name="side"><option value="random">Either side</option><option value="W">White</option><option value="B">Black</option></select></label>
         <label>Time<select name="clock"><option value="" data-note="short">No clock</option><option>3+2</option><option>5+3</option><option>10+5</option><option>15+10</option></select></label></div>
       <label>Start<select name="start"><option value="classic">Classical</option><option value="random">Random opening</option></select></label>
@@ -50,6 +51,7 @@
     </form></details>
     <details id="show" name="how"><summary>Watch two bots</summary><form>
       <div class="row"><label>White<select name="white"></select></label><label>Black<select name="black"></select></label></div>
+      <label>Thinking time<select name="think"><option value="">Usual</option><option value="1">About 1 second a move</option><option value="2">About 2 seconds a move</option></select></label>
       <button class="first">Start their game</button>
     </form></details>
   </aside>

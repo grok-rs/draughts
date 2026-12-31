@@ -41,7 +41,8 @@ pub struct Limits {
     /// already ends the search as soon as there is a move to play.
     pub stop: Option<Arc<AtomicBool>>,
     /// Asked every thousand nodes or so whether to end the search, and told how many nodes it has taken: for a program that nobody
-    /// can reach meanwhile, as in WebAssembly. It can look at a clock of its own, and let others work before it answers.
+    /// can reach meanwhile, as in WebAssembly. It can look at a clock of its own, and let others work before it answers. Once it has
+    /// said yes it should not say no again: a second look (`Params::second_look`) asks, too, before and after.
     pub ask: Option<fn(u64) -> bool>,
 }
 
@@ -556,7 +557,7 @@ impl Second {
             said.score = WIN - 1;
         }
         // One that was ended from outside has checked nothing.
-        let ended = limits.stop.as_ref().is_some_and(|stop| stop.load(Relaxed));
+        let ended = limits.cancel().is_set(info.nodes + checked);
         let info = if said.score >= goal && !ended { said } else { info };
         Info { nodes: info.nodes + checked, ..info }
     }
@@ -617,11 +618,9 @@ impl Job<'_> {
         mut report: impl FnMut(&Info),
     ) -> Info {
         let mut info = self.run(threads, start, limits, &mut report);
-        // Only a limit of nodes says what a share of the search is, and a second look watches no clock, nor does it know what `ask` said.
-        let Limits { nodes: Some(nodes), depth: None, move_time: None, clock: None, ask: None, stop, .. } = limits else {
-            return info;
-        };
-        let ended = stop.as_ref().is_some_and(|stop| stop.load(Relaxed));
+        // Only a limit of nodes says what a share of the search is, and a second look watches no clock but the one behind `ask`.
+        let Limits { nodes: Some(nodes), depth: None, move_time: None, clock: None, .. } = limits else { return info };
+        let ended = limits.cancel().is_set(info.nodes);
         if let Some(second) = second.filter(|_| !ended && Second::wanted(self, &info, *nodes)) {
             info = second.look(self, &mut threads[0], info, *nodes, limits);
             info.time = start.map_or(Duration::ZERO, |start| start.elapsed());
@@ -832,6 +831,24 @@ mod tests {
             assert!(first.1.score < 0 && is_decisive(first.1.score), "{fen}: {}", first.1.score);
             assert_eq!((second.0, second.1.score, second.1.nodes), (first.0, first.1.score, first.1.nodes), "{fen}");
         }
+    }
+
+    /// Whoever answers for the clock (`Limits::ask`) ends all of it: the first search, the look and the check.
+    #[test]
+    fn a_second_look_ends_when_it_is_asked_to() {
+        let fen = "W:Wc1,b2,a3,b6,f6,e7:Bf2,h2,d4,f4,b8,d8,f8";
+        let run = |ask: Option<fn(u64) -> bool>| {
+            let params = Params { second_look: 50, soft_pieces: 24, ..Default::default() };
+            let mut engine = Engine::new(&Options { params, hash_kb: 4 << 10, ..Default::default() }).unwrap();
+            engine.set_position(fen.parse().unwrap(), &[]);
+            let info = engine.go(&Limits { ask, ..Limits::nodes(20_000) }, |_| {});
+            (engine.position().move_text(info.best().unwrap()), info.nodes)
+        };
+        let whole = run(None);
+        assert_eq!(whole.0, "a3-b4");
+        assert_eq!(run(Some(|_| false)), whole, "a clock that says nothing changes nothing");
+        assert!(run(Some(|_| true)).1 <= 2 * 1024, "{:?}", run(Some(|_| true)));
+        assert!(run(Some(|nodes| nodes >= 15_000)).1 <= 17_000, "no second look after the time is over");
     }
 
     /// Until it changes a move, a second look leaves no trace: the first search says the same as in an engine without, move after

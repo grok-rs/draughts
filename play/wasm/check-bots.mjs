@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
-const {game} = await import('./target/site/api/game.mjs'), {bots, think} = await import('./target/site/private/bots.mjs');
+const {game} = await import('./target/site/api/game.mjs'), {bots, think, times} = await import('./target/site/private/bots.mjs');
 const module = new WebAssembly.Module(readFileSync('private/champion.wasm'));
-const fresh = () => new WebAssembly.Instance(module).exports, kept = fresh();
+const fresh = () => new WebAssembly.Instance(module, {host: {now: () => performance.now()}}).exports, kept = fresh();
 // What the engine itself says: `think` the move of a bot, the depth and the nodes it took, `run` what a search with some nodes finds.
-function ask(wasm, name, text, number) {
+function ask(wasm, name, text, ...numbers) {
   const bytes = Buffer.from(text);
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
-  const length = wasm[name](bytes.length, number);
+  const length = wasm[name](bytes.length, ...numbers);
   return length ? Buffer.from(wasm.memory.buffer, wasm.output(), length).toString().split('\n') : null;
 }
-const engine = (fen, bot, wasm = fresh()) => ask(wasm, 'think', fen, bot);
+const engine = (fen, bot, wasm = fresh(), time = 0) => ask(wasm, 'think', fen, bot, time);
 // In the order of BOTS in src/lib.rs, where a test looks at the network of each. The last takes more nodes for a move in doubt.
 const most = {beginner: 60, learner: 600, handmade: 25000, champion1: 25000, champion2: 25000, champion3: 25000, champion4: 25000, champion5: 100000, champion6: 220000};
 assert.deepEqual(bots.map(b => b.id), Object.keys(most), 'A new bot needs its most nodes in the list `most` of check-bots.mjs');
@@ -44,6 +44,22 @@ for (let i = 0; i < 90; i++) {
 }
 // Each has used what it may somewhere: a bot that thinks less than it should is weaker, and nobody would notice.
 for (const {id} of bots) assert.ok(used[id] > .9 * most[id], `${id} looked at ${used[id]} positions at most`);
+
+// Longer: a real move, many more positions than usual, and never much more than twice the time, whatever machine this is. The two
+// weakest stay who they are.
+{
+  const fen = 'W:Wa3,c3,b2,d2,f2,e3,g3,h2:Ba7,b8,c7,d6,e7,f6,h6,g7', {moves} = game('state', {fen, moves: []});
+  for (const [bot, {id, quick}] of bots.entries()) for (const [i, time] of times.entries()) {
+    if (quick) { assert.deepEqual(engine(fen, bot, kept, i + 1), engine(fen, bot, kept), id); continue; }
+    if (i && id !== 'handmade' && id !== 'champion6') continue;  // they take the same way
+    const began = performance.now(), [move, , nodes] = engine(fen, bot, kept, i + 1), took = performance.now() - began;
+    assert.ok(moves.includes(move) && +nodes > 2 * most[id], `${id} ${time} s: ${nodes} positions`);
+    assert.ok(took < 2300 * time, `${id} ${time} s: ${took.toFixed(0)} ms`);
+  }
+  assert.equal(engine(fen, 2, kept, times.length + 1), null);
+  assert.ok(moves.includes(think('champion6', fen, [], 1).move));
+  for (const time of [0, 3, '1', -1, true]) assert.throws(() => think('champion6', fen, [], time), undefined, `${time}`);
+}
 
 // No answer without a question: no moves, a game that is over, nonsense.
 const initial = 'W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8';

@@ -10,7 +10,7 @@ let wasm;
 function run(input, nodes, name = "run") {
   const bytes = Buffer.from(input);
   if (bytes.length > 32768) throw new Error("Game too long");
-  wasm ??= new WebAssembly.Instance(module).exports;
+  wasm ??= new WebAssembly.Instance(module, {host: {now: () => performance.now()}}).exports;  // the clock is for bots, see `late` there
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
   let len;
   try { len = wasm[name](bytes.length, nodes); } catch (error) { wasm = undefined; throw error; }

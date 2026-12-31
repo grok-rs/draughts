@@ -97,7 +97,7 @@ pub struct Cancel<'a> {
 
 impl Cancel<'_> {
     /// `nodes` are those of this search so far, over all threads.
-    fn is_set(self, nodes: u64) -> bool {
+    pub fn is_set(self, nodes: u64) -> bool {
         self.flag.is_some_and(|flag| flag.load(Relaxed)) || self.ask.is_some_and(|ask| ask(nodes))
     }
 }

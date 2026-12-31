@@ -4,7 +4,7 @@ use shashki::board::{Black, White};
 use shashki::eval::endgame::weaker;
 use shashki::params::Params;
 use shashki::{Engine, Info, Limits, Move, Network, Options, Position, Scale, game, score};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
 /// A network, read when it is first asked for. It stays for the requests that
@@ -46,7 +46,9 @@ static OLDER: [Net; 5] = [
 struct Bot {
     /// `None` is the hand-written evaluation.
     net: Option<&'static Net>,
-    nodes: u64,
+    /// For a move in its usual time, and when it is asked to think for about one second or two, `times` in bots.mjs. The two
+    /// weakest are weak because they look at so little, so more time changes nothing for them.
+    nodes: [u64; 3],
     style: Style,
 }
 
@@ -71,6 +73,28 @@ enum Style {
 /// 64 hidden wins (31 December 2026). With 100,000 the look is too short to find much, and nobody has measured it.
 const LOOKS: u64 = 500_000;
 
+/// When a bot is asked to think longer, its nodes take about that time on average. A move in doubt and an ending can take several
+/// times as long, and after ten seconds the server ends the function: the same question would be asked again, for ever. So after
+/// this many times what was asked for, the search ends with the best move so far.
+const PATIENCE: f64 = 2.0;
+
+#[cfg(target_family = "wasm")]
+#[link(wasm_import_module = "host")]
+unsafe extern "C" {
+    /// The time in milliseconds, from any beginning.
+    safe fn now() -> f64;
+}
+#[cfg(not(target_family = "wasm"))]
+fn now() -> f64 {
+    static BEGIN: OnceLock<std::time::Instant> = OnceLock::new();
+    BEGIN.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+/// For `Limits::ask`.
+fn late(_: u64) -> bool {
+    now() >= UNTIL.get()
+}
+
 /// How champion 6.1 plays with so many nodes.
 const fn champion(nodes: u64) -> Style {
     if nodes >= LOOKS { Style::SecondLook } else { Style::Champion6 }
@@ -78,15 +102,15 @@ const fn champion(nodes: u64) -> Style {
 
 /// The weakest first, in the order of bots.mjs.
 static BOTS: [Bot; 9] = [
-    Bot { net: None, nodes: 60, style: Style::Plain },
-    Bot { net: None, nodes: 600, style: Style::Plain },
-    Bot { net: None, nodes: 25_000, style: Style::Plain },
-    Bot { net: Some(&OLDER[0]), nodes: 25_000, style: Style::Plain },
-    Bot { net: Some(&OLDER[1]), nodes: 25_000, style: Style::Plain },
-    Bot { net: Some(&OLDER[2]), nodes: 25_000, style: Style::Plain },
-    Bot { net: Some(&OLDER[3]), nodes: 25_000, style: Style::Plain },
-    Bot { net: Some(&OLDER[4]), nodes: 100_000, style: Style::Principles },
-    Bot { net: Some(&NET), nodes: 100_000, style: Style::Champion6 },
+    Bot { net: None, nodes: [60; 3], style: Style::Plain },
+    Bot { net: None, nodes: [600; 3], style: Style::Plain },
+    Bot { net: None, nodes: [25_000, 4_800_000, 9_600_000], style: Style::Plain },
+    Bot { net: Some(&OLDER[0]), nodes: [25_000, 3_300_000, 6_600_000], style: Style::Plain },
+    Bot { net: Some(&OLDER[1]), nodes: [25_000, 2_900_000, 5_800_000], style: Style::Plain },
+    Bot { net: Some(&OLDER[2]), nodes: [25_000, 2_900_000, 5_800_000], style: Style::Plain },
+    Bot { net: Some(&OLDER[3]), nodes: [25_000, 2_900_000, 5_800_000], style: Style::Plain },
+    Bot { net: Some(&OLDER[4]), nodes: [100_000, 1_500_000, 3_000_000], style: Style::Principles },
+    Bot { net: Some(&NET), nodes: [100_000, 1_050_000, 2_100_000], style: Style::Champion6 },
 ];
 
 /// What an engine was made with: its network, whether it has the one for endings
@@ -112,6 +136,8 @@ thread_local! {
     /// boards: 5 to 25% less work, more where both sides of a game are asked about.
     /// The bots before champion 5 remember nothing of the kind, so they are not here.
     static KEPT: RefCell<Vec<(Kind, Engine)>> = const { RefCell::new(Vec::new()) };
+    /// When the search of a bot that thinks longer has to end.
+    static UNTIL: Cell<f64> = const { Cell::new(0.0) };
     static INPUT: RefCell<[u8;SIZE]> = const { RefCell::new([0;SIZE]) };
     static OUTPUT: RefCell<String> = const { RefCell::new(String::new()) };
 }
@@ -131,16 +157,22 @@ pub extern "C" fn run(len: usize, nodes: u32) -> usize {
     answer(len, |request| solve(request, nodes))
 }
 
-/// The move of a bot by its number in `BOTS`, the depth and the nodes it took.
+/// The move of a bot by its number in `BOTS`, the depth and the nodes it took. `time` is a place in `Bot::nodes`,
+/// and for all but the first that many seconds.
 #[unsafe(no_mangle)]
-pub extern "C" fn think(len: usize, bot: usize) -> usize {
+pub extern "C" fn think(len: usize, bot: usize, time: usize) -> usize {
     answer(len, |request| {
         let bot = BOTS.get(bot)?;
         let (history, moves) = replay(request)?;
         if game::result(&history).is_some() {
             return None;
         }
-        let info = search(history[0], &moves, bot.net, bot.style, bot.nodes)?;
+        let nodes = *bot.nodes.get(time)?;
+        let style = if bot.style == Style::Champion6 { champion(nodes) } else { bot.style };
+        UNTIL.set(now() + time as f64 * 1000.0 * PATIENCE);
+        let ask: Option<fn(u64) -> bool> = if time > 0 { Some(late) } else { None };
+        let limits = Limits { until_won: true, ask, ..Limits::nodes(nodes) };
+        let info = lent(history[0], &moves, bot.net, style, |engine| engine.go(&limits, |_| {}))?;
         Some(format!("{}\n{}\n{}", history.last()?.move_text(info.best()?), info.depth, info.nodes))
     })
 }
@@ -419,9 +451,26 @@ mod tests {
         assert_eq!(BOTS.len(), bots.len());
         for (i, (name, options, nodes)) in bots.iter().enumerate() {
             for fen in POSITIONS {
-                assert_eq!(asked(fen, |len| think(len, i)), found(options, fen, *nodes), "{name} {fen}");
+                assert_eq!(asked(fen, |len| think(len, i, 0)), found(options, fen, *nodes), "{name} {fen}");
             }
         }
+    }
+
+    /// A bot that thinks longer takes more nodes, champion 6.1 with a second look, and stops when its time is over.
+    #[test]
+    fn longer_is_longer_and_ends() {
+        for (i, bot) in BOTS.iter().enumerate() {
+            let [usual, one, two] = bot.nodes;
+            assert!(if i < 2 { usual == one && one == two } else { 5 * usual < one && 2 * one == two }, "{:?}", bot.nodes);
+            assert!(asked(POSITIONS[0], |len| think(len, i, 3)).is_empty());
+        }
+        let longer = BOTS[8].nodes[1];
+        assert!(champion(longer) == Style::SecondLook && champion(BOTS[8].nodes[0]) == Style::Champion6);
+        UNTIL.set(now());
+        let limits = Limits { ask: Some(late), ..Limits::nodes(longer) };
+        let info =
+            lent(POSITIONS[0].parse().unwrap(), &[], Some(&NET), champion(longer), |engine| engine.go(&limits, |_| {})).unwrap();
+        assert!(info.best().is_some() && info.nodes < 5_000, "{}", info.nodes);
     }
 
     /// The site itself plays as champion 6.1, and with few pieces it takes the positions that a win needs.

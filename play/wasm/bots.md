@@ -23,6 +23,20 @@ front page: one thread, a 4 MiB hash, no endgame tables, and one of the moves of
 * Champions 5+ and 6.1 keep to their 100,000 positions in endings, where the front page looks at up to 3.2 million.
 * A bot with only one possible move plays it without a search.
 
+Whoever plays a bot or watches two can ask for about one second a move, or two, instead of the usual time. The Beginner and the Learner
+stay as they are.
+
+| Bot | Positions in about 1 s | in about 2 s |
+|---|---:|---:|
+| Handmade | 4,800,000 | 9,600,000 |
+| Champion 1 | 3,300,000 | 6,600,000 |
+| Champions 2 to 4 | 2,900,000 | 5,800,000 |
+| Champion 5+ | 1,500,000 | 3,000,000 |
+| Champion 6.1, with a second look | 1,050,000 | 2,100,000 |
+
+That is the average on the server over positions from whole games, which takes about 1.45 times as long as the laptop. Champion 6.1 needs a
+third of it for a clear move. Twice the time is the end for all: then the best move so far is played.
+
 Times are from a busy laptop (Node 26), those of champion 6.1 from champion 6, whose networks have the same size, over 40 positions: openings, middlegames, endings and boards full of kings. The first move after
 the module is loaded takes about twice as long.
 

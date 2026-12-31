@@ -119,7 +119,7 @@ async function realRedis() {
 // A world of its own for every test: people by name, a clock, and two copies of the program that share only the store,
 // as two functions on Vercel would. Every answer and every refusal is looked through for tokens.
 const token = name => Buffer.from(name.padEnd(16, "·")).toString("hex").slice(0, 32).padEnd(32, "0");
-const bots = {bots: engine.bots.bots, think: async (id, fen, moves) => ({move: game("state", {fen, moves}).moves[0], ms: 40})};
+const bots = {...engine.bots, think: async (id, fen, moves, time) => ({move: game("state", {fen, moves}).moves[0], ms: time ? 1000 * time : 40})};
 function world(makeStore, more = {}) {
   const w = {time: BIRTH, tokens: new Set(), timed: makeStore === memoryStore}, now = () => w.time, store = makeStore(now);
   const service = (other = {}) => online({store, ...engine, bots, now, ...more, ...other}), services = [service(), service()];
@@ -577,6 +577,24 @@ const tests = {
     await w.store.add("ms:2027-01", 1); assert.equal((await w.lobby()).botsResting, true); await refused(w.act("Tim", "bot", {bot: "beginner"}), 409, /month/); await refused(w.act("Tim", "exhibition", {white: "beginner", black: "beginner"}), 409, /month/);
     assert.deepEqual([(await w.act("Ann", "think", {code: next.code})).state, (await w.room(next.code)).result], ["finished", null]);
     w.time = Date.UTC(2027, 1, 1); assert.equal((await w.lobby()).botsResting, false); assert.equal((await w.act("Tim", "bot", {bot: "beginner"})).state, "playing");
+  },
+  async "bots that think longer"(w) {
+    const ms = () => w.store.add("ms:2027-01", 0), bot = (name, more) => w.act(name, "bot", {bot: "champion6", side: "B", ...more});
+    for (const think of [3, 0, "1", true, [1]]) await refused(bot("Ann", {think}), 400, /thinking time/);
+    let room = await bot("Ann", {think: 2, clock: "3+2"}); assert.equal(room.think, 2);
+    const {code} = room; room = await w.act("Ann", "think", {code}); assert.equal(+await ms(), 2000); assert.equal((await w.room(code)).think, 2);
+    room = await w.act("Ann", "move", {code, ply: 1, move: room.legal[0]}); room = await w.act("Ann", "think", {code}); assert.equal(+await ms(), 4000); assert.equal(room.left.W, 180000 - 2000 + 2000);
+    // The usual time is what it was, the two weakest never take longer, and of two bots the other one does.
+    assert.equal((await bot("Eve", {})).think, null); assert.equal((await w.act("Eve", "bot", {bot: "beginner", think: 2})).think, null);
+    assert.equal((await w.act("Tim", "exhibition", {white: "beginner", black: "learner", think: 1})).think, null); w.wait(2 * MINUTE);
+    assert.equal((await w.act("Tim", "exhibition", {white: "beginner", black: "champion6", think: 1})).think, 1);
+    // A rematch keeps the time.
+    await w.act("Ann", "resign", {code}); let next = await w.room((await w.act("Ann", "rematch", {code})).rematch.code); assert.equal(next.think, 2); assert.equal((await w.lobby()).botsHurried, false);
+    // After half of the month's work new games go on at the usual time, a rematch too. A game that has begun keeps what it was promised.
+    await w.store.add("ms:2027-01", 1.25 * 60 * MINUTE - +await ms()); assert.deepEqual([(await w.lobby()).botsHurried, (await w.lobby()).botsResting], [true, false]);
+    await refused(bot("Bob", {think: 1}), 409, /usual time/); assert.equal((await bot("Bob", {})).think, null); assert.equal((await w.act("Bob", "bot", {bot: "learner", think: 1})).think, null);
+    await w.act("Ann", "move", {code: next.code, ply: 0, move: next.legal[0]}); await w.act("Ann", "think", {code: next.code}); assert.equal(+await ms(), 1.25 * 60 * MINUTE + 2000);
+    await w.act("Ann", "resign", {code: next.code}); next = await w.room((await w.act("Ann", "rematch", {code: next.code})).rematch.code); assert.equal(next.think, null);
   },
   async "delete my data"(w) {
     const names = {W: "Ann", B: "Bob"};
