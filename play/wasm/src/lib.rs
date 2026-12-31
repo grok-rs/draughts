@@ -59,9 +59,21 @@ enum Style {
     /// Also what champion 6 brought: more nodes for a move that is in doubt, and
     /// a network of its own for endings.
     Champion6,
+    /// The same with a second look for sacrifices that the search has missed, and with the network for endings asked from every
+    /// root. For searches of `LOOKS` nodes and more, see `champion`.
+    SecondLook,
     /// The same for somebody who asks what is in a position. It finds sacrifices
     /// sooner and would play worse, see `Params::analysis`.
     Analysis,
+}
+
+/// From so many nodes on champion 6.1 takes a second look. With 500,000 it was +2.1 ± 1.2 Elo stronger in 6,000 games and won more of
+/// 64 hidden wins (31 December 2026). With 100,000 the look is too short to find much, and nobody has measured it.
+const LOOKS: u64 = 500_000;
+
+/// How champion 6.1 plays with so many nodes.
+const fn champion(nodes: u64) -> Style {
+    if nodes >= LOOKS { Style::SecondLook } else { Style::Champion6 }
 }
 
 /// The weakest first, in the order of bots.mjs.
@@ -81,8 +93,9 @@ static BOTS: [Bot; 9] = [
 /// too, its style, and `pace`.
 type Kind = (Option<*const Net>, bool, Style, bool);
 /// What champion 6 needs on the front page: with a single move or a choice, and
-/// with the network for endings or without. And one for Explore. Each takes 6 or 8 MB.
-const MOST_KEPT: usize = 5;
+/// with the network for endings or without; the same two with a second look, which always has that network. And one for Explore.
+/// Each takes 6 to 9 MB.
+const MOST_KEPT: usize = 7;
 
 /// The nodes for Explore: for the position itself, for each of its moves, and for all moves together, as there can be 70.
 /// `Params::pace` makes a quarter of it when nothing is in doubt and twice as many when much is. On 216 positions from
@@ -239,7 +252,8 @@ fn lent<T>(
     let mut params = Params::default();
     let mut end_network = None;
     let mut choice = true;
-    if let Style::Champion6 | Style::Analysis = style {
+    let look = style == Style::SecondLook;
+    if let Style::Champion6 | Style::SecondLook | Style::Analysis = style {
         let p = moves.iter().fold(start, |p, &m| p.make(m));
         let analysis = style == Style::Analysis;
         // With `pace` a search ends at depth 1 when there is one move. That is
@@ -249,9 +263,10 @@ fn lent<T>(
         params.set("pace", choice as i32);
         params.set("soft_pieces", 24);
         params.set("analysis", analysis as i32);
+        params.set("second_look", if look { 25 } else { 0 });
         // Only endings of up to five pieces ask it, and of six with a weaker
-        // side, so the others need not wait for it. An analysis asks always.
-        if analysis || p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
+        // side, so the others need not wait for it. An analysis and a second look ask always.
+        if analysis || look || p.board.piece_count() <= 5 || weaker::<White>(&p.board) || weaker::<Black>(&p.board) {
             end_network = Some(ENDINGS.get()?);
         }
     }
@@ -269,7 +284,7 @@ fn lent<T>(
             network,
             end_network,
             end_scale: Scale { cap: 110, ..Scale::default() },
-            end_weaker: true,
+            end_weaker: !look,
             end_stronger: true,
             // Three kings win sooner by the network than by Petrov's triangle.
             end_triangle: false,
@@ -306,7 +321,7 @@ fn solve(request: &str, nodes: u32) -> Option<String> {
         return None;
     }
     // Endgames by principle, such as Petrov's triangle, instead of tables.
-    let info = search(start, &moves, Some(&NET), Style::Champion6, enough(&p, nodes))?;
+    let info = search(start, &moves, Some(&NET), champion(nodes as u64), enough(&p, nodes))?;
     let (shown, kind) = shown(info.score);
     Some(format!("{}\n{}\n{shown}\n{kind}", p.move_text(info.best()?), info.depth))
 }
@@ -357,6 +372,13 @@ mod tests {
         plain(None).champion6(read("web-champion.bin"), read("web-endings.bin"))
     }
 
+    /// What won the match of 31 December 2026: `setoption name EndWeaker value false` and `second_look` 25.
+    fn second_look() -> Options {
+        let mut options = Options { end_weaker: false, ..champion6() };
+        assert!(options.params.set("second_look", 25));
+        options
+    }
+
     /// The move, the depth and the nodes, as `think` writes them.
     fn found(options: &Options, fen: &str, nodes: u64) -> String {
         let (p, mut engine) = (fen.parse::<Position>().unwrap(), Engine::new(options).unwrap());
@@ -366,13 +388,10 @@ mod tests {
     }
 
     /// By Sergey Boyko, https://64-100.com/kudesnik-kombinatsiy, after 1.g1-f2 d2-e1. Only 2.c1-b2 wins, and White gives four
-    /// men for one and the new king. With as many nodes as the site takes for a move the engine mostly plays 2.f4-g5, a draw. A
-    /// second look, which the site does not have, finds the win.
+    /// men for one and the new king. With 500,000 nodes alone the engine mostly plays 2.f4-g5, a draw. A second look finds the win.
     #[test]
-    fn a_second_look_finds_a_long_sacrifice() {
-        let mut options = champion6();
-        assert!(options.params.set("second_look", 25));
-        let said = found(&options, "W:Wa1,c1,f2,h2,a3,e3,g3,f4,a5:BKe1,h6,a7,c7,e7,g7,b8,h8", 500_000);
+    fn the_site_finds_a_long_sacrifice() {
+        let said = asked("W:Wa1,c1,f2,h2,a3,e3,g3,f4,a5:BKe1,h6,a7,c7,e7,g7,b8,h8", |len| run(len, 500_000));
         assert!(said.starts_with("c1-b2\n"), "{said}");
     }
 
@@ -408,14 +427,17 @@ mod tests {
     /// The site itself plays as champion 6.1, and with few pieces it takes the positions that a win needs.
     #[test]
     fn the_site_is_champion_6_and_endings_get_more() {
-        for (fen, nodes, most) in [
-            (POSITIONS[0], 25_000, 25_000),
-            (POSITIONS[1], 100_000, 100_000),
-            (POSITIONS[3], 25_000, 25_000),
-            (POSITIONS[3], 100_000, 3_200_000),
-            (POSITIONS[4], 100_000, 1_600_000),
+        for (fen, nodes, most, options) in [
+            (POSITIONS[0], 25_000, 25_000, champion6()),
+            (POSITIONS[1], 100_000, 100_000, champion6()),
+            (POSITIONS[3], 25_000, 25_000, champion6()),
+            (POSITIONS[3], 100_000, 3_200_000, champion6()),
+            (POSITIONS[4], 100_000, 1_600_000, champion6()),
+            (POSITIONS[0], 500_000, 500_000, second_look()),
+            (POSITIONS[1], 500_000, 500_000, second_look()),
+            (POSITIONS[4], 500_000, 1_600_000, second_look()),
         ] {
-            let (said, champion) = (asked(fen, |len| run(len, nodes)), found(&champion6(), fen, most));
+            let (said, champion) = (asked(fen, |len| run(len, nodes)), found(&options, fen, most));
             let start = |text: &str| text.lines().take(2).map(String::from).collect::<Vec<_>>();
             assert_eq!(start(&said), start(&champion), "{nodes} {fen}");
         }

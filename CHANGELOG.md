@@ -8,7 +8,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 - **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
   of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
-  unless it is asked for.
+  unless it is asked for. The website does it at 500,000 nodes, the level that is chosen at first: +2.1 ± 1.2 Elo in 6,000 games against
+  champion 6.1 without it.
 
 ## 31 December 2026
 
