@@ -91,6 +91,24 @@ fn it_thinks_with_as_many_threads_as_it_is_told() {
 
 /// An option does what the same option of the library does: the search looks at as many positions and finds the same line.
 /// Each is set after a search and stays for the next ones.
+/// Several lines come after each finished depth, the best first, and one line is said as if there were no such option.
+#[test]
+fn it_says_several_lines() {
+    let mut p = Program::start();
+    p.say("setoption name MultiPV value 3\nposition startpos\ngo depth 6");
+    for depth in 1..=6 {
+        let lines: Vec<String> = (1..=3).map(|k| p.until(&format!("info depth {depth} multipv {k} score cp "))).collect();
+        let firsts: Vec<&str> = lines.iter().map(|line| line.split(" pv ").nth(1).unwrap().split(' ').next().unwrap()).collect();
+        assert!(firsts[0] != firsts[1] && firsts[1] != firsts[2] && firsts[0] != firsts[2], "{lines:?}");
+        if depth == 6 {
+            assert_eq!(p.until("bestmove "), format!("bestmove {}", firsts[0]));
+        }
+    }
+    p.say("setoption name MultiPV value 1\nposition startpos\ngo depth 2");
+    p.until("info depth 2 score cp ");
+    p.until("bestmove ");
+}
+
 #[test]
 fn options_reach_the_search() {
     let folder = std::env::temp_dir().join(format!("shashki-protocol-{}", std::process::id()));

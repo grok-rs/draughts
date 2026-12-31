@@ -26,7 +26,7 @@ for (const [key, both] of Object.entries(WORDS)) {
 }
 
 // Every text that is written as T("…") in the code, and everything that stands in the pages.
-const pages = ["index.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js"];
+const pages = ["index.html", "analysis.html", "online.html", "puzzles.html", "growth.html"], scripts = ["i18n.js", "board.js", "rvb.js", "gif.js", "online.js", "growth.js", "puzzles.js", "library.js", "symbols.js", "rules.js", "known.js", "story.js", "analysis.js"];
 const used = new Set(), use = key => { used.add(key); if (!Object.hasOwn(WORDS, key)) wrong(key, "No words"); };
 for (const name of [...pages, ...scripts]) {
   const text = source(name), use = key => { used.add(key); if (!common.has(key)) wrong(key, "No words in words.js"); };
@@ -35,7 +35,7 @@ for (const name of [...pages, ...scripts]) {
     for (const [, written] of body.split(/,\s*\{/)[0].replace(/[=!]==?\s*"[^"]*"/g, "").matchAll(/"((?:[^"\\]|\\.)*)"/g)) if (/\p{L}/u.test(written)) use(JSON.parse(`"${written}"`));
 }
 const decode = text => text.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replace(/\s+/g, " ").trim();
-const SAME = /^(\d|\{\{|W:W|1\. c3)/;  // clocks, the name of the engine and examples of what to type
+const SAME = /^(\d|\{\{|W:W|1\. c3|[A-Z]$)/;  // clocks, the name of the engine, examples of what to type and the letters of keys
 export function standing(html) {
   const found = [], bare = html.replace(/<(script|style)\b[^]*?<\/\1>/g, "").replace(/<!--[^]*?-->/g, "");
   for (const [, tag, about, text] of bare.matchAll(/<(\/?\w+)((?:\s+[\w-]+(?:="[^"]*")?)*)\s*>([^<]*)/g)) {
@@ -52,7 +52,7 @@ for (const name of pages) standing(source(name)).forEach(use);
 const servers = {
   "wasm/game.mjs": /(?:new Error\(|error: ?|source: ?)"([^"]+)"/g, "wasm/bots.mjs": /(?:name|about): "([^"]+)"/g,
   "wasm/rooms.mjs": /(?:\bno\(|TOO_MUCH = |\? |: )"([A-Z][^"]* [^"]*\.)"/g, "wasm/online.mjs": /(?:error|new Error\()[: ]*"([^"]+)"/g,
-  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
+  "play.py": /(?:(?:Value|Runtime)Error\(|"source": ?)"([^"]+)"/g, "../shashki/src/game.rs": /Draw::\w+ => "([^"]+)"/g, "symbols.js": /\["([A-Z][^"]+)"/g, "composer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "explorer.js": /new Error\((?:answer\.status === 404 \? )?"([^"]+)"/g, "board.js": /new Error\("([^"]+)"/g, "puzzles.js": /new Error\("([^"]+)"/g,
 };
 const INNER = /^(There is no such bot|Written without|Unknown endpoint)$/;
 for (const [name, form] of Object.entries(servers)) for (const [, text] of source(name).matchAll(form)) if (!INNER.test(text)) use(text);
@@ -76,7 +76,7 @@ assert.equal(say("uk", "Something new"), "Something new"); assert.equal(say("ru"
 delete WORDS["{n} {n|game|games} by {who}"];
 
 // Words that nothing uses any more. A few texts are put together by the servers, and some come from the browser or the engine.
-const everything = [...pages, ...scripts, "composer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
+const everything = [...pages, ...scripts, "composer.js", "explorer.js", "play.py", "survival.py", "wasm/build.py", "wasm/game.mjs", "wasm/rooms.mjs", "wasm/bots.mjs", "wasm/online.mjs", "../collect/collect.py", "../collect/colab.py", "../collect/status.py",
   "../collect/publish.py"].map(name => { try { return source(name); } catch { return ""; } }).join("\n");
 const MADE = /^(White|Black) (resigned|left|wins|did not |ran out )|^Kaggle|^Colab|^info string/;
 for (const key of Object.keys(WORDS)) if (!used.has(key) && !MADE.test(key) && !everything.includes(key) && !everything.includes(key.replace(/##.*/, "").replaceAll('"', '\\"'))) wrong(key, "Not used");

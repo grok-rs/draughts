@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {runInNewContext} from 'node:vm';
 process.chdir(fileURLToPath(new URL('./target/site/', import.meta.url)));
 const {game} = await import('./target/site/api/game.mjs');
-assert.deepEqual(readdirSync('public').sort(),['board.js','composer.js','composer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
-  'rvb.js','style.css','types.js','women.json','words.js']);
+assert.deepEqual(readdirSync('public').sort(),['analysis.css','analysis.html','analysis.js','board.js','champion-endings.bin.gz','champion.bin.gz','composer.js','composer.wasm','explorer-plain.wasm','explorer.js','explorer.wasm','gif.js','growth.html','growth.js','i18n.js','index.html','known.js','library','library.js','online.css','online.html','online.js','online.png','openings.json','puzzles.css','puzzles.html','puzzles.js',
+  'rules.js','rvb.js','story.js','style.css','symbols.js','types.js','women.json','words.js']);
 assert.match(readFileSync('public/index.html','utf8'),/id="proving" hidden/);
 // A build with stand-ins can be checked like any other, but Vercel has to refuse it.
 const standIns = readFileSync('public/index.html','utf8').includes('(stand-ins)');
@@ -189,6 +189,21 @@ const wins = ({fen,moves,answers}) => {
   assert.deepEqual(Object.keys(answers).sort(),state.moves.sort(),fen);
   for (const [move,reply] of Object.entries(answers)) assert.ok(game('state',{fen,moves:[...moves,move]}).moves.includes(reply),fen);
 };
+// The page of the analysis has the rules in JavaScript and asks nobody: the same moves and positions as the engine, in 60 games by chance.
+const {Rules,START} = runInNewContext(readFileSync('public/board.js','utf8') + readFileSync('public/rules.js','utf8') + ';({Rules,START})');
+let dice = 7;
+const chance = n => (dice = dice * 1103515245 + 12345 & 0x7fffffff) % 65521 % n;
+for (let g=0; g<60; g++) {
+  const root = Rules.keyOf(g % 2 ? START : 'W:WKa1,c1,Ke1,g3,h2:BKh8,b8,Kd8,f6,c7'), moves = [];
+  for (let fen=root; moves.length<70; fen=Rules.follow(fen,moves.at(-1))) {
+    const theirs = game('state',{fen:root,moves}), ours = Rules.stateOf(fen);
+    assert.equal(Rules.keyOf(theirs.fen),fen);
+    if (!['*','White wins','Black wins'].includes(theirs.result)) break;  // a draw by what went before, which these rules leave to the page
+    assert.deepEqual([...ours.moves].sort(),theirs.moves.sort(),fen); assert.equal(ours.result,theirs.result,fen);
+    if (theirs.result !== '*') break;
+    moves.push(theirs.moves[chance(theirs.moves.length)]);
+  }
+}
 const parts = readdirSync('public/library').filter(name => /^\d+\.json$/.test(name)), collection = parts.flatMap(name => Object.values(JSON.parse(readFileSync('public/library/' + name,'utf8'))));
 collection.forEach(wins);
 const {runs} = JSON.parse(readFileSync('public/library/index.json','utf8'));

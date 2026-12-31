@@ -6,6 +6,22 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
+  of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
+  unless it is asked for.
+
+## 31 December 2026
+
+- **Engine:** it can look for several moves at once, each with an exact score and a long line: the option `MultiPV`, and `Engine::analyse` for
+  those who use it as a library. That can also give every move a value, look at one move beside the best, and go to and fro between
+  positions. A search for one move is as before.
+- **Analysis:** a page of its own, opened by *Analyse* under a game. The engine runs on the reader's device and looks deeper and deeper until it is
+  stopped. The page shows the best lines, from one to all, how the best move changed with the depth, and small boards with the key moments of
+  a line. Every line opens to its end, and can be walked along, played, kept as a variation or copied. Whoever stops on the way sees the
+  best other moves of that position. A finished game is looked through at once.
+- **Analysis:** moves get signs, !!, !, ? and ??, each with its reason, and the whole game is told by its turning points. Copied games carry the
+  signs, and *Import* reads them.
+- **Board:** notes and variations are no longer lost when somebody goes from one page to another with the browser's own *Back*.
 - **Explore:** a sacrifice that wins reads as a win far more often. For 158 puzzles with a rating of 2300 or more the
   solution gets +3.00 or better in 88% instead of 11%. It was nearly always the first of the list there; of 453 harder
   positions it is in 91% instead of 87. On the website the position itself is searched first and each of its moves after
@@ -13,9 +29,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   this takes 10 to 20% more time, and for a few positions several times as much as before.
 - **Engine:** the option `analysis` (0 or 1) switches that search on. It is for looking at positions and not for games, where
   it plays worse, so it is off unless it is asked for.
-- **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
-  of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
-  unless it is asked for.
 
 ## 30 December 2026
 

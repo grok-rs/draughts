@@ -9,7 +9,7 @@
 <main>
   <div id="board" role="group" aria-label="Board" tabindex="-1"></div>
   <aside>
-    <nav><a href="/" aria-current="page">Play</a><a href="/puzzles">Puzzles</a></nav>
+    <nav><a href="/" aria-current="page">Play</a><a href="/analysis">Analysis</a><a href="/puzzles">Puzzles</a></nav>
     <div><h1>Russian draughts</h1><p><span>Against</span> <span>{{OPPONENT}}</span></p></div>
     <div><p id="status"></p><p id="score"></p><p id="aloud" class="unseen" role="status"></p></div>
     <div id="game" hidden>
@@ -23,6 +23,7 @@
         <div id="list" aria-label="Moves and variations"></div>
       </div>
       <div class="row"><button id="undo">Take back</button><button id="cut">Delete from here</button></div>
+      <button id="analyse" title="The best lines from this position, the signs of the moves and the whole game, on a page of its own">Analyse</button>
       <label>Note for this position<textarea id="note" rows="1"></textarea></label>
     </div>
     <div class="row">
@@ -201,7 +202,8 @@ const side=()=>node.state.fen[0], over=()=>node.state.result!=="*";
 const forced=n=>$("capture").checked&&n.state?.result==="*"&&n.state.moves.length===1&&n.state.moves[0].includes(":");
 const child=(n,move,state)=>n.children.find(c=>c.move===move)||{move,parent:n,children:[],state};
 
-const load=async n=>{n.state??=await ask("/state",{fen:root,moves:path(n)});};
+// A position that comes from the page of the analysis is `own`: nobody has asked yet whether the game is drawn there.
+const load=async n=>{if(!n.state||n.own){n.state=await ask("/state",{fen:root,moves:path(n)});n.own=false;}};
 async function enter(n,id){
   await load(n);
   if(id!==run)return;
@@ -373,7 +375,7 @@ function render(){
   const at=node, {fen,moves,result}=node.state, turn=fen[0], byHand=exploring||!auto||!computer(turn);
   board.show({fen,legal:over()||!byHand?[]:moves,last:node.move,below});
   write($("score"),node.note); $("note").value=node.comment||"";
-  write($("settled"),()=>stated(at)); left();
+  write($("settled"),()=>stated(at)); left(); soon();
   $("begin").disabled=$("back").disabled=$("cut").disabled=!node.parent;
   $("ahead").disabled=$("end").disabled=!node.children.length;
   $("undo").disabled=!before();
@@ -442,7 +444,7 @@ function tree(){
   let first=node; while(first.parent)first=first.parent;
   const late=root[0]==="B"?1:0, make=(tag,text,kind)=>Object.assign(document.createElement(tag),{textContent:text,className:kind||""});
   const link=n=>{
-    const b=make("button",n.move,"mv");
+    const b=make("button",n.move+(n.sign??""),"mv");
     if(n===node)b.setAttribute("aria-current","true");
     if(n.comment){b.classList.add("noted");b.title=n.comment;}
     b.onclick=()=>look(n);
@@ -565,7 +567,7 @@ $("copyimage").onclick=()=>{
   const {fen,result}=editing?{fen:root}:node.state, png=still(fen,caption(fen,result),below);
   return copyPicture(png,"draughts.png",$("told"));
 };
-$("note").oninput=()=>{node.comment=$("note").value;tree();};
+$("note").oninput=()=>{node.comment=$("note").value;tree();soon();};
 // The game must not go on by itself while somebody writes about a position, or chooses moves for a GIF.
 $("note").onfocus=$("from").onfocus=$("to").onfocus=()=>{if(auto&&!over()&&(computer(side())||forced(node)))look(node);};
 $("capture").onchange=()=>{if(!editing&&auto&&!over()&&!computer(side()))show(node);};
@@ -688,7 +690,7 @@ async function check({root,first,rest}){
     states.slice(1).forEach(({move,...state},k)=>{
       const n=child(to,move,state), w=lines[i][k];
       if(!to.children.includes(n))to.children.push(n);
-      if(!told.has(w)){told.add(w);if(w.comment)n.comment=n.comment?n.comment+"\n"+w.comment:w.comment;}
+      if(!told.has(w)){told.add(w);if(w.sign)n.sign=w.sign;if(w.comment)n.comment=n.comment?n.comment+"\n"+w.comment:w.comment;}
       to=n;
     });
     const used=states.length-1;
@@ -872,23 +874,51 @@ function relabel(){
   board.draw();
 }
 // The game stays in this tab when the page is loaded again: by the reload button, on the way back from another page, or by a phone that
-// had dropped the tab. It is written when the page is left or hidden, so nothing that changes the game has to think of it.
+// had dropped the tab. It is written when the page is left or hidden, and a moment after it has been drawn, because a browser may show
+// another page as it was left before it has heard what was written last. `revision` says how old it is: nothing is written over a newer game.
 const CHOICES=[["players","value"],["side","value"],["ms","value"],["vary","checked"],["capture","checked"]];
+let revision=0, written="", saving=0;
+const stored=()=>{try{return JSON.parse(sessionStorage.getItem("game"));}catch{return null;}};
+function packed(){
+  const pack=({move,state,own,sign,comment,said,next,children})=>({move,state,own,sign,comment,said,next:children.indexOf(next),children:children.map(pack)});
+  return JSON.stringify({root,below,auto:auto||broken,checked,tags:first().tags,top:pack(first()),place:path(node),choices:CHOICES.map(([id,what])=>$(id)[what])});
+}
 function hold(){
-  const pack=({move,state,comment,said,next,children})=>({move,state,comment,said,next:children.indexOf(next),children:children.map(pack)});
+  clearTimeout(saving);
   try{
+    const kept=stored(), text=node?packed():"";
+    if((kept?.rev??0)>revision||kept&&text===written)return;
     // First of all, or the game before comes back when there is no room for this one.
     sessionStorage.removeItem("game");
-    if(node)sessionStorage.setItem("game",JSON.stringify({root,below,auto:auto||broken,checked,tags:first().tags,top:pack(first()),place:path(node),choices:CHOICES.map(([id,what])=>$(id)[what])}));
+    if(!node)return;
+    revision=Math.max(revision+1,Date.now());
+    sessionStorage.setItem("game",`${text.slice(0,-1)},"rev":${revision}}`);
+    written=text;
   }catch{}  // the browser allows no storage, or not so much
 }
-addEventListener("pagehide",hold); document.addEventListener("visibilitychange",hold);
+const soon=()=>{clearTimeout(saving);saving=setTimeout(hold,200);};
+addEventListener("pagehide",hold); document.addEventListener("visibilitychange",()=>{if(document.hidden)hold();});
+// The page of the analysis finds the game there, puts variations and notes into it, and leaves the place in it as it was. A game for which
+// the browser has no room goes along as text.
+$("analyse").onclick=()=>{
+  hold();
+  let kept=null; try{kept=sessionStorage.getItem("game");}catch{}
+  location.href="/analysis#"+(kept?"go":"game="+encodeURIComponent(writeGame(root,first(),"*",first().tags)));
+};
+// The way back may show this page as it was left.
+addEventListener("pageshow",e=>{
+  if(!e.persisted)return;
+  if(node&&(stored()?.rev??0)>=revision)resume();
+  // What the page of the analysis has written last may be seen here only a moment later.
+  for(const ms of [50,200,600,1500])setTimeout(()=>{if((stored()?.rev??0)>revision)resume();},ms);
+});
 function resume(){
   try{
-    const kept=JSON.parse(sessionStorage.getItem("game"));
+    const kept=stored();
     if(!kept)return;
-    const grow=({move,state:{fen,moves,result},comment,said,next,children},parent)=>{
-      const n={move,parent,state:{fen,moves,result},comment};
+    revision=kept.rev??0;
+    const grow=({move,state:{fen,moves,result},own,sign,comment,said,next,children},parent)=>{
+      const n={move,parent,state:{fen,moves,result},own,sign,comment};
       n.children=children.map(c=>grow(c,n)); n.next=n.children[next];
       if(said)ends(n,said);
       return n;
@@ -898,12 +928,13 @@ function resume(){
     // The website and play.py offer other values for the same choice.
     CHOICES.forEach(([id,what],i)=>{const el=$(id), was=el[what];el[what]=kept.choices[i]??was;if(el.selectedIndex<0)el[what]=was;});
     ({root,below,auto,checked}=kept); node=at;
-    begin(); render();
+    begin(); render(); written=packed();
   }catch{below="W";reset();return;}  // blocked, damaged, or written by another version of this page
   show(node);
 }
 // A game that another page sends here to be looked at.
 const sent=/^#game=(.+)/.exec(location.hash);
+revision=stored()?.rev??0;  // this page is younger than what is there
 if(sent){history.replaceState(null,"","/");bring(async()=>readText(decodeURIComponent(sent[1])));}
 else resume();
 </script>

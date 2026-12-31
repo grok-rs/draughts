@@ -126,7 +126,7 @@ jobs:
           # The networks are part of the module. Empty files will do here.
           mkdir -p shashki/nets/bots
           jq -r '.bots_sha256 | keys[] | "shashki/nets/bots/" + .' play/wasm/release.json | xargs touch shashki/nets/web-{champion,endings}.bin
-          for crate in play/wasm play/wasm/composer; do (cd $crate && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings); done
+          for crate in play/wasm play/wasm/composer play/wasm/explorer; do (cd $crate && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings); done
 
 
   engine:
@@ -321,7 +321,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - name: Texts, notation, GIFs and estimates of the pages
-        run: for test in words notation moves gif puzzles; do node "play/test_$test.mjs"; done
+        run: for test in words notation moves gif puzzles symbols analysis; do node "play/test_$test.mjs"; done
       - uses: ./.github/actions/networks
       - name: The real website cannot be built from stand-ins
         run: |
@@ -348,12 +348,13 @@ jobs:
           check online node play/wasm/check-online.mjs --redis &
           check moves node play/test_online.mjs &
           check pages node play/wasm/check-pages.mjs &
+          check explorer node play/wasm/check-explorer.mjs &
           check native python3 play/wasm/check-native.py &
           bad=0; for one in $(jobs -p); do wait "$one" || bad=1; done; exit $bad
       - name: Sizes
         run: |
           cd play/wasm/target/site
-          { echo '| file of the website | bytes |'; echo '|---|---|'; stat -c '| %n | %s |' private/champion.wasm public/composer.wasm
+          { echo '| file of the website | bytes |'; echo '|---|---|'; stat -c '| %n | %s |' private/champion.wasm public/composer.wasm public/explorer*.wasm public/*.gz
             echo "| all of public | $(du -bs public | cut -f1) |"; } >> "$GITHUB_STEP_SUMMARY"
 
 
