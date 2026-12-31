@@ -1,0 +1,5 @@
+# As in ../../.cargo/config.toml. Browsers without the relaxed instructions get a second module, for which build.py leaves them
+# out: it finds the same,
+# on a computer with an Intel processor at 0.4 times the speed.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128,+relaxed-simd"]

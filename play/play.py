@@ -2,7 +2,8 @@
 
     python3 play/play.py [--port 8640] [--network FILE | --handcrafted] [--threads 4] [--no-browser]
 
-The engine knows the rules: the page only shows the moves it lists. /puzzles has combinations to solve, see ../puzzles.
+The engine knows the rules: the page only shows the moves it lists. /puzzles has combinations to solve, see ../puzzles,
+and /analysis looks at positions in the browser.
 """
 
 import argparse
@@ -38,6 +39,16 @@ FILES = {
     "/types.js": ("types.js", "text/javascript"),
     "/composer.js": ("composer.js", "text/javascript"),
     "/composer.wasm": ("wasm/target/site/public/composer.wasm", "application/wasm"),
+    "/explorer.js": ("explorer.js", "text/javascript"),
+    "/symbols.js": ("symbols.js", "text/javascript"),
+    "/analysis": ("analysis.html", "text/html"),
+    "/known.js": ("known.js", "text/javascript"),
+    "/analysis.js": ("analysis.js", "text/javascript"),
+    "/analysis.css": ("analysis.css", "text/css"),
+    "/rules.js": ("rules.js", "text/javascript"),
+    "/story.js": ("story.js", "text/javascript"),
+    "/explorer.wasm": ("wasm/explorer/target/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
+    "/explorer-plain.wasm": ("wasm/explorer/target/plain/wasm32-unknown-unknown/release/explorer.wasm", "application/wasm"),
     "/i18n.js": ("i18n.js", "text/javascript"),
     "/words.js": ("words.js", "text/javascript"),
     "/board.js": ("board.js", "text/javascript"),
@@ -45,6 +56,9 @@ FILES = {
     "/gif.js": ("gif.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
+# The networks of the analysis in the browser, by the name that lab.py gives them or by that of networks.py.
+for path, other in (("champion.bin", "web-champion.bin"), ("champion-endings.bin", "web-endings.bin")):
+    FILES["/" + path] = ("../shashki/nets/" + (path if (SHASHKI / "nets" / path).exists() else other), "application/octet-stream")
 FEN = re.compile(r"[WB]:W[Ka-h1-8,]*:B[Ka-h1-8,]*")
 MOVE = re.compile(r"[a-h][1-8]([-:][a-h][1-8])+")
 WRITTEN = re.compile(r"#[1-9]\d{0,2}|[a-h][1-8]?([a-h][1-8]){1,12}")
@@ -99,7 +113,9 @@ class Engine:
                 # What an earlier search left in the table would change the estimate: the same question has to get the same answer.
                 self.send("ucinewgame")
             self.position(moves, fen)
-            self.send(f"go depth {depth} movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
+            # With several kings a depth can take very long, and a search that the time ends can end elsewhere each time.
+            # A deeper search asks for more.
+            self.send(f"go depth {depth} nodes {max(nodes or 0, 1000000)} movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
@@ -297,7 +313,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(404, "text/plain", b"not built")
         # The name of a file is no text to translate, so it stands apart from the word before it.
         page = (HERE / name).read_bytes().replace(b"{{OPPONENT}}", self.server.opponent.replace("network ", "network</span> <span>").encode())
-        self.answer(200, kind if kind == "application/wasm" else kind + "; charset=utf-8", page)
+        page = page.replace(b"{{CHAMPION}}", b"champion.bin")
+        self.answer(200, kind + ("" if kind in ("application/wasm", "application/octet-stream") else "; charset=utf-8"), page)
 
     def do_POST(self):
         if not self.local() or self.headers.get("Content-Type") != "application/json":
@@ -365,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
         # A short search, an estimate or the answer to a puzzle, does not wait for the thought about a move.
         engine = self.server.estimates if "nodes" in request else self.server.engine
         depth = min(max(int(request["depth"]),1),60) if request.get("depth") else None
-        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),depth=depth)
+        return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),nodes=int(request.get("nodes",0)) if depth else None,depth=depth)
 
     def log_message(self, *_):
         pass
@@ -406,7 +423,8 @@ def main():
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
     server.rules = Engine({"Hash": 1})
-    server.estimates = Engine(options | {"Threads": 1, "Hash": 32})
+    # Champion 6 spends a limit in nodes by its pace, which stops at depth 1 where only one move is possible.
+    server.estimates = Engine(options | {"Threads": 1, "Hash": 32, "pace": 0})
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

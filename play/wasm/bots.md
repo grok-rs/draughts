@@ -13,17 +13,17 @@ front page: one thread, a 4 MiB hash, no endgame tables, and one of the moves of
 | Champion 3 | a network 256 wide | 25,000 | 150 million | no | 14 / 31 ms |
 | Champion 4 | a network 256 wide | 25,000 | 152 million, half of the loss from positions inside the search | no | 14 / 41 ms |
 | Champion 5+ | the front page's network of 22 December: 256 wide and 4 small layers | 100,000 | 302 million, then endings | yes | 86 / 143 ms |
-| Champion 6 | the front page's network: 512 wide and 4 small layers, and a second one for endings | 100,000 on average | the same 302 million, then endings and how long lost ones last | yes | 142 / 351 ms |
+| Champion 6.1 | the front page's network: 512 wide and 4 small layers, and a second one for endings | 100,000 on average | 3.6 billion, then endings and how long lost ones last | yes | 142 / 351 ms |
 
-* Champion 6 takes more positions for a move in doubt, up to 220,000, and fewer for a clear one. In an ending of up to five pieces both
+* Champion 6.1 takes more positions for a move in doubt, up to 220,000, and fewer for a clear one. In an ending of up to five pieces both
   sides ask a second network, which says how long the win takes; with six only the weaker side does.
 * The Beginner plays a random move one time in six, but only where nothing has to be taken.
 * The principles for endings (three kings against one, for example) were written after champion 5. Without them the older bots
   let some won endings slip.
-* Champions 5+ and 6 keep to their 100,000 positions in endings, where the front page looks at up to 3.2 million.
+* Champions 5+ and 6.1 keep to their 100,000 positions in endings, where the front page looks at up to 3.2 million.
 * A bot with only one possible move plays it without a search.
 
-Times are from a busy laptop (Node 26) over 40 positions: openings, middlegames, endings and boards full of kings. The first move after
+Times are from a busy laptop (Node 26), those of champion 6.1 from champion 6, whose networks have the same size, over 40 positions: openings, middlegames, endings and boards full of kings. The first move after
 the module is loaded takes about twice as long.
 
 A few games to see that the order is right, from random openings of the table, both colours each. They are too few to measure

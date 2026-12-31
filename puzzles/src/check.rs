@@ -1,9 +1,10 @@
 //! The last word on a solution, from its board and its moves alone: every answer of Black loses, no other white move wins,
 //! and what is said about the end is true. Both composers ask before they give a puzzle away, and `join` asks again, with
-//! nothing remembered, before a puzzle enters the collection.
+//! nothing remembered, before a puzzle enters the collection. `examine` says of a puzzle from anybody what is wrong with it.
 
 use crate::compose::{End, LONGEST, Puzzle};
 use crate::proof::Prover;
+use crate::rating::Rater;
 use crate::refute::{ATTEMPTS, Attempt, Judge, others};
 use crate::solve::{Solver, Step, moves_of_black, moves_of_white, replay};
 use crate::types::{Type, Types};
@@ -19,6 +20,9 @@ const FORCED: u64 = 3_000;
 /// will be none that he does not win.
 const LOOK: u64 = 1_500;
 const AHEAD: i32 = 200;
+/// Positions for all that is asked about one puzzle by others, so that nobody can keep the program busy for hours. It is no
+/// time, because then a faster machine would say something else.
+pub const WORK: u64 = 400_000_000;
 
 pub struct Checker {
     /// It proves that White wins, and the judge that he does not.
@@ -47,7 +51,9 @@ impl Checker {
 
     /// For what others have written: with much more time than it took to find the proof.
     pub fn patient(tables: Option<Arc<Tables>>) -> Checker {
-        Checker::new(tables, 400_000, &ATTEMPTS)
+        let mut c = Checker::new(tables, 400_000, &ATTEMPTS);
+        c.judge.prover.most = WORK;
+        c
     }
 
     /// The number of boards in a proof that White, to move, wins.
@@ -56,7 +62,16 @@ impl Checker {
         if matches!(self.solver.wins(&p.board, LONGEST), Ok(true)) {
             return Some(1);
         }
-        self.wins.prove(p, self.boards)
+        // One account for both sides.
+        (self.wins.looks, self.wins.most) = (self.judge.prover.looks, self.judge.prover.most);
+        let proof = self.wins.prove(p, self.boards);
+        self.judge.prover.looks = self.wins.looks;
+        proof
+    }
+
+    /// Whether it had to stop because it had looked at as many positions as it may.
+    pub fn gave_up(&self) -> bool {
+        self.judge.prover.looks >= self.judge.prover.most
     }
 
     /// Proves a line from its end, as far to the front as it goes: every answer of Black loses, and no other white move
@@ -114,6 +129,79 @@ impl Checker {
         })
     }
 
+    /// The first step before the last after which it is proved to be zugzwang. There the solver has seen all, and what comes
+    /// later could be made longer at will.
+    pub fn decided(&mut self, line: &[Step]) -> Option<usize> {
+        (0..line.len() - 1).find(|&i| {
+            let middle = line[i].middle();
+            let passed: Vec<Board> = moves_of_white(&middle).iter().map(|&m| middle.make::<White>(m)).collect();
+            line[i].replies > 0 && !self.is_won(passed) && self.zugzwang(&middle).is_some()
+        })
+    }
+
+    /// The rating of a solution up to the first zugzwang, and the step where that is, if the line goes on after it.
+    pub fn rating(&mut self, line: &[Step], rater: &mut Rater) -> (u32, Option<usize>) {
+        let cut = self.decided(line);
+        let mut line = line[..cut.map_or(line.len(), |i| i + 1)].to_vec();
+        line.last_mut().expect("a move").black = None;
+        (rater.rating(&line, &Puzzle::new(line.clone()).story), cut)
+    }
+
+    /// Proves a puzzle of which only the board and the moves are known, and adds what the collection wants to know: the
+    /// boards in the proof, an answer to every move that Black has left, and whether there is zugzwang. Or says what is wrong.
+    pub fn examine(&mut self, p: &mut Puzzle) -> Result<(), String> {
+        let Some(proof) = self.whole(&p.line) else { return Err(self.flaw(&p.line)) };
+        let end = position(&p.line[p.line.len() - 1].middle(), Color::Black);
+        let mut answers = Vec::new();
+        for &black in end.legal_moves().iter() {
+            let next = end.make(black);
+            let white = next.legal_moves().iter().copied().find(|&w| self.loses(&next.make(w)));
+            answers.push((black, white.ok_or_else(|| self.doubt("no answer is found to a move at the end"))?));
+        }
+        (p.proof, p.answers) = (proof, answers);
+        if self.has_zugzwang(&p.line) {
+            p.story.types.0 |= Types::of(&[Type::Mutual]).0;
+        }
+        if self.gave_up() { Err(self.doubt("")) } else { Ok(()) }
+    }
+
+    /// What to say if something is not proved: whether there was too much to look at.
+    fn doubt(&self, what: &str) -> String {
+        if self.gave_up() { format!("given up after {} positions", self.judge.prover.most) } else { what.into() }
+    }
+
+    /// Why a line has no proof: the last move at which something is wrong or open.
+    fn flaw(&mut self, line: &[Step]) -> String {
+        let good = self.steps(line).len();
+        let mut p = position(&line[0].before, Color::White);
+        for s in &line[..line.len().saturating_sub(good + 1)] {
+            p = s.black.map_or(p, |b| p.make(s.white).make(b));
+        }
+        if good == line.len() {
+            return self.doubt("Black still has moves at the end, and it is not proved to be zugzwang");
+        }
+        let (number, s) = (line.len() - good, &line[line.len() - good - 1]);
+        let middle = p.make(s.white);
+        for &b in middle.legal_moves().iter().filter(|b| Some(**b) != s.black) {
+            let next = middle.make(b);
+            // The last move is judged by `zugzwang` as well, but there every answer has to lose, too.
+            if self.wins(&next).is_none() {
+                let holds = self.judge.holds(&next, self.attempts).is_some();
+                let how = if holds { "White does not win" } else { "it is not proved that White wins" };
+                return self.doubt(&format!("after {number}.{} {} {how}", p.move_text(s.white), middle.move_text(b)));
+            }
+        }
+        for &w in p.legal_moves().iter().filter(|w| **w != s.white) {
+            let next = p.make(w);
+            if self.judge.holds(&next, self.attempts).is_none() {
+                let wins = self.loses(&next);
+                let how = if wins { "wins as well" } else { "may win as well, there is no proof that it does not" };
+                return self.doubt(&format!("{number}.{} {how}", p.move_text(w)));
+            }
+        }
+        self.doubt("not proved")
+    }
+
     /// Whether White seems to win on one of these boards, with Black to move.
     fn is_won(&mut self, boards: impl IntoIterator<Item = Board>) -> bool {
         boards.into_iter().any(|b| self.judge.suspicious(&b, LOOK, -AHEAD))
@@ -136,15 +224,30 @@ impl Checker {
         let moves = texts(p);
         let less = Bits(p.board.occupied() & !p.story.busy).map(|s| without(&p.board, s));
         let men = Bits(p.board.kings).map(|s| Board { kings: p.board.kings & !(1 << s), ..p.board });
-        less.chain(men).filter(Board::is_valid).find_map(|b| {
+        let idle = less.chain(men).filter(Board::is_valid).filter_map(|b| {
             let line = replay(&b, moves.iter().map(String::as_str))?;
+            line.iter().zip(&p.line).all(|(x, y)| x.white.captured() == y.white.captured()).then_some(line)
+        });
+        // One that is only taken along by a move that takes others, too.
+        let along = Bits(p.board.occupied() & p.story.busy).filter_map(|s| again(&without(&p.board, s), &p.line, 1 << s));
+        idle.chain(along).find_map(|line| {
             let q = Puzzle::new(line);
-            let same = q.end == p.end && q.line.iter().zip(&p.line).all(|(x, y)| x.white.captured() == y.white.captured());
-            if !same || q.line.iter().any(|s| self.is_won(others(s))) {
+            if q.end != p.end || q.line.iter().any(|s| self.is_won(others(s))) {
                 return None;
             }
             Some(Puzzle { proof: self.whole(&q.line)?, ..q })
         })
+    }
+
+    /// A proved puzzle with a piece less, or with a man for a king, if its solution stays and is still proved. It may
+    /// take as much work again as the proof and the rating.
+    pub fn spare(&mut self, p: &Puzzle) -> Option<Puzzle> {
+        self.judge.prover.looks = 0;
+        let mut least = self.with_less(p)?;
+        while let Some(q) = self.with_less(&least) {
+            least = q;
+        }
+        Some(least)
     }
 
     /// Whether all is true that a puzzle says and that needs a proof. Gives the boards in the proofs.
@@ -162,6 +265,26 @@ impl Checker {
     pub fn loses(&mut self, p: &Position) -> bool {
         p.legal_moves().iter().all(|&m| self.wins(&p.make(m)).is_some())
     }
+}
+
+/// The same line on a board without a piece: every move has the same start and end, and takes the same but for that piece.
+fn again(b: &Board, line: &[Step], gone: u32) -> Option<Vec<Step>> {
+    let mut at = position(b, Color::White);
+    let mut new = Vec::new();
+    for s in line {
+        let like = |p: &Position, m: Move| {
+            let is_like = |x: &&Move| x.from_to() == m.from_to() && x.captured() == m.captured() & !gone;
+            p.legal_moves().iter().find(is_like).copied()
+        };
+        let mut step = Step::new(at.board, like(&at, s.white)?);
+        at = at.make(step.white);
+        if let Some(black) = s.black {
+            step.black = Some(like(&at, black)?);
+            at = at.make(step.black?);
+        }
+        new.push(step);
+    }
+    Some(new)
 }
 
 #[cfg(test)]
@@ -198,9 +321,25 @@ mod tests {
             let proof = c.whole(&p.line).unwrap();
             let q = c.stripped(p.line.clone(), proof);
             assert_ne!(q.board, p.board, "{spare} is still there");
-            assert_eq!(texts(&q), texts(&p));
+            let ways = |p: &Puzzle| p.line.iter().map(|s| (s.white.from_to(), s.black.map(Move::from_to))).collect::<Vec<_>>();
+            assert_eq!(ways(&q), ways(&p));
             assert!(checker(&tables).whole(&q.line).is_some() && c.with_less(&q).is_none());
         }
+    }
+
+    /// A king takes e5 on its way to others, and goes the same way without that man.
+    #[test]
+    fn a_man_that_is_only_taken_along_is_spare() {
+        let Some(tables) = tables(4) else { return };
+        let p = puzzle(
+            "W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,e5,g5,b6,f6,c7",
+            "b2-c3 b6:d4:b2 a7-b8 h4:f2 b8:d6:f4:h6 a3:c5 h6:c1:a3:e7:h4:e1",
+        );
+        let mut c = checker(&tables);
+        assert!(c.whole(&p.line).is_some());
+        let q = c.spare(&p).unwrap();
+        assert_eq!(position(&q.board, Color::White).to_string(), "W:Wb2,g3,b4,c5,a7:Ba3,e3,h4,g5,b6,f6,c7");
+        assert!(checker(&tables).whole(&q.line).is_some() && c.spare(&q).is_none());
     }
 
     /// Also if the last white move captures, and if the solution goes on after it.
@@ -215,6 +354,44 @@ mod tests {
             let mut c = checker(&tables);
             assert_eq!(c.stripped(puzzle(fen, moves).line, 1).story.types.has(Type::Mutual), is_there, "{fen}");
         }
+    }
+
+    /// The rating ends where Black is in zugzwang, however long the line goes on.
+    #[test]
+    fn moves_after_a_zugzwang_do_not_count() {
+        let Some(tables) = tables(4) else { return };
+        let fen = "W:Wg1,a7:Bf4,h4";
+        let (long, short) = ("a7-b8 f4-e3 b8-h2 e3-d2 h2-g3 h4:f2 g1:e3:c1", "a7-b8 f4-e3 b8-h2");
+        let (mut c, mut rater) = (checker(&tables), Rater::new(None));
+        let (long, short) = (puzzle(fen, long), puzzle(fen, short));
+        assert_eq!(c.rating(&long.line, &mut rater), (rater.rating(&short.line, &short.story), Some(1)));
+        assert_eq!(c.rating(&short.line, &mut rater).1, None);
+        assert!(rater.rating(&long.line, &long.story) > c.rating(&long.line, &mut rater).0);
+    }
+
+    #[test]
+    fn a_puzzle_from_anybody_is_examined() {
+        let Some(tables) = tables(4) else { return };
+        // The answers at the end are found, and it is seen that this is zugzwang.
+        let mut p = puzzle("W:Wc1,h2,b4,f4:Bc5,e5,d6,g7", "f4-g5 c5:a3 g5-f6 g7-h6 f6:d4 h6-g5 h2-g3");
+        assert_eq!(checker(&tables).examine(&mut p), Ok(()));
+        assert!(p.answers.len() == 5 && p.proof > 0 && p.story.types.has(Type::Mutual));
+        assert!(checker(&tables).is_true(&p).is_some());
+        for (fen, moves, why) in [
+            ("W:Wc3,e3:Bd4", "c3:e5", "1.e3:c5 wins as well"),
+            ("W:Wa1,c1:Bf8,h8", "a1-b2", "after 1.a1-b2 h8-g7 White does not win"),
+            ("W:Wb2,b4,g5,b6,e7:Ba3,e5,f6,g7", "b2-c3 f6:h4 e7-d8", "2.b4-a5 may win as well"),
+        ] {
+            let said = checker(&tables).examine(&mut puzzle(fen, moves)).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+        // Not with fewer positions than it takes, and it says so.
+        let mut c = checker(&tables);
+        c.judge.prover.most = 100;
+        let long = "g3-f4 e5:g3 e1-d2 c3:e1 a1:c3 b4:d2 g5-f6 d6:b4 f6:d8 b4-c3 d8-f6 c3-b2 f6:a1 a5-b4 a3:c5";
+        let mut p = puzzle("W:Wa1,c1,e1,g1,a3,g3,c5,g5:Bb2,f2,h2,c3,e3,b4,a5,e5,d6,e7", long);
+        assert_eq!(c.examine(&mut p), Err("given up after 100 positions".into()));
+        assert!(c.judge.prover.looks < 100_000);
     }
 
     #[test]

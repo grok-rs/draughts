@@ -2,7 +2,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-// The weakest first, in the order of BOTS in src/lib.rs.
+// The weakest first, in the order of BOTS in src/lib.rs. An id stays when a bot gets a better network: the games are counted by it.
 export const bots = [
   {id: "beginner", name: "Beginner", about: "Looks only a little ahead and sometimes plays the first move that comes to mind. Good for a first game."},
   {id: "learner", name: "Learner", about: "Looks a few moves ahead and takes what you leave open."},
@@ -12,7 +12,7 @@ export const bots = [
   {id: "champion3", name: "Champion 3", about: "The same size as Champion 2, after 150 million positions."},
   {id: "champion4", name: "Champion 4", about: "Learned from the moves it only thought about, too, not just from those it played."},
   {id: "champion5", name: "Champion 5+", about: "Thinks longer than the others and took extra lessons in endings."},
-  {id: "champion6", name: "Champion 6", about: "The best we have. Takes more time over difficult moves and is hard to beat even in a lost ending."},
+  {id: "champion6", name: "Champion 6.1", about: "The best we have. Takes more time over difficult moves and is hard to beat even in a lost ending."},
 ];
 
 const file = name => readFileSync(join(process.cwd(), "private", name));

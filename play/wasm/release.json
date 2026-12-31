@@ -1,9 +1,9 @@
 {
-  "name": "Champion #6",
-  "source": "lab/endnet.py and the training on lost endings of 2026-12-23 (network B); a second network for endings",
+  "name": "Champion #6.1",
+  "source": "lab/bigtrain.py on 3.6 billion positions, 2026-12-29, then the first network's two lessons on endings; the second network, for endings, is that of champion 6",
   "version": 2,
-  "artifact": "lost-b.bin",
-  "network_sha256": "006633b9e1639f8106e3e7d5a4ca03232f85d7f1c3e4e54694167f8f0eeaec89",
+  "artifact": "r901-k600-s1, lesson new-2",
+  "network_sha256": "45bd7d159d8f98d509b453211dfa9d72a5db6cb7c113318623a644e3f44b3a6d",
   "book_sha256": "46107408d72eba8f906a7a2ee6f66c74db6a80d2e3c0ad9488dfb735d25bdc26",
   "bots_sha256": {
     "champion1.bin": "c426f89f40640de2f40695cb53c49fb62e241c7597312e2101b88bc80b4f4775",
@@ -13,9 +13,9 @@
     "champion5-plus.bin": "43a2be03ef01df19948848ec2e81ae7cea39885d4e79076c0ffbc54bc5bce355"
   },
   "endings_sha256": "5e5a06b7842cdeb04f2543518130062e77d9be7bfc2af8b27229832cd690e824",
-  "public": "https://huggingface.co/dromix/shashki/resolve/de94df851504f6f319e2a2033ec04d18cd5c782c",
+  "public": "https://huggingface.co/dromix/shashki/resolve/af152e9d9e4f5f8ac741fe999943eebecc7cc1cc",
   "public_names": {
-    "web-champion.bin": "champion6.bin",
+    "web-champion.bin": "champion6.1.bin",
     "web-endings.bin": "champion6-endings.bin",
     "champion5-plus.bin": "champion5.bin"
   },

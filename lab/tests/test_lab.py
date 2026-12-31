@@ -76,7 +76,7 @@ def test_no_turn_of_a_match_repeats_openings(tmp_path, monkeypatch):
     monkeypatch.setattr(netmatch, "build", lambda work: Programs())
     for name in ("centre-deep-s1", "student-2"):
         (tmp_path / f"{name}.bin").touch()
-    netmatch.run(SimpleNamespace(plan="site", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1))
+    netmatch.run(SimpleNamespace(plan="site", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1, part="1/1", starts=None))
     turns = {limit: [(a["--seed"], a["--skip"]) for a in asked if a["--nodes"] == limit] for limit in (25_000, 100_000)}
     assert turns == {25_000: [(1000, 0), (1000, 500), (1000, 1000)], 100_000: [(1001, 0), (1001, 500)]}
 
@@ -453,6 +453,14 @@ def test_both_kinds_of_positions_count_the_same_on_the_holdout(tmp_path):
     records[records["visited"] == 0].tofile(tmp_path / "games")
     old = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "games")
     assert old["visited_loss"] is None and old["loss"] == old["game_loss"]
+    # Boards that the tables play change nothing, whatever is said about them.
+    small = harness.piece_counts(records) <= 6
+    assert 0.02 < small.mean() < 0.9 and result["small_loss"] > 0
+    records["score"][small] *= -1
+    records.tofile(tmp_path / "all")
+    again = harness.score(SELFPLAY, tmp_path / "net", tmp_path / "all")
+    assert all(again[k] == result[k] for k in ("loss", "game_loss", "visited_loss", "search_loss", "unit"))
+    assert again["small_loss"] != result["small_loss"]
 
 
 def test_risk_of_a_false_gain_in_loss():

@@ -13,7 +13,7 @@ pub enum Json {
 impl Json {
     pub fn read(text: &str) -> Option<Json> {
         let mut rest = text;
-        let json = value(&mut rest)?;
+        let json = value(&mut rest, DEEPEST)?;
         rest.trim().is_empty().then_some(json)
     }
 
@@ -35,6 +35,9 @@ impl Json {
     }
 }
 
+/// Lists in lists, and no deeper: every level takes room on the stack, and the text may come from anybody.
+const DEEPEST: u32 = 8;
+
 /// Takes a sign from the front, if it is there.
 fn sign(rest: &mut &str, sign: char) -> bool {
     let after = rest.trim_start().strip_prefix(sign);
@@ -42,7 +45,8 @@ fn sign(rest: &mut &str, sign: char) -> bool {
     after.is_some()
 }
 
-fn value(rest: &mut &str) -> Option<Json> {
+fn value(rest: &mut &str, depth: u32) -> Option<Json> {
+    let depth = depth.checked_sub(1)?;
     if sign(rest, '"') {
         // No text here has a character that needs a backslash.
         let (text, after) = rest.split_once('"')?;
@@ -55,7 +59,7 @@ fn value(rest: &mut &str) -> Option<Json> {
             if !list.is_empty() && !sign(rest, ',') {
                 return None;
             }
-            list.push(value(rest)?);
+            list.push(value(rest, depth)?);
         }
         return Some(Json::List(list));
     }
@@ -65,11 +69,11 @@ fn value(rest: &mut &str) -> Option<Json> {
             if !map.is_empty() && !sign(rest, ',') {
                 return None;
             }
-            let Json::Text(name) = value(rest)? else { return None };
+            let Json::Text(name) = value(rest, depth)? else { return None };
             if !sign(rest, ':') {
                 return None;
             }
-            map.push((name, value(rest)?));
+            map.push((name, value(rest, depth)?));
         }
         return Some(Json::Map(map));
     }
@@ -98,5 +102,6 @@ mod tests {
         for wrong in ["", "[1", "[1 2]", "{\"a\"}", "{\"a\": 1} 2", "nothing", "\"a"] {
             assert_eq!(Json::read(wrong), None, "{wrong}");
         }
+        assert!(Json::read(&"[".repeat(1_000_000)).is_none() && Json::read("[[[[[[[1]]]]]]]").is_some());
     }
 }
