@@ -39,6 +39,7 @@ jobs:
       lean: ${{ steps.need.outputs.lean }}
       endings: ${{ steps.need.outputs.endings }}
       strength: ${{ steps.need.outputs.strength }}
+      offers: ${{ steps.need.outputs.offers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,8 +51,8 @@ jobs:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         run: |
           if "$PULL_REQUEST"; then need=$(.github/scripts/changes.sh HEAD^1 HEAD); else need=$(.github/scripts/changes.sh); fi
-          # Only a pull request has an engine to be compared with.
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then need=${need/strength=true/strength=false}; fi
+          # Only a pull request has an engine to be compared with, and offers puzzles.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then need=${need/strength=true/strength=false}; need=${need/offers=true/offers=false}; fi
           echo "$need" | tee -a "$GITHUB_OUTPUT"
 
   # What takes seconds, for every pull request: the checks of .pre-commit-config.yaml, on all files. That file has the commands
@@ -125,7 +126,7 @@ jobs:
           # The networks are part of the module. Empty files will do here.
           mkdir -p shashki/nets/bots
           jq -r '.bots_sha256 | keys[] | "shashki/nets/bots/" + .' play/wasm/release.json | xargs touch shashki/nets/web-{champion,endings}.bin
-          for crate in play/wasm play/wasm/composer; do (cd $crate && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings); done
+          for crate in play/wasm play/wasm/composer play/wasm/explorer; do (cd $crate && cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings); done
 
 
   engine:
@@ -240,6 +241,32 @@ jobs:
 
 
   # Reads and writes outside of what the unsafe code owns.
+  # Puzzles that people send, see puzzles/offers/README.md. With tables of six pieces the answers are the same as at home.
+  offers:
+    needs: changes
+    if: needs.changes.outputs.offers == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: -C target-cpu=x86-64-v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2  # HEAD^1 is main
+      - uses: ./.github/actions/networks
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: |
+          (cd puzzles && cargo build --locked --release)
+          cd shashki
+          cargo build --locked --release
+          target/release/shashki tables build --pieces 6 --threads 4 --out db
+      - env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          NETWORK: shashki/nets/web-champion.bin
+          TABLES: shashki/db
+        run: .github/scripts/offers.sh HEAD^1 HEAD
+
   sanitizer:
     needs: changes
     if: needs.changes.outputs.sanitizer == 'true'
@@ -274,6 +301,7 @@ jobs:
       # Without tables the tests of the puzzles skip the best of them. Those that need six pieces run in weekly.yml.
       - run: cd shashki && cargo run --locked -- tables build --pieces 4 --threads 4 --out db
       - run: cd lab/selfplay && cargo test --locked
+      - run: cd lab/exam && cargo test --locked
       - run: cd puzzles && cargo test --locked
 
 
@@ -293,7 +321,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
       - name: Texts, notation, GIFs and estimates of the pages
-        run: for test in words notation moves gif puzzles; do node "play/test_$test.mjs"; done
+        run: for test in words notation moves gif puzzles symbols analysis; do node "play/test_$test.mjs"; done
       - uses: ./.github/actions/networks
       - name: The real website cannot be built from stand-ins
         run: |
@@ -320,12 +348,13 @@ jobs:
           check online node play/wasm/check-online.mjs --redis &
           check moves node play/test_online.mjs &
           check pages node play/wasm/check-pages.mjs &
+          check explorer node play/wasm/check-explorer.mjs &
           check native python3 play/wasm/check-native.py &
           bad=0; for one in $(jobs -p); do wait "$one" || bad=1; done; exit $bad
       - name: Sizes
         run: |
           cd play/wasm/target/site
-          { echo '| file of the website | bytes |'; echo '|---|---|'; stat -c '| %n | %s |' private/champion.wasm public/composer.wasm
+          { echo '| file of the website | bytes |'; echo '|---|---|'; stat -c '| %n | %s |' private/champion.wasm public/composer.wasm public/explorer*.wasm public/*.gz
             echo "| all of public | $(du -bs public | cut -f1) |"; } >> "$GITHUB_STEP_SUMMARY"
 
 
@@ -390,10 +419,10 @@ jobs:
           ../.venv/bin/python -m pytest -q -rs tests | tee "$RUNNER_TEMP/tests.txt"
           # A test that finds nothing to work with is skipped in silence. Only the file of recipe 4, which is not public, may be missing.
           if grep -E 'selfplay is not built|private network|could not import' "$RUNNER_TEMP/tests.txt"; then echo "::error::Tests were skipped"; exit 1; fi
-      - name: What the public notebooks do with main
+      - name: What the public notebooks do with main, and the lessons on endings in miniature
         run: |
           cd lab
-          PROGRAMS="$RUNNER_TEMP/programs" CHAMPION6="$PWD/../shashki/nets" ../.venv/bin/python -m pytest -q tests/test_notebooks.py
+          PROGRAMS="$RUNNER_TEMP/programs" CHAMPION6="$PWD/../shashki/nets" ../.venv/bin/python -m pytest -q tests/test_notebooks.py tests/test_lessons.py
 
 
   play:
@@ -479,7 +508,7 @@ jobs:
   # runs and looks for itself: every job above has succeeded, or was left out because `changes` said so.
   ci:
     name: CI
-    needs: [changes, quick, rust, engine, moves, strength, sanitizer, programs, site, collect, lab, play, verus, lean]
+    needs: [changes, quick, rust, engine, moves, strength, offers, sanitizer, programs, site, collect, lab, play, verus, lean]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

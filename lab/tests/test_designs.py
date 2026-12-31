@@ -107,6 +107,69 @@ def test_smaller_member_is_as_if_alone():
     assert torch.allclose(a, b, atol=2e-5)
 
 
+@pytest.mark.parametrize("name", ["centre", "centre+deep"])
+def test_positions_meet_the_weights_of_their_own_case(name):
+    """Training puts the positions of a batch together by their cases. The way of the engine for one position alone gives the
+    same, but for the rounding. The weights are far from the zeros of the start, where a wrong case would hardly be seen."""
+    recipe, group = group_of(name)
+    random = torch.Generator().manual_seed(6)
+    views, k = batch(recipe, 64)[0], torch.randint(0, harness.BUCKETS, (64,), generator=random)
+    with torch.no_grad():
+        for w in group.weights[1:]:
+            w.uniform_(-0.25, 0.25, generator=random)
+        together = designs.forward(DESIGNS[name], group.weights, views, k)[0]
+        alone = [designs.forward(DESIGNS[name], group.weights, views[[i, i + 64]], k[[i]], True)[0] for i in range(64)]
+    assert (together - torch.cat(alone)).std() < 0.1 * together.std()
+
+
+def test_few_products_are_thrown_away():
+    """The multiplications of a training step for two networks of the size of champion 6, counted on a device that has only
+    shapes. 49.9 billion if positions met the output weights of all cases. The 37.1 could be 21.3 without the first weights of
+    all six groups by pieces, but on a T4 that was slower, see notes.md."""
+    from torch.utils.flop_counter import FlopCounterMode
+
+    plan = {**DESIGNS["centre+deep"], "width": 512}
+    recipe = designs.load_recipe(RECIPE, {"x": plan})
+    group = recipe.Group([(s, {**recipe.SETTINGS, **designs.SETTINGS, "HIDDEN": 512, "DESIGN": "x"}) for s in (0, 1)], "meta")
+    fields = [x.to("meta") for x in batch(recipe, 16384)]
+    with FlopCounterMode(display=False) as counted:
+        recipe.losses(group.weights, *group.about, *fields).sum().backward()
+    assert 10e9 < counted.get_total_flops() / 2 < 38e9  # it counts additions, too
+
+
+def test_optimiser_is_adamw():
+    """As the recipe writes it, for each network with a rate and a decay of its own. And the moments and the number of steps
+    are all that it remembers: a group that gets them in the middle of a training goes on in the same way."""
+    names = "units 8", "units 16"
+    recipe = designs.load_recipe(RECIPE, {n: DESIGNS[n] for n in names})
+    common = {**recipe.SETTINGS, "HIDDEN": DESIGNS[BASE]["width"]}
+    own = {"LR": 0.001, "LR_END": 0.0005, "WEIGHT_DECAY": 5}, {"LR": 0.004, "WEIGHT_DECAY": 0.5}
+    group, later = (recipe.Group([(3, {**common, **x, "DESIGN": n}) for x, n in zip(own, names)], "cpu") for _ in range(2))
+    wanted = [[w.detach().clone(), torch.zeros_like(w), torch.zeros_like(w)] for w in group.weights[4:]]
+    random = torch.Generator().manual_seed(2)
+    for i in range(6):
+        if i == 3:
+            later.steps = group.steps
+            for theirs, mine in ((later.weights, group.weights), (later.mean, group.mean), (later.square, group.square)):
+                [a.data.copy_(b) for a, b in zip(theirs, mine, strict=True)]
+        gradients = [torch.randn(w.shape, generator=random) * 300 for w in group.weights]
+        for g in (group, later)[: 1 + (i >= 3)]:
+            for w, x in zip(g.weights, gradients, strict=True):
+                w.grad = x.clone()
+            g.step(i / 6, 512)
+            assert all(w.grad is None for w in g.weights)
+        rate = group.lr * (group.lr_end / group.lr) ** (i / 6)
+        for (w, mean, square), x in zip(wanted, gradients[4:], strict=True):
+            mean.lerp_(x / 512, 0.1), square.lerp_((x / 512) ** 2, 0.001)
+            w.mul_(1 - rate * group.weight_decay)
+            w.sub_(rate / (1 - 0.9 ** (i + 1)) * mean / ((square / (1 - 0.999 ** (i + 1))).sqrt() + 1e-8))
+        wanted[group.names.index("after")][0].mul_(group.on)
+    for i, found in enumerate((group.weights, group.mean, group.square)):
+        assert all(torch.allclose(a, b[i], rtol=1e-5, atol=1e-7) for a, b in zip(found[4:], wanted, strict=True))
+    for a, b in zip((*group.weights, *group.mean, *group.square), (*later.weights, *later.mean, *later.square), strict=True):
+        assert torch.equal(a, b)
+
+
 def test_tables_read_the_right_entry():
     _, group = group_of("patches")
     r = mixed(64, 4)
@@ -164,7 +227,8 @@ def test_export_and_values(tmp_path, monkeypatch):
         for i, path in enumerate(paths):
             exact, rounded = (designs.values(path.with_suffix(".design.npz"), r, rounded=x) for x in (False, True))
             assert np.abs(exact - expected[i]).max() <= 1.01, names
-            assert np.abs(rounded - expected[i]).mean() < 7, names
+            # After ten steps the weights by case are smaller than one step of the engine's integers, which so lose them.
+            assert np.abs(rounded - expected[i]).mean() < (25 if "centre" in names[i] else 10), names
     if SELFPLAY.is_file():
         r.tofile(tmp_path / "positions")
         engine = harness.evaluations(SELFPLAY, tmp_path / f"{BASE}.bin", tmp_path / "positions")
@@ -276,3 +340,35 @@ def test_notebook(tmp_path):
     code = "".join(json.loads((tmp_path / "n.ipynb").read_text())["cells"][1]["source"])
     compile(code, "notebook", "exec")
     assert "hf_" not in code.split("SOURCES")[0]
+
+
+def test_first_weights_stay_within_8_bits(tmp_path, capsys):
+    """The step keeps what the engine adds up within its 8 bits, and a file of older weights gets as near as it can."""
+    recipe = designs.load_recipe(Path(designs.__file__).with_name("recipe.py"), {"centre+deep": {**designs.DESIGNS["centre+deep"], "width": 8}})
+    group = recipe.Group([(1, {**recipe.SETTINGS, **designs.SETTINGS, "HIDDEN": 8, "DESIGN": "centre+deep"})], "cpu")
+    at = {n: 4 + group.names.index(n) for n in ("before", "before centre")}
+    sums = lambda: group.weights[at["before"]].unflatten(2, (6, 1, -1)) + group.weights[at["before centre"]].unflatten(2, (1, designs.HELD, -1))
+    with torch.no_grad():
+        # As after a long training: `before` has not much room left, and one case in a hundred has a large weight.
+        group.weights[at["before"]].normal_(0, 0.6).clamp_(-1.9, 1.9)
+        centre = group.weights[at["before centre"]].normal_(0, 0.1)
+        centre[torch.rand_like(centre) < 0.01] = 3.0
+        for average, w in zip(group.average, group.weights):
+            average.copy_(w)
+    wanted = np.rint(sums()[0].detach().numpy() * designs.Q_WEIGHT)
+    group.export([tmp_path / "old.bin"])
+    designs.engine_file(tmp_path / "old.design.npz", tmp_path / "old.bin")
+    assert "WARNING" in capsys.readouterr().out
+    _, read = designs.read_engine_file(tmp_path / "old.bin")
+    before, centre = (np.asarray(read[i]) * designs.Q_WEIGHT for i in at.values())
+    played = np.clip(before.reshape(16, 6, 1, -1) + centre.reshape(16, 1, designs.HELD, -1), -128, 127)
+    assert (np.abs(played - np.clip(wanted, -128, 127)) > 1).mean() < 0.005  # 1 is the rounding of two weights
+    for w in group.weights:
+        w.grad = torch.zeros_like(w)
+    group.step(0.0, 1)
+    assert sums().abs().max() <= designs.WEIGHT_LIMIT + 1e-6
+    for average, w in zip(group.average, group.weights):
+        average.copy_(w.detach())
+    group.export([tmp_path / "new.bin"])
+    designs.engine_file(tmp_path / "new.design.npz", tmp_path / "new.bin")
+    assert "WARNING" not in capsys.readouterr().out

@@ -11,7 +11,8 @@ usage: shashki [COMMAND]
   perft [DEPTH] [FEN]    count positions, a test of the move generator
   bench [DEPTH] ...      a fixed workload, to measure speed
   tables build ...       make endgame tables
-  arena ...              matches between engines";
+  arena ...              matches between engines
+  starts ...             level positions to begin them with";
 
 fn perft_command(args: &[String]) -> Result<(), Box<dyn Error>> {
     let depth: u32 = args.first().and_then(|a| a.parse().ok()).unwrap_or(11);
@@ -34,6 +35,7 @@ fn main() {
         Some("bench") => bench::run(rest),
         Some("tables") => egdb::build::run(rest),
         Some("arena") => arena::run(rest),
+        Some("starts") => arena::starts(rest),
         // For the tuner, so not in the help.
         Some("params") => {
             for (name, default, min, max, step) in Params::LIST {

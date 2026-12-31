@@ -408,8 +408,8 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
   });
   const running = room => room.state === "playing" || no("The game is over.", 409);
 
-  // Nobody is called like a bot, like the site itself, or like what the page writes in the place of a name.
-  const plain = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), reserved = [...bots.bots.map(b => b.name), DELETED.name, "Admin", "Administrator", "Moderator", "Bot", "Free place"];
+  // Nobody is called like a bot, or as one was in games that are kept, like the site itself, or like what the page writes in the place of a name.
+  const plain = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), reserved = [...bots.bots.map(b => b.name), "Champion 6", DELETED.name, "Admin", "Administrator", "Moderator", "Bot", "Free place"];
   // The pages show these names in other languages, so nobody may have them there either.
   const taken = new Set(reserved.flatMap(name => [name, ...(WORDS[name] ?? [])]).map(plain)), GUEST = /^(гість|гость) ?\d{4}$/i;
   const nameOf = (name, id) => { const clean = cleanName(name); return clean && !taken.has(plain(clean)) && !GUEST.test(clean) ? clean : guest(id); };

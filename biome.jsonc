@@ -16,8 +16,8 @@
         "noUnusedFunctionParameters": "off",  // a function says what it is given, also when it does not need all of it
         // These are used by another script of the page, or by the server.
         "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
-          "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "TYPES", "Table", "User", "WORDS", "Wish", "ask",
-          "film", "labelOf", "levelName", "levelOf", "nameOf", "namesOf", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "sheet",
+          "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "Rules", "Signs", "Story", "TYPES", "Table", "User", "WORDS", "Wish",
+          "ask", "clock", "film", "labelOf", "learn", "levelName", "levelOf", "nameOf", "namesOf", "peek", "raise", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "share", "sheet",
           "shelves", "still", "translate", "typesLike", "within", "writeCode", "writeGame"
         ]}}}
       },
@@ -44,6 +44,15 @@
     ]}},
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [
       "Board", "LOCALES", "START", "T", "Table", "after", "lang", "translate", "within", "writeGame"
+    ]}},
+    {"includes": ["play/explorer.js"], "javascript": {"globals": ["Signs"]}},
+    {"includes": ["play/rules.js"], "javascript": {"globals": ["T", "after", "fault", "pieces", "squares"]}},
+    {"includes": ["play/story.js"], "javascript": {"globals": ["T", "after", "between", "pieces", "squares"]}},
+    {"includes": ["play/known.js"], "javascript": {"globals": ["Rules"]}},
+    {"includes": ["play/analysis.html", "play/analysis.js"], "javascript": {"globals": [
+      "EVEN", "FIRST", "LEVELS", "LOCALES", "Rules", "SEEN", "START", "Signs", "Story", "T", "Table", "after", "best", "clock", "facing", "fault",
+      "grade", "known", "knowledge", "lang", "learn", "pastOf", "peek", "pieces", "raise", "readFile", "readPosition", "readText", "record", "share", "shows",
+      "sideOf", "squares", "step", "touch", "translate", "within", "worth", "writeGame"
     ]}},
     {"includes": ["play/types.js"], "javascript": {"globals": ["T", "WORDS"]}},
     {"includes": ["play/library.js"], "javascript": {"globals": ["T", "TYPES", "WORDS", "nameOf", "named", "pieces", "readPosition"]}},

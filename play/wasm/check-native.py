@@ -14,10 +14,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 # The answers of the module: one line for each request.
 NODE = '''const {readFileSync} = require("node:fs"), compiled = new WebAssembly.Module(readFileSync(process.argv[1]));
-for (const [name, text, number] of JSON.parse(readFileSync(0, "utf8"))) {
+for (const [name, text, ...number] of JSON.parse(readFileSync(0, "utf8"))) {
   const wasm = new WebAssembly.Instance(compiled).exports, bytes = Buffer.from(text);
   new Uint8Array(wasm.memory.buffer, wasm.input(), bytes.length).set(bytes);
-  const length = wasm[name](bytes.length, number);  // before the memory is looked at: a search makes it grow
+  const length = wasm[name](bytes.length, ...number);  // before the memory is looked at: a search makes it grow
   console.log(JSON.stringify(Buffer.from(wasm.memory.buffer, wasm.output(), length).toString()));
 }'''
 
@@ -27,20 +27,22 @@ def main():
     subprocess.run(['cargo', '+1.100.1', 'build', '--locked', '--release'], cwd=HERE, check=True)
     library = ctypes.CDLL(str(HERE/'target/release/libchampion.so'))
     library.input.restype = library.output.restype = ctypes.c_void_p
-    library.run.restype = library.think.restype = ctypes.c_size_t
+    library.run.restype = library.think.restype = library.explore.restype = ctypes.c_size_t
     library.run.argtypes = [ctypes.c_size_t, ctypes.c_uint32]
     library.think.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
+    library.explore.argtypes = [ctypes.c_size_t]
     openings = [row[2] for row in json.loads((ROOT/'play/openings.json').read_text())[::20]]
     puzzles = json.loads((ROOT/'puzzles/puzzles.json').read_text())
     # Openings, and puzzles before and in the middle of their solution, where kings appear and few pieces are left.
     positions = openings + ['\n'.join([p['fen'], *p['moves'][:k]]) for p in puzzles for k in (0, len(p['moves']) // 2)]
     requests = [('run', text, 25000) for text in positions] + [('think', text, bot) for bot in range(9) for text in positions[bot::9]]
+    requests += [('explore', text) for text in positions[::9]]
     module = HERE/'target/site/private/champion.wasm'
     done = subprocess.run(['node', '-e', NODE, module], input=json.dumps(requests), stdout=subprocess.PIPE, text=True, check=True)
     answered = 0
-    for (name, text, number), line in zip(requests, done.stdout.splitlines(), strict=True):
+    for (name, text, *number), line in zip(requests, done.stdout.splitlines(), strict=True):
         ctypes.memmove(library.input(), text.encode(), len(text))
-        length = getattr(library, name)(len(text), number)
+        length = getattr(library, name)(len(text), *number)
         here, there = ctypes.string_at(library.output(), length).decode(), json.loads(line)
         assert here == there, f'{name} {number} {text!r}: {here!r} on this machine, {there!r} in the module'
         answered += bool(here)

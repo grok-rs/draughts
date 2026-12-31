@@ -34,6 +34,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --no-self-update && rustc --version | tee -a "$GITHUB_STEP_SUMMARY"
       - run: cd shashki && cargo test --locked && cargo test --locked --features visited
       - run: cd lab/selfplay && cargo test --locked
+      - run: cd lab/exam && cargo test --locked
       - run: cd puzzles && cargo test --locked
       - name: The jobs of the collection, in miniature
         run: |

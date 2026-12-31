@@ -11,6 +11,11 @@ const pages = readdirSync(new URL(".", import.meta.url)).filter(name => name.end
   assert.equal(scripts.length, html.toLowerCase().split("<script").length - 1, `${name} has a script in a form that this test does not know`);
   return {name, files: [name, ...scripts.flatMap(([, file]) => file ?? [])], text: scripts.map(([, file, inside]) => file ? read(file) : inside).join("\n")};
 });
+// A worker takes its scripts itself.
+for (const name of ["explorer.js"]) {
+  const files = [...read(name).matchAll(/^importScripts\("\/([^"]+)"\)/gm)].map(([, file]) => file);
+  pages.push({name, files: [name, ...files], text: [...files, name].map(read).join("\n")});
+}
 // Inside of braces and strict, a second function of the same name is an error, too.
 const compile = (text, more = "") => new Script(`"use strict"; {${text}\n${more}}`);
 const has = (page, name) => { try { compile(page.text, `let ${name};`); return false; } catch { return true; } };
@@ -35,4 +40,4 @@ for (const {includes, javascript} of JSON.parse(read("../biome.jsonc").replace(/
     count++;
   }
 }
-console.log(`Passed the scripts of ${pages.length} pages together, and ${count} names that they take from each other.`);
+console.log(`Passed the scripts of ${pages.length} pages and workers together, and ${count} names that they take from each other.`);

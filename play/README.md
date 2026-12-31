@@ -29,7 +29,8 @@ loses nothing; click a move to see its position, or use the arrow keys, Home and
 computer until *Continue*. *Explore moves* lets you move both sides and shows what a short search thinks of every possible
 move, sorted by that estimate, and the best one marked. Beside an estimate in men a small number says what the move gives
 away against the best one. The list has eight rows, seven on a touch screen; *Taller* makes it sixteen, and is offered once
-the moves of a position do not fit. A forced win or loss is given in plies, moves of either side,
+the moves of a position do not fit. On a phone held upright the board and the buttons for going back and forward stay in sight
+above the list. A forced win or loss is given in plies, moves of either side,
 counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
 the line that the search expects after it. *Delete from here* removes a move and all that follows it.
@@ -111,6 +112,40 @@ gets its place in that list, from 1. The local page needs `python3 play/wasm/bui
 `node play/test_puzzles.mjs` compares every filter with a plain count, and tests addresses, progress and the search. It fails
 when the crate in `puzzles` has a type without a name and a meaning in `types.js`, and `test_words.mjs` when a language lacks them.
 
+## Analysis in the browser
+
+[`explorer.js`](explorer.js) is a worker that analyses a position for as long as somebody looks at it: the best moves, each with its value and
+its whole line, deeper and deeper, until it is stopped or every line leads to the end of the game. It says at its top what the page and it tell
+each other. The search is that of `shashki` as WebAssembly, `wasm/explorer`, and the two networks of the champion are files beside it:
+7.6 MB to load, once. The server has no part in it.
+
+A worker hears nothing while it computes. So the search asks every 15 ms whether to go on: Chrome suspends the module for that, and a browser that
+cannot gets the search in slices. Three lines cost about two and a half times the positions of one, all lines six times. So the moves without a
+line get their exact value from a search that is four half-moves shallower, which takes 1.3 times the positions of three lines alone. The work of one position stays in one worker: workers that
+share out the first moves are no faster, and memory that they share needs a standard library of Rust that is built for it.
+
+The worker also looks through a whole game, in rounds that go deeper and deeper: on a laptop 60 positions reached depth 8 in a second, 13 in 7
+and 16 in 23. Positions where something may still change come first. When somebody looks at a position the game waits, and the answer begins
+after some 25 ms, or 100 in slices, with what the game has found there. The worker keeps what it knows of the last 1,000 positions.
+
+The numbers are those of the page for playing, on the scale of the engine: chances, not men. What a move is worth in points, and which sign it
+gets (!!, !, ? or ??), is in [`symbols.js`](symbols.js).
+
+The page is [`analysis.html`](analysis.html), at `/analysis`. *Analyse* under the moves of a game leads there, and the game goes along with its
+variations and notes: both pages keep it in the tab's storage under `game`, so *Play* finds it where it stood. A game or a position that is
+brought to the analysis stays there, and *Play from here* takes it to *Play*. `/analysis#fen=…` opens a position and `/analysis#game=…` a game.
+
+- [`analysis.js`](analysis.js) keeps for every position what was found, so stepping away and back shows it at once. A value that was found
+  deeper along a line corrects the positions before it. The last 150 positions stay in the tab when the page is loaded again.
+- [`rules.js`](rules.js) has the rules in JavaScript; `wasm/check.mjs` compares them with the engine.
+- [`story.js`](story.js) tells what a line does: which men are given and taken, and the small boards of its key moments.
+- A sign is pale while it can still change. A copied game has the signs behind its moves, and *Import* reads them, also as `$1` to `$6`.
+- A hidden tab rests, unless the reader wants otherwise.
+
+`node play/test_analysis.mjs` tests this without a browser, and `node play/wasm/check-pages.mjs` the page itself.
+
+`python3 play/wasm/build.py` makes both modules, for `play.py` as well. `node play/wasm/check-explorer.mjs` tests the worker of the built site.
+
 ## Independent checks
 
 ```sh
@@ -188,8 +223,10 @@ as the analyst and only inspect losses. Keep these review games out of training.
 The [public game](https://shashki-champion-4.vercel.app) uses the [website champion](wasm/release.json) in a server-side
 WebAssembly module, one thread, a 4 MiB search hash and no endgame tables.
 It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a position with few pieces gets
-more: 3.2 million nodes with up to five, 1.6 million with six or seven. The local proof
-checker is excluded. Late-game moves can differ from the
+more: 3.2 million nodes with up to five, 1.6 million with six or seven. *Explore moves* asks once for
+a position: 150,000 nodes go to the position itself, fewer if its best move is clear and up to 330,000 if it is not, and then
+10,000 to each of the moves, with the option `analysis`, which finds sacrifices sooner. `play.py` is asked move by move, 0.15
+seconds for each. The local proof checker is excluded. Late-game moves can differ from the
 table-assisted engine. With up to five pieces a second network says how long a win
 takes, for the side that wins and the one that loses. With more, the side that is winning goes by
 principles (`shashki/src/eval/endgame.rs`, the `Endgame` option): three or more kings
@@ -197,8 +234,8 @@ against a lone king count where it can still go, and with men the leading one ru
 
 `python3 play/wasm/networks.py` downloads the public networks to their places. By hand: install the network of
 [release.json](wasm/release.json) as `shashki/nets/web-champion.bin`. It is
-[champion6.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.bin) on Hugging Face. Its second network, which
-says how long an ending lasts, is
+[champion6.1.bin](https://huggingface.co/dromix/shashki/blob/main/champion6.1.bin) on Hugging Face. Its second network, which
+says how long an ending lasts, is that of champion 6,
 [champion6-endings.bin](https://huggingface.co/dromix/shashki/blob/main/champion6-endings.bin) there; install it as
 `shashki/nets/web-endings.bin`.
 The [bots](wasm/bots.md) of the online page need champions 1 to 4 as `shashki/nets/bots/champion1.bin` to `champion4.bin`,
@@ -215,9 +252,11 @@ node play/wasm/check-bots.mjs
 node play/wasm/check-online.mjs
 python3 play/wasm/check-native.py
 node play/wasm/check-pages.mjs
+node play/wasm/check-explorer.mjs
 node play/test_online.mjs
 node play/test_words.mjs
 node play/test_puzzles.mjs
+node play/test_symbols.mjs
 ```
 
 Two files are not public: the opening book and `champion5-plus.bin`. Without them add `--stand-ins`:

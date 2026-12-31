@@ -162,12 +162,12 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(answers, [None])
         self.assertLess(time.monotonic() - began, 2)
 
-    def served(self):
+    def served(self, *network):
         """Starts play.py and gives `ask`: the status and the answer of one question."""
         with socket.socket() as free:
             free.bind(('127.0.0.1', 0))
             port = free.getsockname()[1]
-        server = subprocess.Popen([sys.executable, HERE/'play.py', '--handcrafted', '--no-browser', '--port', str(port)], stdout=subprocess.PIPE, text=True)
+        server = subprocess.Popen([sys.executable, HERE/'play.py', *(network or ['--handcrafted']), '--no-browser', '--port', str(port)], stdout=subprocess.PIPE, text=True)
         self.addCleanup(server.wait)
         self.addCleanup(server.kill)
         self.addCleanup(server.stdout.close)
@@ -211,7 +211,7 @@ class PlayTests(unittest.TestCase):
         ask = self.served()
         estimate = lambda move, depth, ms: ask('/go', {'moves': [move], 'ms': ms, 'depth': depth, 'nodes': 25000}, 10)[1]
         first = estimate('c3-d4', 8, 5000)
-        long = threading.Thread(target=ask, args=('/go', {'moves': ['e3-f4'], 'ms': 20000, 'depth': 60, 'nodes': 25000}, 30), daemon=True)
+        long = threading.Thread(target=ask, args=('/go', {'moves': ['e3-f4'], 'ms': 20000, 'depth': 60, 'nodes': 10**9}, 30), daemon=True)
         long.start()
         time.sleep(0.5)
         # Another engine answers, as the first did. A question that waits for the long search has no answer in 10 s.
@@ -229,6 +229,22 @@ class PlayTests(unittest.TestCase):
             estimates.go([], None, 5000, depth=8)
         self.assertEqual(estimates.free, [])
         self.assertEqual(estimates.go([], None, 5000, depth=8), first)
+
+    def test_an_estimate_stops_at_its_nodes_and_at_its_time(self):
+        depth = lambda ms: self.engine.go([], 'W:WKa1:BKh6', ms, depth=60)['depth']
+        # No speed decides here: no time at all ends the search at its first look at the clock, and 60 depths take two million nodes.
+        cut, whole = depth(0), depth(10000)
+        self.assertLess(cut, whole)
+        self.assertLess(whole, 60)
+        # "Deeper" asks for more nodes, and gets them.
+        ask = self.served()
+        self.assertEqual(ask('/go', {'fen': 'W:WKa1:BKh6', 'moves': [], 'ms': 10000, 'depth': 60, 'nodes': 10**9}, 20)[1]['depth'], 60)
+
+    @unittest.skipUnless((SHASHKI/'nets/champion-endings.bin').is_file(), 'needs the networks of champion 6')
+    def test_an_estimate_of_a_single_move_has_its_depth(self):
+        # Champion 6 switches on `pace`, which with a limit in nodes stops at depth 1 where there is one move.
+        ask = self.served('--network', SHASHKI/'nets/champion.bin')
+        self.assertEqual(ask('/go', {'moves': ['c3-b4', 'd6-c5'], 'ms': 5000, 'depth': 8, 'nodes': 25000}, 10)[1]['depth'], 8)
 
     def test_whole_games(self):
         """The same as in wasm/check.mjs."""
