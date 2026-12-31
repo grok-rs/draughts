@@ -4,6 +4,7 @@
 //!
 //!     men --tables DIR [--material KM-K,KKM-KM,...] [--positions N] [--nodes N]
 //!         [--network PATH|none] [--endgame on|off] [--seed S] [--threads T]
+//!         [--champion FILE]   both networks of champion 6 and its settings, as it is released; the second is FILE-endings.bin
 //!         [--min-plies P]   starts whose next capture or man move is P plies away at best
 //!         [--starts FILE]   these starts instead, one FEN a line, reported as one material
 //!
@@ -162,7 +163,7 @@ fn main() {
     let mut a = std::env::args().skip(1);
     let (mut dir, mut materials, mut positions, mut nodes, mut network, mut endgame, mut seed, mut threads, mut least) =
         (String::new(), "KM-K,KKM-K,KMM-K,KKM-KM,KMM-KM,KKK-KM".to_string(), 60, 25_000u64, None, true, 1u64, 4usize, 1u32);
-    let mut given: Option<Vec<Position>> = None;
+    let (mut given, mut champion) = (None::<Vec<Position>>, None);
     while let Some(flag) = a.next() {
         let v = a.next().unwrap_or_default();
         match flag.as_str() {
@@ -171,6 +172,11 @@ fn main() {
             "--positions" => positions = v.parse().unwrap(),
             "--nodes" => nodes = v.parse().unwrap(),
             "--network" => network = (v != "none").then(|| Arc::new(Network::load(&v).unwrap())),
+            "--champion" => {
+                let name = v.strip_suffix(".bin").expect("--champion FILE.bin");
+                let load = |path: &str| Arc::new(Network::load(path).unwrap());
+                champion = Some((load(&v), load(&format!("{name}-endings.bin"))));
+            }
             "--endgame" => endgame = v == "on",
             "--seed" => seed = v.parse().unwrap(),
             "--min-plies" => least = v.parse().unwrap(),
@@ -185,7 +191,11 @@ fn main() {
     }
     let tables = Tables::open(&dir).expect("tables");
     let rank = ranks();
-    let options = Options { threads: 1, hash_kb: 4096, tables: None, network, endgame, ..Options::default() };
+    let mut options = Options { threads: 1, hash_kb: 4096, tables: None, network, endgame, ..Options::default() };
+    if let Some((network, endings)) = champion {
+        options = options.champion6(network, endings);
+        endgame = options.endgame;
+    }
     let total = std::time::Instant::now();
     let mut all = Score { won: 0, kept: 0, moves: 0, strong_moves: 0 };
     let mut games = 0;

@@ -762,7 +762,7 @@ function draw() {
   $("steps").hidden = $("list").hidden = state === "open";
   $("rotate").parentElement.hidden = state === "open";
   $("after").hidden = state !== "finished" || !room.moves.length;
-  if (state === "finished") $("analyse").href = "/#game=" + encodeURIComponent(asText());
+  if (state === "finished") $("analyse").href = "/analysis#game=" + encodeURIComponent(asText());
   $("begin").disabled = $("back").disabled = !n; $("ahead").disabled = $("end").disabled = n === last;
   $("end").classList.toggle("first", step !== null);
   list(n); refocus(); tick();

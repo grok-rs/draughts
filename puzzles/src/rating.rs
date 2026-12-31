@@ -22,6 +22,39 @@ pub struct Rater {
     known: ByBoard<(Move, f64)>,
 }
 
+/// So many positions the search for a move may take.
+pub const DEEP: u64 = 100_000;
+
+/// Looks for the moves of a solution as a player at a computer would: with a network, and without tables.
+pub struct Seeker(Engine);
+
+impl Seeker {
+    pub fn new(network: Arc<Network>) -> Seeker {
+        let options = Options { hash_kb: 16 << 10, network: Some(network), ..Default::default() };
+        Seeker(Engine::new(&options).expect("memory for the search"))
+    }
+
+    /// The positions that the hardest white move takes: until the engine wants to play it and does not change its mind up
+    /// to `DEEP`, which is the answer if it does not find it. The step comes with it.
+    pub fn hardest(&mut self, line: &[Step]) -> (u64, usize) {
+        let all = line.iter().enumerate().map(|(i, s)| (self.positions(s), i));
+        all.max_by_key(|x| (x.0, std::cmp::Reverse(x.1))).expect("a move")
+    }
+
+    fn positions(&mut self, s: &Step) -> u64 {
+        if moves_of_white(&s.before).len() == 1 {
+            return 0;
+        }
+        self.0.new_game();
+        self.0.set_position(crate::position(&s.before, Color::White), &[]);
+        let mut since = None;
+        self.0.go(&Limits::nodes(DEEP), |info| {
+            since = (info.best() == Some(s.white)).then(|| since.unwrap_or(info.nodes));
+        });
+        since.unwrap_or(DEEP)
+    }
+}
+
 /// Boards to remember.
 const MEMORY: usize = 1 << 18;
 

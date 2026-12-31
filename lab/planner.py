@@ -77,8 +77,10 @@ DEFAULTS = {
     "cpu_training_after_minutes": 30,
     # Matches.
     "movetime_ms": 20,
-    "opening_plies": 8,
-    "opening_bias": 120,
+    # As the arena does by itself. Until 30 December 2026 these were 8 and 120: four in ten such openings are lost for one side, so a
+    # match needed about twice as many games, and the same difference in strength gave only 0.5 to 0.75 of the Elo.
+    "opening_plies": 10,
+    "opening_bias": 80,
     "batch_pairs": 300,
     "gate_bounds": [0, 8],
     "gate_max_pairs": 4000,

@@ -165,39 +165,57 @@ def extras(plan, seed):
     return found
 
 
-def by_case(hidden, weights, held, rows=64):
-    """`hidden`, (members, batch, inputs), times the weights of the case `held` of each position: (members, batch, units).
+def by_case(hidden, weights, cases, held, rows):
+    """`hidden`, (members, batch, inputs), times the weights of the case `held` of each position, which is one of `cases`:
+    (members, batch, units), for each of the list `weights`.
 
-    The product with the weights of all HELD cases and a choice afterwards is the same and throws nearly all of it away: nine
+    The product with the weights of all cases and a choice afterwards is the same and throws nearly all of it away: nine
     tenths of the multiplications of a network. So positions of one case are put together in chunks of `rows`, and each chunk
-    is multiplied by the weights of its case only. The number of chunks is always the same, as `torch.compile` wants it.
+    is multiplied by the weights of its case only. The number of chunks is always the same, as `torch.compile` wants it. Few
+    rows leave few places empty, many need fewer copies of the weights: best is about the root of batch * units / cases.
     """
     import torch
 
     members, batch, inputs = hidden.shape
     order = held.argsort()
     case = held[order]
-    count = torch.zeros(HELD, dtype=torch.long, device=held.device).index_add(0, held, torch.ones_like(held))
+    count = torch.zeros(cases, dtype=torch.long, device=held.device).index_add(0, held, torch.ones_like(held))
     chunks = (count + rows - 1) // rows  # of each case; the last one of a case is not full
     rank = torch.arange(batch, device=held.device) - (count.cumsum(0) - count)[case]  # within its case
     slot = ((chunks.cumsum(0) - chunks)[case] + rank // rows) * rows + rank % rows
-    most = batch // rows + HELD
+    most = batch // rows + cases
     of = torch.zeros(most, dtype=torch.long, device=held.device).index_copy(0, slot // rows, case)
-    packed = hidden.new_zeros(members, most * rows, inputs).index_copy(1, slot, hidden[:, order])
-    chosen = weights.reshape(members, inputs, HELD, -1)[:, :, of].transpose(1, 2)
-    found = (packed.reshape(members, most, rows, inputs) @ chosen).flatten(1, 2)[:, slot]
-    return torch.empty_like(found).index_copy(1, order, found)
+    # An empty place gets a copy of the first position. Nobody reads what comes of it, so it adds nothing to a gradient.
+    source = torch.zeros(most * rows, dtype=torch.long, device=held.device).index_copy(0, slot, order)
+    place = torch.empty_like(order).index_copy(0, order, slot)
+    packed = hidden[:, source].reshape(members, most, rows, inputs)
+    chosen = (w.reshape(members, inputs, cases, -1)[:, :, of].transpose(1, 2) for w in weights)
+    return [(packed @ w).flatten(1, 2)[:, place] for w in chosen]
 
 
 def forward(plan, weights, views, k, rounded=False):
     """Outputs of all members, (members, batch), for `views`, (2 * batch, INPUTS), own views first.
 
-    `rounded`: with the integers of an engine. The ceiling is never rounded.
+    `rounded`: with the integers of the engine, for the designs it can play to the last one. The gradient passes as if there
+    were none, so a network can learn with them. The ceiling is never rounded. One thing is missing: the engine cuts the sum of
+    a weight of the bucket and one of the centre off at 8 bits. In champion 6 that happens to 382 sums and moves the value by
+    0.2 points on average and 16 at most, in 12,000 positions; `ends.py` keeps its weights within the limit.
     """
     import torch
 
-    step = (lambda x, q: (x * q).round() / q) if rounded else (lambda x, q: x)
-    down = (lambda x, q: (x * q + 1e-3).floor() / q) if rounded else (lambda x, q: x)
+    through = lambda x, whole: whole.detach() + (x - x.detach())  # the value of `whole`, the gradient of `x`
+    step = (lambda x, q: through(x, (x * q).round() / q)) if rounded else (lambda x, q: x)
+    down = (lambda x, q: through(x, (x * q + 1e-3).floor() / q)) if rounded else (lambda x, q: x)
+
+    def byte(x):
+        """`byte` of deep.rs: what enters the first layer behind the accumulators."""
+        return through(x, (((x * harness.QA**2).round() + 7) * 254 / 2**16).floor() / Q_IN) if rounded else x
+
+    def squared(x):
+        """The first half of `activate` in deep.rs. The squares need more digits than a float has."""
+        t = (x.double() * (4 * Q_IN * Q_WEIGHT)).round()
+        return through(x**2, ((((t * t / 2**16).floor() + 1) * (129 * 4)) / 2**16).floor().float() / Q_IN) if rounded else x**2
+
     names = ["columns", "bias", "output", "output bias", *extras_names(plan)]
     w = dict(zip(names, weights, strict=True))
     own = views[: len(views) // 2]
@@ -213,13 +231,11 @@ def forward(plan, weights, views, k, rounded=False):
     if plan["centre"]:
         enemy = own[:, 64:96] + own[:, 96:128]
         held = (enemy[:, CENTRE].long() * torch.tensor([2**i for i in range(len(CENTRE))], device=views.device)).sum(1)
-        if rounded:  # an engine adds both weights first and rounds once
-            both = step(w["output"][:, :, choice] + w["centre"][:, :, held], harness.QB)
-            result = (hidden * both.transpose(1, 2)).sum(2) + step(w["output bias"], harness.QA * harness.QB)[:, 0, choice]
-            result = result + step(w["centre bias"], harness.QA * harness.QB)[:, 0, held]
-        else:
-            more = (hidden @ w["centre"] + w["centre bias"]).float()
-            result = result + more.gather(2, held[None, :, None].expand(members, -1, 1))[..., 0]
+        cases = [step(w[n], q) for n, q in (("centre", harness.QB), ("before centre", Q_WEIGHT)) if n in w]
+        more, *before_centre = by_case(hidden, cases[:1] if rounded else cases, HELD, held, 64)
+        if rounded:
+            before_centre = by_case(byte(hidden), cases[1:], HELD, held, 64)
+        result = result + (more[..., 0].float() + step(w["centre bias"], harness.QA * harness.QB)[:, 0, held])
 
     if plan["tables"]:
         # Numbers below 6561 need more than 16 bits, so no matrix product here.
@@ -236,18 +252,14 @@ def forward(plan, weights, views, k, rounded=False):
             vectors = vectors.reshape(members, batch, len(PATCHES), -1).sum(2)
 
     if plan["units"]:
-        units = down(hidden, Q_IN) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
+        units = byte(hidden) @ step(w["before"], Q_WEIGHT) + step(w["before bias"], Q_IN * Q_WEIGHT)
         units = units.float().unflatten(2, (BUCKETS, -1))
         if plan["tables"] == 2:
             units = units + vectors[:, :, None]
         size = units.shape[3]
         sums = units.gather(2, k[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]  # (members, batch, units)
         if plan["centre"]:
-            if rounded:
-                more = (down(hidden, Q_IN) @ step(w["before centre"], Q_WEIGHT)).float().unflatten(2, (HELD, -1))
-                sums = sums + more.gather(2, held[None, :, None, None].expand(members, -1, 1, size))[:, :, 0]
-            else:
-                sums = sums + by_case(hidden, w["before centre"], held).float()
+            sums = sums + before_centre[0].float()
         units = down(sums.clamp(0, 1), Q_IN)
         # The weights behind them are few: one row for each position is cheap.
         after = step(w["after"], Q_LAST).reshape(members, BUCKETS, -1)[:, k]
@@ -262,7 +274,7 @@ def forward(plan, weights, views, k, rounded=False):
             at = slice(i * BUCKETS * 2 * size, (i + 1) * BUCKETS * 2 * size)
             bias = step(w["stack bias"][:, :, at], Q_IN).reshape(members, BUCKETS, 2 * size)[:, k]
             square_of, line = (torch.cat([sums, sums], 2) + bias).chunk(2, 2)
-            active = down(torch.cat([square_of.clamp(-1, 1) ** 2, line.clamp(0, 1)], 2), Q_IN)
+            active = torch.cat([squared(square_of.clamp(-1, 1)), down(line.clamp(0, 1), Q_IN)], 2)
             end = step(w["end"][:, :, at], Q_LAST).reshape(members, BUCKETS, 2 * size)[:, k]
             result = result + (active * end).sum(2)
 
@@ -307,6 +319,36 @@ LIMITS = {"before": WEIGHT_LIMIT, "after": LAST_LIMIT, "end": LAST_LIMIT, "centr
 LIMITS |= {f"stack {i}": WEIGHT_LIMIT for i in range(1, 9)}
 
 
+def fit_first(names, weights, buckets=BUCKETS):
+    """Keeps what the engine adds up in 8 bits within them: a weight `before` of a number of pieces and one `before centre`. The
+    second gives way. Without this the sums grow with the steps, and the engine plays another network than was trained: after
+    600,000 steps it lost 3.5 to 4% more than the trained weights. `weights` are those of `names`; only the first `buckets` count."""
+    w = dict(zip(names, weights, strict=True))
+    if "before centre" not in w:
+        return
+    before = w["before"].detach().unflatten(2, (BUCKETS, -1))[:, :, :buckets]
+    low, high = -WEIGHT_LIMIT - before.amin(2, keepdim=True), WEIGHT_LIMIT - before.amax(2, keepdim=True)
+    centre = w["before centre"].detach().unflatten(2, (HELD, -1))
+    centre.copy_(centre.maximum(low).minimum(high))
+
+
+def adamw(weights, means, squares, batch, rate, decays, steps):
+    """The step of the recipe's Group in one pass over the memory instead of a dozen. `rate`, on the device, and `decays`, a
+    list as torch wants it, have a number for each member. Torch counts the steps in tensors: they are made anew from `steps`
+    each time, so that a group is still nothing but its weights, moments and `steps`."""
+    import torch
+    from torch.optim.adamw import adamw
+
+    size = torch.full((), float(batch), device=rate.device)  # torch divides the gradients by it
+    for i, (lr, decay) in enumerate(zip(rate.flatten(), decays, strict=True)):
+        of = lambda tensors: [t[i] for t in tensors]
+        before = list(torch.full((len(weights),), steps - 1.0, device=rate.device))  # torch adds the step that it makes
+        adamw(of(weights), of([w.grad for w in weights]), of(means), of(squares), [], before, lr=lr, weight_decay=decay,
+              beta1=0.9, beta2=0.999, eps=1e-8, amsgrad=False, maximize=False, fused=True, grad_scale=size)
+    for w in weights:
+        w.grad = None
+
+
 def load_recipe(path, plans):
     """Recipe 4 for the designs of one group, `plans` by name, and with a clock that counts steps."""
     import torch
@@ -329,12 +371,14 @@ def load_recipe(path, plans):
             self.designs = [plans[c["DESIGN"]] for _, c in members]
             single = [extras(plan, seed) for seed, _ in members]
             self.names = list(single[0])
+            self.first_buckets = BUCKETS  # for `fit_first`; a network for endings alone needs less
             assert self.names == extras_names(plan)
             extra = [torch.stack([s[n] for s in single]).to(device).requires_grad_() for n in self.names]
             self.weights += extra
             for moments in (self.mean, self.square):
                 moments += [torch.zeros_like(w) for w in extra]
             self.average += [w.detach().clone() for w in extra]
+            self.decays = [float(c["WEIGHT_DECAY"]) for _, c in members]
             # Units that a smaller member does not have never leave zero.
             sizes = torch.tensor([d["units"] for d in self.designs], device=device)
             self.on = (torch.arange(plan["units"], device=device) < sizes[:, None]).repeat(1, BUCKETS)[:, None].float()
@@ -356,14 +400,8 @@ def load_recipe(path, plans):
             rate = self.lr * (self.lr_end / self.lr) ** progress
             if plan["board"]:
                 rate = rate / 2  # it is deep and has nothing that keeps its numbers in order
-            decay = 1 - rate * self.weight_decay
-            rate = rate / (1 - 0.9**self.steps)
-            for name, w, mean, square in zip(self.names, self.weights[4:], self.mean[4:], self.square[4:]):
-                gradient = w.grad / batch
-                mean.lerp_(gradient, 0.1)
-                square.lerp_(gradient * gradient, 0.001)
-                w.mul_(decay).sub_(rate * mean / ((square / (1 - 0.999**self.steps)).sqrt() + 1e-8))
-                w.grad = None
+            adamw(self.weights[4:], self.mean[4:], self.square[4:], batch, rate, self.decays, self.steps)
+            for name, w in zip(self.names, self.weights[4:]):
                 if name in LIMITS:
                     w.clamp_(-LIMITS[name], LIMITS[name])
                 if name == "tables":
@@ -371,6 +409,7 @@ def load_recipe(path, plans):
                     w.clamp_(-limit, limit)
                 if name == "after":
                     w.mul_(self.on)
+            fit_first(self.names, self.weights[4:], self.first_buckets)
 
         def export(self, paths):
             """Weights in floats; for a plain network also the engine's file."""
@@ -404,13 +443,18 @@ def load_recipe(path, plans):
     return recipe
 
 
+def read_exact(path):
+    """The plan and the weights of a .design.npz of `export`, as `read_engine_file` gives those of an engine file."""
+    with np.load(path) as f:
+        return json.loads(str(f["plan"])), [f[f"arr_{i}"] for i in range(len(f.files) - 1)]
+
+
 def values(path, records, rounded=True, chunk=8192):
     """Evaluation of a network of `export`, in the engine's points, for every record."""
     import torch
 
-    with np.load(path) as f:
-        plan = json.loads(str(f["plan"]))
-        weights = [torch.from_numpy(f[f"arr_{i}"].astype(np.float32))[None] for i in range(len(f.files) - 1)]
+    plan, weights = read_exact(path)
+    weights = [torch.from_numpy(w.astype(np.float32))[None] for w in weights]
     if not all(torch.isfinite(w).all() for w in weights):
         raise ValueError("weights are not finite")
     found = []
@@ -459,14 +503,17 @@ def engine_file(path, out):
     by_set = lambda x: x.reshape(inputs, -1, units).transpose(1, 0, 2)
     before = np.rint(by_set(w["before"]) * Q_WEIGHT)
     if centre:
-        # Training has no limit for these, and after many steps a few need more than 8 bits. The engine only uses sums of
-        # both kinds: what is too much for one goes to the other, and what fits neither is clipped, as the engine would.
+        # `fit_first` keeps their sums within 8 bits, but networks from before it have larger ones. The engine only uses the sums:
+        # what is too much for one goes to the other, as far as that has room, and what fits neither is clipped, as the engine would.
         more = np.rint(by_set(w["before centre"])[ours] * Q_WEIGHT)
         moved = np.maximum(more.max(0) - 127, 0) + np.minimum(more.min(0) + 128, 0)
+        moved = np.clip(moved, np.minimum(-128 - before.min(0), 0), np.maximum(127 - before.max(0), 0))
         wanted = before[:, None] + more
         before, more = np.clip(before + moved, -128, 127), np.clip(more - moved, -128, 127)
         if changed := int((np.clip(before[:, None] + more, -128, 127) != wanted).sum()):
             print(f"{Path(out).name}: {changed} of {wanted.size} sums of first weights clipped to 8 bits", flush=True)
+            if changed > wanted.size / 10_000:
+                print("WARNING: the engine will play another network than was trained. The .design.npz beside it has the real weights.", flush=True)
     parts += [whole(before, 1, "i1")]
     if centre:
         parts += [whole(more, 1, "i1")]

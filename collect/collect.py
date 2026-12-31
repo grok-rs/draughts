@@ -67,12 +67,12 @@ def once():
         if 'KernelWorkerStatus' in kaggle('status','dromix/'+name(job)): n,hours=turn(now); state[str(job)]=dict(state='running',start=time.time(),hours=2 if job<=3 else hours,recipe=n); save(); log('found again',name(job)); continue  # what it plays is not known until it reports: while no trial runs, it counts as the trial
         if not push(job): note=note or ('' if refused else "Kaggle's five places are taken; the next job starts when one is free."); break
         growth.publish(state)
-    if R.RECIPE in R.HOLD and proven(R.RECIPE):
-        out={j for p in growth.status.read(growth.OUT/'parts.json',{}).values() for j in p['jobs']}; wait=[x for j,x in sorted(state.items(),key=lambda a:int(a[0])) if x['state']=='done' and made(x)==R.RECIPE and j not in out]
+    for n in sorted(n for n in R.HOLD if proven(n)):
+        out={j for p in growth.status.read(growth.OUT/'parts.json',{}).values() for j in p['jobs']}; wait=[x for j,x in sorted(state.items(),key=lambda a:int(a[0])) if x['state']=='done' and made(x)==n and j not in out]
         if wait:
-            note=f'{note} Recipe {R.RECIPE} is on hold: {len(wait)} finished job{'s wait' if len(wait)>1 else ' waits'} unpublished until somebody has looked.'.strip()
+            note=f'{note} Recipe {n} is on hold: {len(wait)} finished job{'s wait' if len(wait)>1 else ' waits'} unpublished until somebody has looked.'.strip()
             # One mail, when the trial has finished.
-            if not any(x.get('told') for x in wait): t=wait[0]['total']; wait[0]['told']=trial=True; save(); log(f"THE TRIAL OF RECIPE {R.RECIPE} HAS FINISHED: {t['positions']:,} positions, {t['positions']/max(1,t.get('seconds',0)):.0f} a second, {t['searches']/t['positions']:.0%} from searches. Look at it, then empty HOLD in recipe.py")
+            if n==R.RECIPE and not any(x.get('told') for x in wait): t=wait[0]['total']; wait[0]['told']=trial=True; save(); log(f"THE TRIAL OF RECIPE {R.RECIPE} HAS FINISHED: {t['positions']:,} positions, {t['positions']/max(1,t.get('seconds',0)):.0f} a second, {t['searches']/t['positions']:.0%} from searches. Look at it, then empty HOLD in recipe.py")
     again=[int(j) for j,x in state.items() if made(x)==R.RECIPE and parts(made(state.get(str(int(j)-80),dict(recipe=0))))] if parts(R.RECIPE) else []  # two recipes with parts share the groups
     if again: note=f'{note} Since job {min(again)} the groups of boards are used a second time.'.strip()
     tried=[x for x in state.values() if made(x)==R.RECIPE]; due=health('recipe',f'the trial of recipe {R.RECIPE} failed' if R.RECIPE!=R.BEFORE and not proven(R.RECIPE) and any(x['state'] in('failed','refused') for x in tried) else None)

@@ -1,5 +1,9 @@
 """The endgame experiment: reading champion 5 back for training, the teacher's distance targets, the bundle."""
 import io
+import json
+import shutil
+import subprocess
+import sys
 import tarfile
 
 import numpy as np
@@ -53,11 +57,29 @@ def test_student_starts_as_champion_and_learns(tmp_path, monkeypatch):
     assert (tmp_path / "after.bin").read_bytes() != endnet.NET.read_bytes()
 
 
-@needs_net
+def test_a_session_runs_what_it_is_sent(tmp_path, monkeypatch):
+    import lab
+
+    def kaggle(*command):
+        shutil.copytree(command[-1], tmp_path / "sent")
+        return "sent"
+
+    (tmp_path / "settings.json").write_text('{"hub": "someone/hub"}')
+    monkeypatch.setattr(lab, "SETTINGS", tmp_path / "settings.json")
+    monkeypatch.setattr(lab, "kaggle", kaggle)
+    endnet.push("labels", ["lessons.py", "main", "--help"], gpu=False, kernels=["games", "other/games"])
+    meta = json.loads((tmp_path / "sent/kernel-metadata.json").read_text())
+    assert meta["is_private"] and not meta["enable_gpu"] and "machine_shape" not in meta
+    assert meta["kernel_sources"] == ["someone/games", "other/games"] and meta["dataset_sources"] == []
+    text = subprocess.run([sys.executable, "run.py"], cwd=tmp_path / "sent", check=True, capture_output=True, text=True).stdout
+    assert "--collection" in text
+
+
 def test_bundle_has_what_the_session_needs():
     with tarfile.open(fileobj=io.BytesIO(endnet.bundle()), mode="r:gz") as tar:
         names = set(tar.getnames())
     for name in ("lab/endnet.py", "lab/designs.py", "lab/netmatch.py", "lab/stats.py",
+                 "lab/lessons.py", "lab/ends.py", "lab/exam/src/bin/lessons/solver.rs",
                  "lab/exam/Cargo.toml", "lab/exam/Cargo.lock", "lab/exam/src/main.rs", "lab/selfplay/src/teacher.rs",
                  "shashki/src/eval/endgame.rs"):
         assert name in names, name

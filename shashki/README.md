@@ -32,15 +32,20 @@ for matches against older engines. The engine reads every size it finds in the d
 `shashki/db` when the directory is there. On Windows every process reads the files into its own memory: 11 GB for seven
 packed pieces, and 47 GB while seven are packed.
 
-As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs).
+As a library: see the documentation of the crate (`cargo doc --open`) and [examples/analyse.rs](examples/analyse.rs). `Engine::analyse`
+finds several moves with their lines, and called again it goes on where it stopped.
 It also runs as WebAssembly, where networks come from memory and time limits do nothing.
 
-Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `Tables` (directory), `EvalFile` (a network
-made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
+Useful options (`setoption name NAME value VALUE`): `Hash` (MB), `Threads`, `MultiPV` (how many moves to look for), `Tables`
+(directory), `EvalFile` (a network made by the [lab](../lab)). Without a network it uses a hand-written evaluation.
 
 Champion 6 is two networks and some settings, and one option loads it all: `setoption name Champion value nets/champion.bin`.
+Champion 6.1 has another first network, `champion6.1.bin`, with the same second one and the same settings.
 It takes `champion-endings.bin` from beside that file. By hand it is `EvalFile`, `EndFile`, `EndCap` 110, `EndWeaker` true,
 `EndStronger` true, `EndTriangle` false, `Endgame` true, `pace` 1 and `soft_pieces` 24. As a library: `Options::champion6`.
+
+To look at a position and not to play a game, add `setoption name analysis value 1`: sacrifices that win are found sooner, but
+games are played worse, about as with a third fewer nodes.
 A side that wins an ending of up to five pieces learns from move to move, so keep the engine for the whole game: with a new one
 for every move it let 29 of 1,040 wins go instead of 11, and won 2.2 half-moves later (25,000 nodes).
 
@@ -74,6 +79,9 @@ bestmove d4-c5
 - **Search:** `go` with `depth`, `nodes`, `movetime`, `wtime` `btime` `winc` `binc` (milliseconds) or `infinite`, which `stop` ends.
   With `nodes` or a time and no `depth` it also ends once it has looked four half-moves beyond the end of a win that it has found.
   `bestmove none` means that there is no legal move.
+- **Several moves:** after `setoption name MultiPV value 3` each finished depth has a line for each of the three best moves, best first:
+  `info depth 9 multipv 2 score cp -14 ... pv ...`. Each score is exact. A line goes on as far as the search knows good moves. All three
+  together take about two and a half times the positions of one.
 - **Score:** `cp` is not a count of men but a chance: +100 is 73% of the points. `win 9` is a win in at most 9 half-moves,
   `win -9` a loss. With endgame tables it can also be the way to the next step of a win that the tables know. In a position
   that they know the score is theirs. If it is lost or drawn they also say which moves hold, and a search without them picks one.

@@ -56,17 +56,20 @@ def main(base, head, seed):
         print(text, file=sys.stderr)
         final = [line for line in text.splitlines() if line.startswith('final:')][-1]
         if 'FAULTS' in final: sys.exit(f'Illegal moves or crashes in games: {final}')
-        return final
+        return final, re.findall(r'^engine \d: (depth \S+ \d+ nodes)', text, re.M)
 
     bench = [[tree/ENGINE, 'bench', 11, '--network', champion] for tree in (base, head)]
-    lines = [subprocess.run([str(c) for c in b], stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()[:-1] for b in bench]
-    # With the same search and as many nodes, both games of a pair go the same way: one point for each side, in every pair.
-    if lines[0] == lines[1] and 'pairs [0, 0, 100, 0, 0]' in match('--nodes', 2500, '--games', 200):
+    deeper = [[tree/ENGINE, 'bench', 15, '--network', champion] for tree in (base, head)]
+    lines = [subprocess.run([str(c) for c in b], stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()[:-1] for b in deeper]
+    # With the same search and as many nodes, both games of a pair go the same way: one point for each side, in every pair. But that can
+    # also happen with two searches that differ in few positions, so both engines must have searched as deep and as much, too.
+    final, searched = match('--nodes', 2500, '--games', 200) if lines[0] == lines[1] else ('', [])
+    if 'pairs [0, 0, 100, 0, 0]' in final and len(searched) == 2 and searched[0] == searched[1]:
         cost, low, high = middle(pairs(*bench, 25))
         slow = low > SLOWER
         print(f'**{"Slower" if slow else "Not weaker"}.** The same search, and a node takes {cost:+.1%} of time ({low:+.1%} to {high:+.1%}).')
         return slow
-    final = match('--movetime', 20, '--games', GAMES, '--sprt', f'{WORSE},0')
+    final, _ = match('--movetime', 20, '--games', GAMES, '--sprt', f'{WORSE},0')
     count, elo, margin, llr = re.search(r'final: (\d+) games .*Elo (\S+) ± (\S+)\s+LLR (\S+)', final).groups()
     # `arena` stops at an answer. The games still being played then count too, so the number itself may have gone back a little.
     clear = int(count) < GAMES or abs(float(llr)) > 2.94

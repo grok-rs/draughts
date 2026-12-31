@@ -503,3 +503,86 @@ Measured on a T4 of Kaggle with two members of width 512, 16 bits and `torch.com
 It learns the same. Loss and gradients of one batch differ by 5e-7 in 32 bits and 2e-4 in 16 bits. Over 1,000 steps from equal seeds the
 losses differ by at most 0.25%, on average by 0.07%. No games were played for it: the mathematics is the same. What an engine computes is
 unchanged, as the rounded pass still multiplies by all cases.
+
+## 30 December 2026: a training step on a T4, 15% faster
+
+Issue 104. Three changes: the output weights by centre by cases, too; torch's fused AdamW in place of our own; and the first
+weights by number of pieces by cases. Width 512, batch 16,384, compiled, 16 bits, all versions in turns of 100 steps on one
+T4, made-up boards (Kaggle, `shashki-step-speed`, 8 minutes). Steps a second, with the slowest and the fastest turn:
+
+| | One network | Two networks | Billion multiplications, two networks |
+|---|---:|---:|---:|
+| before | 57.6 (56.8 to 58.9) | 29.2 (28.5 to 29.5) | 49.9 |
+| the first two changes | 66.5 (65.4 to 68.5), +16% | 33.5 (32.8 to 33.9), +15% | 37.1 |
+| all three | 59.0 (58.0 to 60.3), +2% | 30.7 (29.9 to 31.1), +5% | 21.3 |
+
+So the third is left out: it saves the most multiplications and costs more in copying than it saves. On a processor it was faster.
+
+Same loss and gradients for one batch, within 4e-7 in 32 bits and 2.5e-4 in 16. Over 3,220 steps the losses of single batches
+drift apart by 1.8% on average, as rounding differs; no run of the old version against itself with other rounding was made.
+
+## More positions and longer training, in games (28 and 29 December 2026)
+
+Issue 42. The network of champion 6 (`centre+deep`, 512 wide, recipe 4), trained by `bigtrain.py` on positions of recipe 1. The jobs 50111 and
+50112 were held back. Loss on boards that are in no training file, mean of two seeds:
+
+| Learned from | 110,000 steps | 330,000 steps |
+|---|---:|---:|
+| 300 million (`r75`) | 0.005932 | 0.005734 |
+| 1.75 billion (`r437`) | 0.005737 | 0.005321 |
+| Base of champion 6 (`w512`), 302 million older ones | 0.005872 | |
+
+The rule, fixed before the first game: go on to #48 if the best pair wins at least 2 Elo against the base of champion 6 at 25,000 nodes a move,
+and at 100,000 the margin does not lie wholly below 0. The match (`netmatch.py`, plan `ladder`, tables of six pieces on both sides, 44,000 games on
+Kaggle), new seed against old seed:
+
+| | Nodes | Games each | s0-s0 | s0-s1 | s1-s0 | s1-s1 | Mean |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| r437-k330 against w512 | 25,000 | 5,000 | +11.5 | +5.8 | +9.6 | +8.6 | **+8.9 ± 1.1** |
+| the same | 100,000 | 1,000 | +3.5 | +1.7 | +2.8 | +3.5 | **+2.9 ± 2.0** |
+| more positions: r437-k330 against r75-k330 | 25,000 | 5,000 | +4.8 | | | +1.9 | +3.4 ± 1.6 |
+| longer: r437-k330 against r437-k110 | 25,000 | 5,000 | +4.9 | | | +6.6 | +5.8 ± 1.5 |
+
+**Go.** Then 3.6 billion positions, 600,000 steps, four seeds (`r901-k600`, 5.9 hours on two T4). On positions held back the loss of games fell by another
+4.4% and that of searches by 4.8%. 40,000 games, 2,000 for each pairing at 25,000 nodes and 1,000 at 100,000:
+
+| Mean of eight pairings | 25,000 | 100,000 |
+|---|---:|---:|
+| against w512 | +10.9 ± 1.3 (+8.3 to +13.9) | +5.0 ± 1.4 (+2.1 to +8.3) |
+| against r437-k330 | +3.2 ± 1.1 (-0.2 to +4.9) | |
+
+- **The margins are too small.** They are those of `shashki arena`, which then opened with 6 random moves and repeated many of them (#80). For 2,500 pairs
+  they should be about 1.7 times as wide, for 1,000 less. The rule was met also then: +8.9 ± 1.9.
+- The gain shrinks with more nodes, from 9 to 3 and from 11 to 5 Elo.
+- On the older benchmark of the lab the best pair is 6% worse than `w512` on positions from games, and still wins. The reason is in the 6.6% of them with
+  two to six pieces, which these networks never saw and the tables play. Without them the winner is the better one there, too, so
+  `harness.score` leaves them out since 30 December. Losses from before that day are no longer comparable with new ones.
+- These networks never saw fewer than seven pieces. Without tables they need the lessons on endings first (#46).
+- Not done: positions scored again with 20,000 nodes (`rescore.py`).
+
+## The lessons on endings of champion 6 as programs (30 December 2026)
+
+Issue 46. `lessons.py` repeats them. For champion 6 the labels took 16 minutes on 4 processors, the first network 1.7 hours of a T4 (23,600 and 14,000
+steps) and the second 49 minutes (14,400 steps, best state at 80%). For the second, the plies that a move wastes were tried as an extra loss and
+not used. In miniature the programs agree with those of champion 6, but for the five-move rule: a capture begins it anew now, and 415 of 4,059,502
+boards have another label. No network has been taught with them yet.
+
+## Champion 6.1 (29 and 30 December 2026)
+
+The best of the four networks of 600,000 steps, `r901-k600-s1`, took both lessons on endings of champion 6, beside positions of the big collection and older
+games with 6 to 8 pieces. Fixed before: right order of two moves in lost endings at least 0.80, errors on endings at most 10% above champion 6, error in the
+middlegame at most 5% above that before the lessons. It has 0.829 (champion 6: 0.834), +4.8% and +3.1%, and +3.8%, which is still 20% below champion 6. With
+the older games alone the middlegame lost 7.9%, so that version failed.
+
+Against champion 6, both with the second network of champion 6, 500,000 nodes, no tables, 6,000 games each time. Fixed before: won if the whole 95% range is
+above 0 after all games.
+
+| | Openings | Elo | Pairs |
+|---|---|---:|---|
+| First match | 1,519 different ones of 3,000 | +3.2 ± 1.4 as printed, about ± 2.7 corrected | 0, 53, 2839, 108, 0 |
+| Second match | 3,000 different ones | **+1.4 ± 1.2** | 0, 40, 2896, 64, 0 |
+
+In the second: official tables 0.0 ± 1.3 (874 pairs), flying men +2.4 ± 2.3 (1,000), ten random moves +1.5 ± 2.1 (1,126). 361 won, 5,302 drawn, 337 lost. In endings of up
+to five pieces it plays the second network, so there nothing changed: `men`, 300 starts at 25,000 nodes, 292 won by both.
+
+The owner chose to release it as 6.1 and to keep the number 7 for a clear step.

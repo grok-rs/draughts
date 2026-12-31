@@ -202,25 +202,33 @@ def score(selfplay, network, holdout):
     the same weight as those from games, however many there are: in a match a
     network is asked about nothing but the former, and `game_loss` alone has
     gone down while the networks got weaker.
+
+    Boards of up to six pieces do not count: in matches the tables play them, and a network of the big collection has never
+    seen one. They made such networks look worse than those that they beat. Their error is `small_loss`.
     """
     records = np.fromfile(holdout, dtype=RECORD)
     visited = records["visited"] != 0
     values = evaluations(selfplay, network, holdout).astype(np.float32)
     points = (records["result"] + 1) / 2
-    deep = sigmoid(records["score"] / fit_unit(records["score"][~visited], points[~visited]))
+    counts = piece_counts(records) > 6
+    games = counts & ~visited
+    if not games.any():
+        raise ValueError(f"{holdout} has no position of a game with more than six pieces")
+    deep = sigmoid(records["score"] / fit_unit(records["score"][games], points[games]))
     points = np.where(visited, deep, points)
     target = (points + deep) / 2
-    unit = fit_unit(values, target)
+    unit = fit_unit(values[counts], target[counts])
     chance = sigmoid(values / unit)
     error = (chance - target) ** 2
-    parts = {name: float(error[part].mean()) for name, part in (("game", ~visited), ("visited", visited)) if part.any()}
+    parts = {name: float(error[part].mean()) for name, part in (("game", games), ("visited", counts & visited)) if part.any()}
     return {
         "study": study(network, records, values, chance, target, points),
         "loss": sum(parts.values()) / len(parts),
         "game_loss": parts["game"],
         "visited_loss": parts.get("visited"),
-        "result_loss": float(np.mean((chance - points)[~visited] ** 2)),
-        "search_loss": float(np.mean((chance - deep)[~visited] ** 2)),
+        "small_loss": float(error[~counts].mean()) if not counts.all() else None,
+        "result_loss": float(np.mean((chance - points)[games] ** 2)),
+        "search_loss": float(np.mean((chance - deep)[games] ** 2)),
         "unit": unit,
     }
 

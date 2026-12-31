@@ -3,16 +3,18 @@
 
 use crate::compose::{End, Puzzle, Strike, beauty, from_corner, main_strike, opens, strike};
 use crate::json::Json;
+use crate::offer::is_name;
 use crate::solve::{Quick, Step, replay};
 use crate::types::{ALL, Type, Types};
 use crate::zugzwang::differ;
 use crate::{position, texts};
+use shashki::bitboard::{Bits, FILE_OF, RANK_OF};
 use shashki::{Board, Color, Move, Position};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::hash::{Hash, Hasher};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 
 /// So many variations of one idea, and so many puzzles with one strike.
 const VARIATIONS: usize = 3;
@@ -72,6 +74,8 @@ pub struct Entry {
     /// Fit for the shelf of the best: it begins without a capture and with a choice, the sides are nearly even, and when
     /// it came nothing like it was there. The others are for practice.
     pub best: bool,
+    /// Who offered it, a name on GitHub, if somebody did and wants to be named.
+    pub by: Option<String>,
 }
 
 impl Entry {
@@ -103,6 +107,10 @@ impl Entry {
             rating: json.get("rating").and_then(Json::number).map(|r| r as u32),
             family: json.get("family")?.number()? as u32,
             best: json.get("best") == Some(&Json::Word("true".into())),
+            by: match json.get("by") {
+                None => None,
+                Some(name) => Some(name.text().filter(|t| is_name(t))?.into()),
+            },
         })
     }
 }
@@ -113,7 +121,11 @@ impl fmt::Display for Entry {
         if let Some(rating) = self.rating {
             write!(f, ",\"rating\":{rating}")?;
         }
-        write!(f, ",\"family\":{}{}}}", self.family, if self.best { ",\"best\":true" } else { "" })
+        write!(f, ",\"family\":{}{}", self.family, if self.best { ",\"best\":true" } else { "" })?;
+        if let Some(by) = &self.by {
+            write!(f, ",\"by\":\"{by}\"")?;
+        }
+        write!(f, "}}")
     }
 }
 
@@ -124,8 +136,19 @@ pub fn is_short(line: &[Step]) -> bool {
 
 /// Whether it is hard, full and even.
 pub fn is_hard(p: &Puzzle, rating: u32) -> bool {
+    why_easy(p, rating).is_none()
+}
+
+/// What it lacks for that.
+pub fn why_easy(p: &Puzzle, rating: u32) -> Option<String> {
     let (white, black) = (p.board.white.count_ones(), p.board.black.count_ones());
-    rating >= HARD && white + black >= FULL && white.abs_diff(black) <= UNEVEN
+    if rating < HARD {
+        Some(format!("less than {HARD}"))
+    } else if white + black < FULL {
+        Some(format!("but fewer than {FULL} pieces"))
+    } else {
+        (white.abs_diff(black) > UNEVEN).then(|| format!("but the sides differ by more than {UNEVEN} pieces"))
+    }
 }
 
 /// Whether it drags on against the last piece.
@@ -141,8 +164,39 @@ fn ending(line: &[Step]) -> Board {
 /// White moves by origin and destination, with what they take.
 type Moves = Vec<(usize, u32)>;
 
+/// Why a puzzle finds no place.
+#[derive(Debug, PartialEq)]
+pub enum Refusal {
+    /// The same puzzle is there, perhaps with other pieces around it.
+    Same(String),
+    /// The same one is there, shifted or mirrored.
+    Copy(String),
+    /// It is what is left of that one after some moves.
+    Part(String),
+    /// One like it is there, and its family is full or has all that this one shows.
+    Like(String),
+    Strike,
+    Ending,
+    Chase,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Refusal::Same(id) => write!(f, "the same as {id}"),
+            Refusal::Copy(id) => write!(f, "{id} shifted or mirrored"),
+            Refusal::Part(id) => write!(f, "a part of {id}"),
+            Refusal::Like(id) => write!(f, "too much like {id}"),
+            Refusal::Strike => write!(f, "{VARIATIONS} others have the same strike"),
+            Refusal::Ending => write!(f, "{ENDINGS} others end on the same board"),
+            Refusal::Chase => write!(f, "more than {CHASE} moves against the last piece"),
+        }
+    }
+}
+
 /// What tells one puzzle from another.
 struct Idea {
+    id: String,
     board: Board,
     /// The white moves up to the strike, by origin and destination. What comes later is often the same technique.
     moves: Moves,
@@ -154,10 +208,11 @@ struct Idea {
 }
 
 impl Idea {
-    fn of(p: &Puzzle) -> Idea {
+    fn of(id: &str, p: &Puzzle) -> Idea {
         let moves = |line: &[Step]| line.iter().map(|s| (s.white.from_to(), s.white.captured())).collect();
         let last = p.line[p.line.len() - 1];
         Idea {
+            id: id.into(),
             board: p.board,
             moves: moves(&p.line[..=strike(&p.line)]),
             last: moves(&p.line[p.line.len().saturating_sub(3)..]),
@@ -184,6 +239,33 @@ impl Idea {
     }
 }
 
+/// The white moves of an idea as a picture that can lie anywhere on the board: the origin, the destination and what is taken,
+/// counted from the left and the lower edge of all of them, or from the right one if that comes first. Men go on in the same way in
+/// both, so what is won by the same picture is the same puzzle.
+type Shape = Vec<Vec<(u32, u32)>>;
+
+fn shape(idea: &Idea) -> Shape {
+    let place = |s: u32| (FILE_OF[s as usize] as u32, RANK_OF[s as usize] as u32);
+    let squares = |&(from_to, taken): &(usize, u32)| {
+        let ends = [from_to as u32 / 32, from_to as u32 % 32];
+        ends.into_iter().chain(Bits(taken)).map(place).collect::<Vec<_>>()
+    };
+    let moves: Shape = idea.moves.iter().chain(&idea.last).map(squares).collect();
+    let all = || moves.iter().flatten();
+    let edge = |x: Option<u32>| x.expect("a move");
+    let (left, right) = (edge(all().map(|p| p.0).min()), edge(all().map(|p| p.0).max()));
+    let low = edge(all().map(|p| p.1).min());
+    let laid = |file: &dyn Fn(u32) -> u32| -> Shape {
+        let lay = |m: &Vec<(u32, u32)>| {
+            let mut m: Vec<_> = m.iter().map(|p| (file(p.0), p.1 - low)).collect();
+            m[2..].sort_unstable();
+            m
+        };
+        moves.iter().map(lay).collect()
+    };
+    laid(&|x| x - left).min(laid(&|x| right - x))
+}
+
 #[derive(Default)]
 struct Family {
     members: Vec<Idea>,
@@ -192,7 +274,8 @@ struct Family {
 }
 
 pub struct Collection {
-    file: File,
+    /// `None` if it is only looked at.
+    file: Option<File>,
     families: BTreeMap<u32, Family>,
     ids: HashSet<String>,
     /// The highest number in the file.
@@ -206,6 +289,11 @@ pub struct Collection {
     endings: HashMap<Board, usize>,
     corners: usize,
     short: usize,
+    /// The puzzle with each shape, and the one that comes by each board after its first.
+    shapes: HashMap<Shape, String>,
+    parts: HashMap<Board, String>,
+    /// The puzzle that begins with each board.
+    boards: HashMap<Board, String>,
 }
 
 impl Collection {
@@ -227,6 +315,16 @@ impl Collection {
         } else if !text.is_empty() && !text.ends_with('\n') {
             file.write_all(b"\n").map_err(wrong)?;
         }
+        Ok(Collection::of(Some(file), &own))
+    }
+
+    /// Reads what is in a file, and leaves it as it is.
+    pub fn look(path: &str) -> Result<Collection, String> {
+        Ok(Collection::of(None, &read(path)?))
+    }
+
+    /// With these puzzles, and in no file if there is none.
+    pub fn of(file: Option<File>, own: &[Entry]) -> Collection {
         let mut c = Collection {
             file,
             families: BTreeMap::new(),
@@ -238,12 +336,15 @@ impl Collection {
             endings: HashMap::new(),
             corners: 0,
             short: 0,
+            shapes: HashMap::new(),
+            parts: HashMap::new(),
+            boards: HashMap::new(),
         };
         own.iter().for_each(|e| c.count(e));
-        Ok(c)
+        c
     }
 
-    fn count(&mut self, e: &Entry) {
+    pub fn count(&mut self, e: &Entry) {
         let p = &e.puzzle;
         self.ids.insert(e.id.clone());
         self.number = self.number.max(e.id.parse().unwrap_or(0));
@@ -251,15 +352,27 @@ impl Collection {
         self.corners += from_corner(&p.line) as usize;
         self.short += is_short(&p.line) as usize;
         *self.endings.entry(ending(&p.line)).or_default() += 1;
-        let (f, idea) = (self.families.entry(e.family).or_default(), Idea::of(p));
+        let (f, idea) = (self.families.entry(e.family).or_default(), Idea::of(&e.id, p));
         for (t, _) in ALL {
             self.counts[*t as usize] += (p.story.types.has(*t) && !f.types.has(*t)) as usize;
         }
         f.types.0 |= p.story.types.0;
+        self.shapes.entry(shape(&idea)).or_insert_with(|| e.id.clone());
+        self.boards.entry(p.board).or_insert_with(|| e.id.clone());
+        for s in &p.line[1..] {
+            self.parts.entry(s.before).or_insert_with(|| e.id.clone());
+        }
         if let Some(strike) = idea.strike {
             *self.strikes.entry(strike).or_default() += 1;
         }
         f.members.push(idea);
+    }
+
+    /// Counts a puzzle as if it were there, also if there is no place for it: somebody has accepted it.
+    pub fn accept(&mut self, puzzle: Puzzle, id: String) {
+        let next = self.families.last_key_value().map_or(1, |(last, _)| last + 1);
+        let family = self.place(&puzzle).map_or(next, |x| x.0);
+        self.count(&Entry { id, puzzle, rating: None, family, best: false, by: None });
     }
 
     /// The families with each of these types at once.
@@ -289,29 +402,63 @@ impl Collection {
     /// The family that a puzzle belongs to, if there is a place in it: the first of a family has one, and a variation if
     /// it shows something new, also next to other families that are like it. Whether it is the first comes with it.
     pub fn place(&self, p: &Puzzle) -> Option<(u32, bool)> {
-        if is_chase(&p.line) || self.endings.get(&ending(&p.line)).is_some_and(|n| *n >= ENDINGS) {
-            return None;
+        self.seek(p).ok()
+    }
+
+    /// The same, or why there is none. The same puzzle is a better reason than any other.
+    pub fn room(&self, p: &Puzzle) -> Result<(u32, bool), Refusal> {
+        self.seek(p).map_err(|why| {
+            let idea = Idea::of("", p);
+            let same = self.families.values().flat_map(|f| &f.members).find(|m| m.same(&idea));
+            same.map_or(why, |m| Refusal::Same(m.id.clone()))
+        })
+    }
+
+    /// The boards on which the puzzles begin.
+    pub fn boards(&self) -> impl Iterator<Item = Board> {
+        self.boards.keys().copied()
+    }
+
+    /// The puzzle that is there already and begins after some moves of this one, with the step where it begins. The longer
+    /// one may be the better, so that is for people to say.
+    pub fn inside(&self, p: &Puzzle) -> Option<(usize, &str)> {
+        p.line.iter().enumerate().skip(1).find_map(|(i, s)| Some((i, self.boards.get(&s.before)?.as_str())))
+    }
+
+    fn seek(&self, p: &Puzzle) -> Result<(u32, bool), Refusal> {
+        if let Some(id) = self.parts.get(&p.board) {
+            return Err(Refusal::Part(id.clone()));
         }
-        let idea = Idea::of(p);
+        let idea = Idea::of("", p);
+        if let Some(id) = self.shapes.get(&shape(&idea)) {
+            return Err(Refusal::Copy(id.clone()));
+        }
+        if is_chase(&p.line) {
+            return Err(Refusal::Chase);
+        }
+        if self.endings.get(&ending(&p.line)).is_some_and(|n| *n >= ENDINGS) {
+            return Err(Refusal::Ending);
+        }
         if idea.strike.is_some_and(|s| self.strikes.get(&s).is_some_and(|n| *n >= VARIATIONS)) {
-            return None;
+            return Err(Refusal::Strike);
         }
         let mut first = None;
-        for (&number, f) in self.families.iter().filter(|(_, f)| f.members.iter().any(|m| m.alike(&idea))) {
+        for (&number, f) in &self.families {
+            let Some(near) = f.members.iter().find(|m| m.alike(&idea)) else { continue };
             if f.members.len() >= VARIATIONS || f.types.has_all(p.story.types) || f.members.iter().any(|m| m.same(&idea)) {
-                return None;
+                return Err(Refusal::Like(near.id.clone()));
             }
             first = first.or(Some(number));
         }
         let next = self.families.last_key_value().map_or(1, |(last, _)| last + 1);
-        Some((first.unwrap_or(next), first.is_none()))
+        Ok((first.unwrap_or(next), first.is_none()))
     }
 
     /// The line for a puzzle, if there is a place for it.
-    fn entry(&self, puzzle: Puzzle, rating: Option<u32>, id: String) -> Option<Entry> {
+    pub fn entry(&self, puzzle: Puzzle, rating: Option<u32>, id: String) -> Option<Entry> {
         let (family, first) = self.place(&puzzle)?;
         let best = first && opens(&puzzle) && puzzle.board.white.count_ones().abs_diff(puzzle.board.black.count_ones()) <= 2;
-        Some(Entry { id, puzzle, rating, family, best })
+        Some(Entry { id, puzzle, rating, family, best, by: None })
     }
 
     /// Writes a new puzzle to the file, if there is a place for it. It has a name made from the board; only `join` gives
@@ -319,7 +466,7 @@ impl Collection {
     pub fn add(&mut self, puzzle: Puzzle, rating: Option<u32>) -> std::io::Result<bool> {
         let name = self.name(&puzzle.board);
         let Some(e) = self.entry(puzzle, rating, name) else { return Ok(false) };
-        self.file.write_all(format!("{e}\n").as_bytes())?;
+        self.file.as_mut().ok_or(ErrorKind::ReadOnlyFilesystem)?.write_all(format!("{e}\n").as_bytes())?;
         self.count(&e);
         Ok(true)
     }
@@ -371,7 +518,8 @@ impl Collection {
     /// Takes one of those that are left. Whether it finds a place or not, it has had its chance: families only fill up.
     fn choice(&mut self, place: &mut Option<&Entry>, chosen: &mut Vec<Entry>) {
         let e = place.take().expect("it is left");
-        if let Some(e) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
+        if let Some(new) = self.entry(e.puzzle.clone(), e.rating, (self.number + 1).to_string()) {
+            let e = Entry { by: e.by.clone(), ..new };
             self.count(&e);
             chosen.push(e);
         }
@@ -410,7 +558,7 @@ pub fn join(
                 e.puzzle.proof = proofs[&e.puzzle.board].expect("just seen");
                 text += &format!("{e}\n");
             }
-            c.file.write_all(text.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
+            c.file.as_mut().expect("it is open").write_all(text.as_bytes()).map_err(|e| format!("{path}: {e}"))?;
             return Ok((c, wrong));
         }
         wrong.extend(found.extract_if(.., |e| proofs.get(&e.puzzle.board) == Some(&None)));
@@ -482,9 +630,9 @@ mod tests {
             assert!(!out.add(p, None).unwrap(), "twice: {line}");
         }
         assert!(out.puzzles > 20);
-        write!(out.file, "{{\"id\":\"cut").unwrap();
+        write!(out.file.as_mut().unwrap(), "{{\"id\":\"cut").unwrap();
         assert!(Collection::open(&path.0).is_err_and(|e| e.contains("another program")));
-        out.file.unlock().unwrap();
+        out.file.as_mut().unwrap().unlock().unwrap();
         assert_eq!(read(&path.0).unwrap().len(), out.puzzles);
         let again = Collection::open(&path.0).unwrap();
         assert_eq!((again.puzzles, again.counts, again.corners), (out.puzzles, out.counts, out.corners));
@@ -525,6 +673,74 @@ mod tests {
         assert_eq!(c.place(&first().puzzle), Some((1, false)));
         c.count(&Entry { family: 2, ..first() });
         assert_eq!(c.place(&first().puzzle), None);
+    }
+
+    #[test]
+    fn a_refusal_names_the_puzzle_that_is_there() {
+        let first = || entry(FIRST.lines().next().unwrap());
+        let mut c = Collection::of(None, &[first()]);
+        assert_eq!(c.room(&first().puzzle), Err(Refusal::Same("1".into())));
+        // Also if there is another reason.
+        c.strikes.insert(main_strike(&first().puzzle.line).unwrap(), VARIATIONS);
+        assert_eq!(c.room(&first().puzzle), Err(Refusal::Same("1".into())));
+        assert!(c.add(entry(FIRST.lines().nth(1).unwrap()).puzzle, None).is_err(), "there is no file");
+    }
+
+    /// Puzzles that begin somewhere in one of the collection, or lie elsewhere on the board, find no place.
+    #[test]
+    fn parts_and_copies_are_refused() {
+        let all: Vec<Entry> = FIRST.lines().map(entry).collect();
+        let c = Collection::of(None, &all);
+        let (mut parts, mut copies) = (0, 0);
+        for e in all.iter().step_by(7) {
+            let p = &e.puzzle;
+            for i in 1..p.line.len() {
+                assert!(c.room(&Puzzle::new(p.line[i..].to_vec())).is_err(), "{e} from move {}", i + 1);
+                parts += 1;
+            }
+            // Two files or ranks away, or one of each, and as in a mirror.
+            for (x, y, mirror) in [(2, 0, 1), (0, 2, 1), (-1, 1, 1), (0, -2, 1), (7, 1, -1), (6, 0, -1), (8, 0, -1), (7, -1, -1)]
+            {
+                let square = |s: u32| {
+                    let (file, rank) = (mirror * FILE_OF[s as usize] as i32 + x, RANK_OF[s as usize] as i32 + y);
+                    let is_there = (0..8).contains(&file) && (0..8).contains(&rank);
+                    is_there.then(|| (0..32).find(|&t| (FILE_OF[t] as i32, RANK_OF[t] as i32) == (file, rank)).unwrap() as u32)
+                };
+                let laid = |all: u32| Bits(all).map(|s| square(s).map(|t| 1 << t)).sum::<Option<u32>>();
+                let (Some(white), Some(black), Some(kings)) = (laid(p.board.white), laid(p.board.black), laid(p.board.kings))
+                else {
+                    continue;
+                };
+                let mut at = position(&Board { white, black, kings }, Color::White);
+                let mut line: Vec<Step> = Vec::new();
+                // The same moves there, as far as they are legal.
+                let is_whole = p.line.iter().flat_map(|s| [Some(s.white), s.black]).flatten().all(|m| {
+                    let ends = m.from_to() as u32;
+                    let (Some(from), Some(to), Some(taken)) = (square(ends / 32), square(ends % 32), laid(m.captured())) else {
+                        return false;
+                    };
+                    let is_it = |n: &&Move| n.from_to() as u32 == 32 * from + to && n.captured() == taken;
+                    let Some(&n) = at.legal_moves().iter().find(is_it) else { return false };
+                    if at.side == Color::White {
+                        line.push(Step::new(at.board, n));
+                    } else {
+                        line.last_mut().unwrap().black = Some(n);
+                    }
+                    at = at.make(n);
+                    true
+                });
+                if is_whole {
+                    let why = c.room(&Puzzle::new(line)).unwrap_err();
+                    assert!(matches!(why, Refusal::Copy(_) | Refusal::Same(_)), "{e}: {why}");
+                    copies += 1;
+                }
+            }
+        }
+        assert!(parts > 1_000 && copies > 20, "{parts} {copies}");
+        // One with moves before a puzzle that is there is no copy, and it is seen.
+        let late = Collection::of(None, &[Entry { puzzle: Puzzle::new(all[0].puzzle.line[1..].to_vec()), ..all[0].clone() }]);
+        assert_eq!(late.inside(&all[0].puzzle), Some((1, "1")));
+        assert!(late.seek(&all[0].puzzle) != Err(Refusal::Part("1".into())) && c.inside(&all[1].puzzle).is_none());
     }
 
     /// A hunt for the last piece finds no place, and neither does one more puzzle with an end that many have.

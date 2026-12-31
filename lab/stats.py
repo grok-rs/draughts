@@ -40,6 +40,38 @@ def elo(pairs):
     return elo_of(mean), (elo_of(mean + margin) - elo_of(mean - margin)) / 2
 
 
+def spread(groups, share):
+    """What each group adds to the error of the share of lost games. The games of a group have an opening in common, so only
+    the groups are independent. `groups` has [lost, games] for each."""
+    games = sum(n for _, n in groups)
+    return [(lost - share * n) / games for lost, n in groups]
+
+
+def share(groups):
+    """Lost games in 1,000, with the ends of the 95% interval (Wilson's, for as many games as count as independent)."""
+    groups = [g for g in groups if g[1]]
+    games, lost = sum(n for _, n in groups), sum(lost for lost, _ in groups)
+    p, z = lost / games, 1.96
+    alone = p * (1 - p) / games  # the variance if every game were on its own
+    together = sum(x * x for x in spread(groups, p)) * len(groups) / max(1, len(groups) - 1)
+    n = games / max(1, together / alone) if alone else games
+    middle, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + (z / (2 * n)) ** 2)
+    low, high = ((middle + s * half) / (1 + z * z / n) for s in (-1, 1))
+    return 1000 * p, max(0.0, 1000 * low), 1000 * high
+
+
+def share_gap(new, old):
+    """By how many lost games in 1,000 `new` has more than `old`, and the half-width of the 95% interval. Both are
+    {opening: [lost, games]}: what an opening does to both of them is no difference."""
+    means = [sum(lost for lost, _ in x.values()) / sum(n for _, n in x.values()) for x in (new, old)]
+    errors = {}
+    for sign, groups, mean in zip((1, -1), (new, old), means):
+        for opening, error in zip(groups, spread(list(groups.values()), mean)):
+            errors[opening] = errors.get(opening, 0) + sign * error
+    variance = sum(e * e for e in errors.values()) * len(errors) / max(1, len(errors) - 1)
+    return 1000 * (means[0] - means[1]), 1960 * math.sqrt(variance)
+
+
 def llr(pairs, elo0, elo1):
     if not sum(pairs):
         return 0.0

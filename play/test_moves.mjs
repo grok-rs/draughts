@@ -142,6 +142,34 @@ const before = asks.length; on(away, {}); await evaluate(away); assert.equal(ask
 // Switching Explore off forgets the run too.
 on(back, {}); const last = evaluate(back); off(); on(back, {}); assert.equal(back.estimates, null); await last;
 on(other, {}); await evaluate(other); assert.equal(asks.length, before);
+// The website, where one request brings the estimates of all moves.
+{
+  const asked = [], drawn = [], one = {}, next = () => { const a = one.next; one.next = undefined; if (!a) throw new Error("busy"); return a; };
+  const {evaluate, on, off} = runInNewContext("let node, exploring = true, moving = null, evaluated = null;\nconst root = 'W:Wa1:Bh8', path = n => n.moves, wait = () => Promise.resolve(), within = ms => ms, replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
+    + part("const LATE=", "// Fixed, and apart from").replace("const TOGETHER=false", "const TOGETHER=true") + part("function left(){", "async function each(")
+    + "\n;({evaluate, on: n => { node = n; left(); }, off: () => { exploring = false; }})", {drawn, ask: async (...question) => { asked.push(plain(question)); return next(); }});
+  const a = {move: "a", state: open, ...go(-10)}, b = {move: "b", state: open, kind: "win", score: -2}, c = {move: "c", state: {result: "Draw"}}, all = [a, b, c];
+  const position = () => ({moves: ["m"], children: [], state: {moves: ["a", "b", "c"]}}), read = n => plain(n.replies.map(r => [r.move, r.estimate]));
+  const good = [["b", {kind: "win", score: 2, plies: 3}], ["a", {kind: "cp", score: 10}], ["c", {kind: "drawn"}]];
+  const here = position(); one.next = all; on(here); const run = evaluate(here); assert.equal(evaluate(here), run); await run;
+  assert.deepEqual(asked, [["/moves", {fen: "W:Wa1:Bh8", moves: ["m"]}, 15000]]); assert.deepEqual(read(here), good); assert.deepEqual(drawn, ["b,a,c"]); assert.equal(here.estimates, null); assert.equal(here.replies[0].state, open);
+  await evaluate(here, true); assert.equal(asked.length, 1);
+  // It fails for all moves alike. Whoever comes back asks again, and then the moves stand in their order.
+  const lost = position(), other = position(); on(lost); await evaluate(lost); assert.deepEqual(read(lost).map(([, e]) => e.kind), ["failed", "failed", "failed"]); await evaluate(lost); assert.equal(asked.length, 2);
+  one.next = all; await evaluate(lost, true); assert.equal(asked.length, 3); assert.deepEqual(read(lost).sort(), [...good].sort());
+  assert.deepEqual(lost.replies.map(r => r.move), ["a", "b", "c"], "a move that is shown has left its place"); assert.deepEqual(arrange(lost).map(r => r.move), ["b", "a", "c"]);
+  // A position that is left while its request hangs is asked about again at once. An answer that comes late is kept, a late failure is not.
+  const slow = hung(), slower = hung(), left = position(); one.next = slow; on(left); const gone = evaluate(left); await turn(); on(other); assert.equal(left.estimates, null);
+  one.next = slower; on(left); const back = evaluate(left); await turn(); assert.equal(asked.length, 5); on(other); slow.answer(all); await gone; assert.deepEqual(read(left).sort(), [...good].sort()); slower.fail(new Error("late")); await back; assert.deepEqual(read(left).sort(), [...good].sort());
+  on(left); await evaluate(left, true); assert.equal(asked.length, 5);
+  // The first answer stays: a proof may already stand on it.
+  const first = hung(), twice = position(); one.next = first; on(twice); const old = evaluate(twice); await turn(); on(other); one.next = all; on(twice); await evaluate(twice);
+  const kept = read(twice); first.answer(all.map(r => ({...r, score: -99}))); await old; assert.deepEqual(read(twice), kept); assert.deepEqual(kept, good); asked.length = 5;
+  // Whoever leaves and is back before the first question was asked asks once.
+  const soon = position(); on(soon); const early = evaluate(soon); on(other); on(soon); one.next = all; await Promise.all([early, evaluate(soon)]); assert.equal(asked.length, 6); assert.deepEqual(read(soon), good); asked.length = 5;
+  // Nothing is asked about a position that is only passed, or not explored.
+  const passed = position(); on(passed); const quick = evaluate(passed); on(other); await quick; off(); on(other); await evaluate(other); assert.equal(asked.length, 5);
+}
 // A request is given up at its limit.
 assert.ok(limits.length && limits.every(l => l.ms === 15000));
 const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
