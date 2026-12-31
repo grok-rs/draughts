@@ -226,9 +226,9 @@ It searches 25,000, 100,000 or 500,000 nodes per turn. From 100,000 on, a positi
 more: 3.2 million nodes with up to five, 1.6 million with six or seven. With 500,000 a second look (`second_look` 25,
 `EndWeaker` false, see [shashki](../shashki/README.md)) searches for a sacrifice that was missed. *Explore moves* asks once for
 a position: 150,000 nodes go to the position itself, fewer if its best move is clear and up to 330,000 if it is not, and then
-10,000 to each of the moves, with the option `analysis`, which finds sacrifices sooner. `play.py` is asked move by move, 0.15
-seconds for each. The local proof checker is excluded. Late-game moves can differ from the
-table-assisted engine. With up to five pieces a second network says how long a win
+10,000 to each of the moves, with the option `analysis`, which finds sacrifices sooner. `play.py` is asked move by move, and
+searches each to depth 14, or to a million nodes or 1.5 seconds if they come first. The local proof checker
+is excluded. Late-game moves can differ from the table-assisted engine. With up to five pieces a second network says how long a win
 takes, for the side that wins and the one that loses. With more, the side that is winning goes by that network only at
 500,000 nodes, and else by principles (`shashki/src/eval/endgame.rs`, the `Endgame` option): three or more kings
 against a lone king count where it can still go, and with men the leading one runs to the crown first. Such scores show as "Wins by method". The book and numbered opening library are included.
