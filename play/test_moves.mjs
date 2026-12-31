@@ -5,13 +5,13 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("index.html");
 const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
-const asks = [], drawn = [], limits = [];
+const asks = [], searches = [], drawn = [], limits = [];
 const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
   + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
-  + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
+  + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); if (where === '/go') searches.push(about); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(")
-  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }})", {asks, searches, drawn, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
 const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -72,6 +72,8 @@ await first;
 assert.equal(here.estimates, null);
 assert.deepEqual(here.replies.map(r => [r.move, r.estimate.kind]), [["c", "won"], ["a", "cp"], ["b", "failed"]]);
 assert.equal(asks.length, 5); assert.equal(drawn.at(-1), "c,a,b");
+// Without a depth the estimate depends on the computer, and without nodes play.py asks the engine of the game.
+assert.deepEqual(plain(searches[0]), {fen: "W:Wa1:Bh8", moves: ["a"], ms: 1500, depth: 14, nodes: 25000});
 on(here, {"/state b": open, "/go b": go(-500)});
 await evaluate(here); assert.equal(asks.length, 5);
 assert.deepEqual(here.replies.map(r => r.move), ["c", "a", "b"]);

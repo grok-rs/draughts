@@ -113,7 +113,8 @@ class Engine:
                 # What an earlier search left in the table would change the estimate: the same question has to get the same answer.
                 self.send("ucinewgame")
             self.position(moves, fen)
-            self.send(f"go depth {depth} movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
+            # With several kings a depth can take very long, and a search that the time ends can end elsewhere each time.
+            self.send(f"go depth {depth} nodes 1000000 movetime {ms}" if depth else f"go nodes {nodes}" if nodes else f"go movetime {ms}")
             lines = self.until("bestmove")
         answer = {"move": lines[-1].split()[1]}
         infos = [line for line in lines if re.match(r"info depth \d+ score ", line)]
@@ -421,7 +422,8 @@ def main():
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
     server.rules = Engine({"Hash": 1})
-    server.estimates = Engine(options | {"Threads": 1, "Hash": 32})
+    # Champion 6 spends a limit in nodes by its pace, which stops at depth 1 where only one move is possible.
+    server.estimates = Engine(options | {"Threads": 1, "Hash": 32, "pace": 0})
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:
