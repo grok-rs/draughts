@@ -22,8 +22,10 @@ struct Code {
 pub struct Table {
     bytes: &'static [u8],
     pub class: Class,
-    /// Starts of the parts; the last is the number of positions.
+    /// Starts of the parts of the class; the last is the number of its positions.
     pub parts: [u64; 26],
+    /// Positions in this file: all of the class, or those of some cells, see `cells`.
+    count: u64,
     s: u32,
     codes: Vec<Code>,
     headers: usize,
@@ -95,6 +97,15 @@ fn table_size(m: u32) -> usize {
 impl Table {
     /// The file at `path`, whose bytes are in memory. `check` looks at what this takes for granted.
     pub fn new(path: &Path, bytes: &'static [u8]) -> io::Result<Table> {
+        Table::read(path, bytes, None)
+    }
+
+    /// The values of one part of a class, with so many positions.
+    pub fn part(path: &Path, bytes: &'static [u8], count: u64) -> io::Result<Table> {
+        Table::read(path, bytes, Some(count))
+    }
+
+    fn read(path: &Path, bytes: &'static [u8], positions: Option<u64>) -> io::Result<Table> {
         let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {what}", path.display()));
         if bytes.len() < 32 {
             return Err(bad("too short"));
@@ -109,11 +120,12 @@ impl Table {
             return Err(bad("strange header"));
         }
         let parts = class.parts();
+        let positions = positions.unwrap_or(parts[25]);
         let (count, blocks) = (word(bytes, 8) as usize, word(bytes, 12) as usize);
         let headers = (start + 14 * count).next_multiple_of(16);
         let groups = headers + 16 * blocks;
-        let data = (groups + parts[25].div_ceil(1 << s) as usize).next_multiple_of(8);
-        if blocks as u64 != parts[25].div_ceil(65536) || count > 256 || data > bytes.len() {
+        let data = (groups + positions.div_ceil(1 << s) as usize).next_multiple_of(8);
+        if blocks as u64 != positions.div_ceil(65536) || count > 256 || data > bytes.len() {
             return Err(bad("sizes do not fit"));
         }
         let mut codes = Vec::new();
@@ -134,7 +146,7 @@ impl Table {
             }
             codes.push(Code { r: code[0], d: code[1], tree });
         }
-        Ok(Table { bytes, class, parts, s, codes, headers, groups, data })
+        Ok(Table { bytes, class, parts, count: positions, s, codes, headers, groups, data })
     }
 
     /// The blocks fill the data exactly, one after the other: this shows that the layout is understood and the file is whole.
@@ -153,7 +165,7 @@ impl Table {
         if end != bytes.len() {
             return Err(bad("the data have another length"));
         }
-        if bytes[self.groups..self.groups + self.parts[25].div_ceil(1 << self.s) as usize]
+        if bytes[self.groups..self.groups + self.count.div_ceil(1 << self.s) as usize]
             .iter()
             .any(|&g| g as usize >= self.codes.len())
         {
@@ -163,7 +175,12 @@ impl Table {
     }
 
     pub fn positions(&self) -> u64 {
-        self.parts[25]
+        self.count
+    }
+
+    /// Bytes of the values.
+    pub fn bytes(&self) -> &'static [u8] {
+        self.bytes
     }
 
     /// The value, 0 to 5, of a position without a capture by its number.
@@ -185,7 +202,7 @@ pub const BATCH: usize = 64;
 pub fn values(asked: &[(&Table, u64)], out: &mut [u8]) {
     for (asked, out) in asked.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
         for &(t, i) in asked {
-            assert!(i < t.parts[25]);
+            assert!(i < t.count);
             fetch(t.bytes, t.groups + (i >> t.s) as usize);
             fetch(t.bytes, t.headers + 16 * (i >> 16) as usize);
         }

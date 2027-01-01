@@ -4,7 +4,7 @@
 //! the 128 bits of a table that begin at a place which follows from the number of the position. Solving them gives a table
 //! hardly longer than the number of equations. Positions with a capture ask for nothing, and most of them have one.
 
-use crate::dense::Dense;
+use crate::dense::{Dense, Numbering};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Mutex;
@@ -278,7 +278,7 @@ struct Block {
     groups: Vec<u8>,
 }
 
-fn block(dense: &Dense, first: u64, codes: &[Code], solver: &mut Solver) -> Block {
+fn block(dense: &Dense<impl Numbering>, first: u64, codes: &[Code], solver: &mut Solver) -> Block {
     let end = (first + BLOCK).min(dense.numbers.count());
     let values: Vec<u8> = (first..end).map(|i| dense.get(i).wrapping_sub(1)).collect();
     let groups: Vec<u8> = values.chunks(GROUP as usize).map(|group| choose(codes, &histogram(group))).collect();
@@ -310,6 +310,11 @@ fn choose(codes: &[Code], count: &[u16; 6]) -> u8 {
 
 /// Writes a class and returns the number of bytes.
 pub fn write(path: &Path, dense: &Dense, threads: usize) -> io::Result<u64> {
+    write_after(path, &[], dense, threads)
+}
+
+/// The same behind some bytes that say what the values are: the file of a part, see `stream::cells`.
+pub fn write_after(path: &Path, before: &[u8], dense: &Dense<impl Numbering>, threads: usize) -> io::Result<u64> {
     let count = dense.numbers.count();
     let blocks = count.div_ceil(BLOCK);
     let step = (count / GROUP / 20_000).max(1);
@@ -333,7 +338,7 @@ pub fn write(path: &Path, dense: &Dense, threads: usize) -> io::Result<u64> {
         }
     });
     let done: Vec<Block> = done.into_iter().map(|b| b.into_inner().unwrap().unwrap()).collect();
-    let class = dense.numbers.class;
+    let class = dense.numbers.class();
     let mut head = b"EQB3".to_vec();
     head.extend([class.w, class.x, class.b, class.y].map(|n| n as u8));
     head.extend((codes.len() as u32).to_le_bytes());
@@ -357,13 +362,14 @@ pub fn write(path: &Path, dense: &Dense, threads: usize) -> io::Result<u64> {
     // Under another name until it is whole: a file that is there is good.
     let draft = path.with_extension("part");
     let mut out = io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&draft)?);
+    out.write_all(before)?;
     out.write_all(&head)?;
     for word in done.iter().flat_map(|b| &b.words) {
         out.write_all(&word.to_le_bytes())?;
     }
     out.into_inner()?.sync_all()?;
     std::fs::rename(&draft, path)?;
-    Ok(head.len() as u64 + 8 * at as u64)
+    Ok((before.len() + head.len()) as u64 + 8 * at as u64)
 }
 
 #[cfg(test)]

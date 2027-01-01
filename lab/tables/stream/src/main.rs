@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 use stream::chunk::{self, Avoided, Source};
+use stream::class::Class;
 use stream::draw::{self, Classes, Pieces};
 use stream::random::Random;
-use stream::table::Table;
 use stream::walk::{EVERY, Walks, Way};
 use stream::{Interval, Memory, Pos, Solved, files, mark, text};
 
@@ -84,7 +84,7 @@ impl Options {
         }
         let begin = Instant::now();
         let solved = good(Solved::open_all(&folders, memory, self.threads()));
-        eprintln!("stream: {} tables in {:.1} s", solved.tables().len(), begin.elapsed().as_secs_f64());
+        eprintln!("stream: {} tables in {:.1} s", solved.classes().len(), begin.elapsed().as_secs_f64());
         solved
     }
 }
@@ -242,7 +242,7 @@ fn count() {
     for row in 0..rows {
         let p = text::from_record(&std::array::from_fn::<u8, 16, _>(|i| planes[i * rows + row]));
         if p.pieces() <= 9 {
-            let c = stream::class::Class::of(&p);
+            let c = Class::of(&p);
             *seen.entry((c.pieces(), c.w, c.x, c.b, c.y)).or_insert(0u64) += 1;
         }
     }
@@ -270,8 +270,8 @@ fn pieces<T: Send>(threads: usize, n: u64, piece: u64, f: impl Fn(std::ops::Rang
 }
 
 /// A random position without a capture and with a move. A few classes have hardly any.
-fn quiet_position(t: &Table, random: &mut Random) -> Option<Pos> {
-    (0..1000).map(|_| t.class.position(random.below(t.positions()), &t.parts)).find(|p| !p.has_capture() && p.has_quiet())
+fn quiet_position(class: &Class, parts: &[u64; 26], random: &mut Random) -> Option<Pos> {
+    (0..1000).map(|_| class.position(random.below(parts[25]), parts)).find(|p| !p.has_capture() && p.has_quiet())
 }
 
 /// The test of the paper. Every claim of an entry has to follow from the values one move later.
@@ -281,18 +281,18 @@ fn follow(o: &Options) {
     let solved = o.solved();
     let start = Instant::now();
     let (mut all, mut wrong, mut looser, mut unknown, mut exact) = (0, 0, 0, 0, 0);
-    let tables: Vec<&Table> = solved.tables().into_iter().filter(|t| t.class.pieces() == wanted).collect();
-    if tables.is_empty() {
+    let classes: Vec<Class> = solved.classes().into_iter().filter(|c| c.pieces() == wanted).collect();
+    if classes.is_empty() {
         fail("no table with so many pieces");
     }
-    for t in &tables {
-        good(t.check());
-        let slot = t.class.slot().unwrap() as u64;
+    for class in &classes {
+        good(solved.check(class));
+        let (slot, parts) = (class.slot().unwrap() as u64, class.parts());
         let found = pieces(o.threads(), n, 1024, |range| {
             let mut random = Random::new(seed << 48 ^ slot << 32 ^ range.start);
             let (mut bad, mut sum) = (Vec::new(), [0u64; 4]);
             for _ in range {
-                let Some(p) = quiet_position(t, &mut random) else { continue };
+                let Some(p) = quiet_position(class, &parts, &mut random) else { continue };
                 let (has, follows): (Interval, Interval) = (solved.stored(&p), solved.one_move_later(&p));
                 sum[0] += 1;
                 sum[1] += (has == (0, 2)) as u64;
@@ -310,14 +310,14 @@ fn follow(o: &Options) {
             for (p, has, follows) in bad {
                 wrong += 1;
                 if wrong <= 20 {
-                    println!("{} {}: stored {has:?}, from the next move {follows:?}", t.class, text::show(&p));
+                    println!("{} {}: stored {has:?}, from the next move {follows:?}", class, text::show(&p));
                 }
             }
         }
     }
     println!(
-        "{wanted} pieces: {} files whole, {all} random positions without a capture ({exact} exact, {unknown} unknown), {wrong} do not follow, {looser} could be tighter; {:.1} s",
-        tables.len(),
+        "{wanted} pieces: {} classes whole, {all} random positions without a capture ({exact} exact, {unknown} unknown), {wrong} do not follow, {looser} could be tighter; {:.1} s",
+        classes.len(),
         start.elapsed().as_secs_f64()
     );
     if wrong > 0 {

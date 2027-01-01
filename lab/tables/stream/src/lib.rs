@@ -7,6 +7,7 @@
 //! let (low, high) = tables.value(&p); // 0 loss, 1 draw, 2 win for the side to move
 //! ```
 
+pub mod cells;
 pub mod chunk;
 pub mod class;
 pub mod draw;
@@ -18,6 +19,7 @@ pub mod table;
 pub mod text;
 pub mod walk;
 
+use cells::{Head, Split};
 use class::{Class, SLOTS};
 pub use map::Memory;
 pub use rules::Pos;
@@ -31,23 +33,36 @@ pub const UNKNOWN: Interval = (0, 2);
 /// `UNKNOWN` as a number of `table::INTERVALS`.
 pub const OPEN: u8 = 2;
 
+/// Ending of a file with a part of a class.
+const PARTS: &str = "eqm";
+
 /// All tables found in some folders. Can be used from many threads.
 pub struct Solved {
     tables: Vec<Option<Table>>,
+    /// Classes with men only that are there in parts, by 13 * own + enemy.
+    splits: Vec<Option<Box<Split>>>,
 }
 
 impl Solved {
-    /// Opens every compact file (`*.eq2`) in a folder and below.
+    /// Opens every compact file (`*.eq2`) in a folder and below, and classes in parts (`*.eqm`).
     pub fn open(folder: impl AsRef<Path>) -> io::Result<Solved> {
         Solved::open_all(&[folder.as_ref().to_path_buf()], Memory::Shared, 1)
     }
 
-    /// The files of several folders. What an earlier folder has is not taken from a later one.
+    /// The files of several folders. What an earlier folder has is not taken from a later one. A class of which a part is missing is
+    /// an error.
     pub fn open_all(folders: &[PathBuf], memory: Memory, threads: usize) -> io::Result<Solved> {
+        let solved = Solved::open_some(folders, memory, threads)?;
+        solved.splits.iter().flatten().try_for_each(|s| s.whole().map_err(io::Error::other))?;
+        Ok(solved)
+    }
+
+    /// The same for a class that is still being built: parts may be missing, and whoever asks for one of them stops the program.
+    pub fn open_some(folders: &[PathBuf], memory: Memory, threads: usize) -> io::Result<Solved> {
         let mut paths: Vec<PathBuf> = Vec::new();
         for folder in folders {
             let mut found = Vec::new();
-            files(folder, &mut |p| p.extension().is_some_and(|e| e == "eq2"), &mut found)?;
+            files(folder, &mut |p| p.extension().is_some_and(|e| e == "eq2" || e == PARTS), &mut found)?;
             if found.is_empty() {
                 return Err(io::Error::other(format!("{}: no *.eq2 files", folder.display())));
             }
@@ -58,21 +73,37 @@ impl Solved {
             Memory::Huge => map::copied(&paths, threads)?,
             _ => paths.iter().map(|p| map::mapped(p, memory == Memory::Ready)).collect::<io::Result<_>>()?,
         };
-        let mut tables: Vec<Option<Table>> = (0..SLOTS).map(|_| None).collect();
-        for (path, bytes) in paths.iter().zip(read) {
-            let table = Table::new(path, bytes)?;
-            if path.file_stem().is_none_or(|n| n.to_string_lossy() != table.class.to_string()) {
-                return Err(io::Error::other(format!("{}: holds the class {}", path.display(), table.class)));
-            }
-            let slot = table.class.slot().unwrap();
-            if tables[slot].replace(table).is_some() {
-                return Err(io::Error::other(format!("{}: a second file of its class", path.display())));
-            }
-        }
-        Ok(Solved { tables })
+        let mut solved = Solved { tables: (0..SLOTS).map(|_| None).collect(), splits: (0..13 * 13).map(|_| None).collect() };
+        paths.iter().zip(read).try_for_each(|(path, bytes)| solved.put(path, bytes))?;
+        Ok(solved)
     }
 
-    /// The files that are there, fewer pieces first.
+    /// Opens one more file.
+    pub fn add(&mut self, path: &Path) -> io::Result<()> {
+        self.put(path, map::mapped(path, false)?)
+    }
+
+    fn put(&mut self, path: &Path, bytes: &'static [u8]) -> io::Result<()> {
+        let twice = || Err(io::Error::other(format!("{}: a second file of its class", path.display())));
+        if path.extension().is_some_and(|e| e == PARTS) {
+            let (head, _) = Head::read(bytes).ok_or_else(|| io::Error::other(format!("{}: not a part", path.display())))?;
+            if self.table(&head.class).is_some() {
+                return twice();
+            }
+            return Split::add(&mut self.splits[(head.class.w * 13 + head.class.b) as usize], path, bytes);
+        }
+        let table = Table::new(path, bytes)?;
+        if path.file_stem().is_none_or(|n| n.to_string_lossy() != table.class.to_string()) {
+            return Err(io::Error::other(format!("{}: holds the class {}", path.display(), table.class)));
+        }
+        let class = table.class;
+        if self.split(&class).is_some() || self.tables[class.slot().unwrap()].replace(table).is_some() {
+            return twice();
+        }
+        Ok(())
+    }
+
+    /// The files with a whole class that are there, fewer pieces first. For classes in parts see `classes`.
     pub fn tables(&self) -> Vec<&Table> {
         let mut list: Vec<&Table> = self.tables.iter().flatten().collect();
         list.sort_by_key(|t| (t.class.pieces(), t.class));
@@ -82,6 +113,36 @@ impl Solved {
     #[inline(always)]
     pub fn table(&self, class: &Class) -> Option<&Table> {
         self.tables[class.slot()?].as_ref()
+    }
+
+    /// A class that is there in parts.
+    #[inline(always)]
+    pub fn split(&self, class: &Class) -> Option<&Split> {
+        if class.x + class.y > 0 || class.w.max(class.b) > 12 {
+            return None;
+        }
+        self.splits[(class.w * 13 + class.b) as usize].as_deref()
+    }
+
+    /// All classes that are there, in one file or in parts, fewer pieces first.
+    pub fn classes(&self) -> Vec<Class> {
+        let parts = self.splits.iter().flatten().map(|s| s.cells.class);
+        let mut list: Vec<Class> = self.tables.iter().flatten().map(|t| t.class).chain(parts).collect();
+        list.sort_by_key(|c| (c.pieces(), *c));
+        list
+    }
+
+    pub fn has(&self, class: &Class) -> bool {
+        self.table(class).is_some() || self.split(class).is_some()
+    }
+
+    /// Whether the files of a class are whole, see `Table::check`.
+    pub fn check(&self, class: &Class) -> Result<(), String> {
+        match (self.table(class), self.split(class)) {
+            (Some(table), _) => table.check(),
+            (_, Some(split)) => split.whole().and_then(|()| split.parts().try_for_each(Table::check)),
+            _ => Err(format!("{class}: no file")),
+        }
     }
 
     /// The function T of the paper. The position must be valid. Captures are played out, and what they lead to is looked up.
@@ -118,8 +179,10 @@ impl Solved {
     #[inline(always)]
     pub fn place(&self, p: &Pos) -> Option<(&Table, u64)> {
         let class = Class::of(p);
-        let table = self.table(&class)?;
-        Some((table, class.number(p, &table.parts)))
+        if let Some(table) = self.table(&class) {
+            return Some((table, class.number(p, &table.parts)));
+        }
+        Some(self.split(&class)?.place(p))
     }
 
     /// What follows for a position without captures from the values one move later.

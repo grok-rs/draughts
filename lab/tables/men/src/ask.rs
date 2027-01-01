@@ -92,7 +92,7 @@ impl<'a> Search<'a> {
         let capture = p.has_capture();
         if p.kings == 0
             && !capture
-            && let Some(ours) = self.known.ours.as_ref().filter(|t| t.table(&Class::of(p)).is_some())
+            && let Some(ours) = self.known.ours.as_ref().filter(|t| t.has(&Class::of(p)))
         {
             return Some(of(ours.value(p)));
         }

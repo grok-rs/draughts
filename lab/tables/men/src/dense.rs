@@ -3,6 +3,7 @@
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use stream::Pos;
+use stream::cells::gather;
 use stream::class::Class;
 use stream::random::Random;
 
@@ -70,34 +71,28 @@ impl Numbers {
         let n = n * b[1] + FEW[(enemy >> 28) as usize] as u64;
         self.parts[part] + n * b[2] + self.ranks.of(gather(enemy & MIDDLE, MIDDLE & !own))
     }
+}
 
-    pub fn count(&self) -> u64 {
+/// The positions that a table holds, each with a number.
+pub trait Numbering: Sync {
+    fn class(&self) -> Class;
+    fn count(&self) -> u64;
+}
+
+impl Numbering for Numbers {
+    fn class(&self) -> Class {
+        self.class
+    }
+
+    fn count(&self) -> u64 {
         self.parts[25]
     }
 }
 
-/// The bits of `set` on the squares of `within`, moved together.
-#[inline(always)]
-#[allow(unsafe_code)]
-fn gather(set: u32, within: u32) -> u32 {
-    #[cfg(target_feature = "bmi2")]
-    // SAFETY: the processor has it.
-    return unsafe { core::arch::x86_64::_pext_u32(set, within) };
-    #[cfg(not(target_feature = "bmi2"))]
-    {
-        let (mut set, mut out) = (set, 0);
-        while set != 0 {
-            let low = set.isolate_lowest_one();
-            out |= 1 << (within & (low - 1)).count_ones();
-            set ^= low;
-        }
-        out
-    }
-}
-
-/// Values of all positions of a class. 0: not known yet, or no move and no capture. Otherwise 1 + the number of the interval.
-pub struct Dense {
-    pub numbers: Numbers,
+/// Values of all positions of a class, or of a part of one. 0: not known yet, or no move and no capture. Otherwise 1 + the number of
+/// the interval.
+pub struct Dense<N = Numbers> {
+    pub numbers: N,
     words: Vec<AtomicU64>,
     /// All ones, except in a table that only pretends.
     fold: usize,
@@ -105,19 +100,35 @@ pub struct Dense {
 
 impl Dense {
     pub fn new(own: u32, enemy: u32) -> Dense {
-        let numbers = Numbers::new(own, enemy);
+        Dense::with(Numbers::new(own, enemy))
+    }
+
+    /// A table with invented values, as common as in 5 against 5, which takes at most 1 GB. Only for measuring the time of a pass.
+    pub fn pretended(own: u32, enemy: u32) -> Dense {
+        Dense::invented(Numbers::new(own, enemy), 0.0)
+    }
+
+    pub fn at(&self, p: &Pos) -> u8 {
+        self.get(self.numbers.of(p.own, p.enemy))
+    }
+}
+
+impl<N: Numbering> Dense<N> {
+    pub fn with(numbers: N) -> Dense<N> {
         let mut words = Vec::new();
         words.resize_with(numbers.count().div_ceil(EACH) as usize, || AtomicU64::new(0));
         Dense { numbers, words, fold: usize::MAX }
     }
 
-    /// A table with invented values, as common as in 5 against 5, which takes at most 1 GB. Only for measuring the time of a pass.
-    pub fn pretended(own: u32, enemy: u32) -> Dense {
-        let numbers = Numbers::new(own, enemy);
+    /// The same for any numbers, and with this share of values that are open.
+    pub fn invented(numbers: N, open: f64) -> Dense<N> {
         let size = (numbers.count().div_ceil(EACH) as usize).next_power_of_two().min(1 << 27);
         let mut random = Random::new(1);
-        let mut word =
-            || (0..EACH).fold(0, |w, _| w << 3 | [1, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6][random.below(14) as usize]);
+        let mut value = || {
+            let value = [1, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 6][random.below(14) as usize];
+            if open > 0.0 && random.chance(open) { 3 } else { value }
+        };
+        let mut word = || (0..EACH).fold(0, |w, _| w << 3 | value());
         let some: Vec<u64> = (0..1 << 16).map(|_| word()).collect();
         Dense { numbers, words: some.into_iter().cycle().take(size).map(AtomicU64::new).collect(), fold: size - 1 }
     }
@@ -168,10 +179,6 @@ impl Dense {
             words.iter_mut().zip(values).for_each(|(w, v)| *w.get_mut() = v);
             Ok(())
         })
-    }
-
-    pub fn at(&self, p: &Pos) -> u8 {
-        self.get(self.numbers.of(p.own, p.enemy))
     }
 }
 

@@ -11,7 +11,7 @@ stream follow 8 20000 --tables DIR                                         # doe
 ```
 
 `stream help` lists all options. DIR is a folder with the unpacked `*.eq2` files, in folders below it if you like; `--men DIR` adds one with
-tables of our own for 10 pieces and more.
+tables of our own for 10 pieces and more. Large classes lie there in parts, `7m0k.6m0k.012.eqm`; if one is missing nothing starts.
 
 ## The data are not ours
 

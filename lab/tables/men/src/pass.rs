@@ -5,7 +5,8 @@
 //! each value is final when it is written. A capture leads to fewer pieces: finished files. A man that becomes a king leaves
 //! the men: with at most `border` pieces the published tables know the position, with more it is searched `plies` moves deep.
 
-use crate::dense::Dense;
+use crate::dense::{Dense, Numbering};
+use crate::stand::Stand;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -13,7 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use stream::rules::step;
-use stream::table::INTERVALS;
+use stream::table::{INTERVALS, Table};
 use stream::{Interval, Pos, Solved, UNKNOWN};
 
 /// What answers for positions outside the class that is being built.
@@ -25,6 +26,19 @@ pub struct Known {
     pub border: u32,
     /// Moves without a capture that are searched after a man became a king.
     pub plies: u8,
+    /// Invented values in place of our files, for measuring the time of a class whose smaller ones are not there.
+    pub stand: Option<Stand>,
+}
+
+impl Known {
+    /// Where our files have a position with men only, a move and no capture.
+    #[inline(always)]
+    pub fn place(&self, p: &Pos) -> Option<(&Table, u64)> {
+        match &self.stand {
+            Some(stand) => Some(stand.place(p)),
+            None => self.ours.as_ref()?.place(p),
+        }
+    }
 }
 
 /// Counts of a pass: positions with a move and no capture, by the number of their interval.
@@ -116,7 +130,7 @@ pub fn index((low, high): Interval) -> u8 {
 
 /// The better of what is known and what a move to a position with this value gives.
 #[inline(always)]
-fn better(best: Interval, (low, high): Interval) -> Interval {
+pub(crate) fn better(best: Interval, (low, high): Interval) -> Interval {
     (best.0.max(2 - high), best.1.max(2 - low))
 }
 
@@ -160,7 +174,7 @@ fn sets(men: u32) -> Vec<Vec<u32>> {
 
 /// For some sets of enemy men, as the enemy sees them: whether the board is possible and the side to move has a move but no capture.
 #[inline(always)]
-fn calm<const N: usize>(own: u32, enemies: &[u32; N]) -> [bool; N] {
+pub(crate) fn calm<const N: usize>(own: u32, enemies: &[u32; N]) -> [bool; N] {
     std::array::from_fn(|i| {
         let enemy = enemies[i].reverse_bits();
         let empty = !(own | enemy);
@@ -177,18 +191,28 @@ pub struct Pass<'a> {
 }
 
 /// A position with its moves sorted by what they cost: values that are in the table, captures to play out, new kings.
-struct Work {
-    p: Pos,
+pub(crate) struct Work {
+    pub p: Pos,
     ready: [u64; 24],
     readies: usize,
     others: [Pos; 24],
     captures: usize,
     kings: usize,
+    /// Moves that leave the part that is being built: which of the lookups in finished parts are theirs.
+    pub outside: std::ops::Range<usize>,
+    /// Whether one of those leaves the other side without a move.
+    pub stuck: bool,
+}
+
+impl Work {
+    pub fn empty() -> Work {
+        Work { p: NOBODY, ready: [0; 24], readies: 0, others: [NOBODY; 24], captures: 0, kings: 0, outside: 0..0, stuck: false }
+    }
 }
 
 const NOBODY: Pos = Pos { own: 0, enemy: 0, kings: 0 };
 /// Positions whose moves are looked up together, so that memory answers while the next are prepared.
-const TOGETHER: usize = 16;
+pub(crate) const TOGETHER: usize = 16;
 
 impl Pass<'_> {
     /// The value of any position, or something that leads the caller to the same result: see `Cut`.
@@ -216,7 +240,7 @@ impl Pass<'_> {
                 debug_assert!(value != 0, "asked before it was known: {p:?}");
                 return INTERVALS[value as usize - 1];
             }
-            return self.known.ours.as_ref().map_or(UNKNOWN, |t| t.stored(p));
+            return self.known.place(p).map_or(UNKNOWN, |(table, number)| INTERVALS[table.value(number) as usize]);
         }
         if plies == 0 { UNKNOWN } else { self.best(p, false, plies - 1, cut) }
     }
@@ -240,7 +264,15 @@ impl Pass<'_> {
         self.best(p, false, self.known.plies, Cut::NONE)
     }
 
-    fn prepare(&self, p: Pos, table: &Dense, work: &mut Work) {
+    /// Sorts the moves of a position. `place` has the number of the position after one, or notes where else its value is.
+    #[inline(always)]
+    pub(crate) fn prepare<N: Numbering>(
+        &self,
+        p: Pos,
+        table: &Dense<N>,
+        work: &mut Work,
+        mut place: impl FnMut(&Pos) -> Option<u64>,
+    ) {
         (work.p, work.readies, work.captures, work.kings) = (p, 0, 0, 0);
         p.quiets(&mut |q| {
             if q.kings != 0 {
@@ -249,8 +281,7 @@ impl Pass<'_> {
             } else if q.has_capture() {
                 work.others[work.captures] = q;
                 work.captures += 1;
-            } else {
-                let number = table.numbers.of(q.own, q.enemy);
+            } else if let Some(number) = place(&q) {
                 table.fetch(number);
                 work.ready[work.readies] = number;
                 work.readies += 1;
@@ -259,8 +290,9 @@ impl Pass<'_> {
         });
     }
 
-    fn finish(&self, work: &Work, table: &Dense) -> Interval {
-        let mut best = (0, 0);
+    /// The value of a position, given the best of the moves that are not in `table`.
+    #[inline(always)]
+    pub(crate) fn finish<N: Numbering>(&self, work: &Work, table: &Dense<N>, mut best: Interval) -> Interval {
         for &number in &work.ready[..work.readies] {
             // 0 is a position without a move, which is lost.
             best = better(best, INTERVALS[(table.get(number) as usize).saturating_sub(1)]);
@@ -357,10 +389,10 @@ impl Pass<'_> {
         list.extend(rest.iter().filter(|&&e| calm(own, &[e])[0]).map(|e| e.reverse_bits()));
         for enemies in list.chunks(TOGETHER) {
             for (&enemy, work) in enemies.iter().zip(works.iter_mut()) {
-                self.prepare(Pos { own, enemy, kings: 0 }, next_table, work);
+                self.prepare(Pos { own, enemy, kings: 0 }, next_table, work, |q| Some(next_table.numbers.of(q.own, q.enemy)));
             }
             for work in &works[..enemies.len()] {
-                let value = index(self.finish(work, next_table));
+                let value = index(self.finish(work, next_table, (0, 0)));
                 table.set(table.numbers.of(own, work.p.enemy), if self.every == 1 { value + 1 } else { 0 });
                 tally[value as usize] += 1;
             }
@@ -376,7 +408,6 @@ struct Desk {
 
 impl Desk {
     fn new() -> Desk {
-        let empty = || Work { p: NOBODY, ready: [0; 24], readies: 0, others: [NOBODY; 24], captures: 0, kings: 0 };
-        Desk { list: Vec::new(), works: std::iter::repeat_with(empty).take(TOGETHER).collect() }
+        Desk { list: Vec::new(), works: std::iter::repeat_with(Work::empty).take(TOGETHER).collect() }
     }
 }

@@ -1,5 +1,6 @@
 //! Random positions of the tables, every position of a class with the same chance.
 
+use crate::cells::Split;
 use crate::chunk::{Chunk, Source};
 use crate::class::{Class, Drawer};
 use crate::random::{Random, Weighted};
@@ -44,7 +45,11 @@ impl Pieces {
 const TRIES: usize = 256;
 
 struct Kind<'a> {
+    class: Class,
+    /// A file with the whole class, whose numbers the drawer knows, or any part of it.
     table: &'a Table,
+    /// For a class in parts.
+    split: Option<&'a Split>,
     drawer: Drawer,
     /// Share of all positions that can be used: with a move, without a capture and with a value that is not open.
     good: f64,
@@ -66,18 +71,20 @@ impl<'a> Classes<'a> {
     ) -> Result<Classes<'a>, String> {
         let (mut kinds, mut weights) = (Vec::new(), Vec::new());
         let mut random = Random::new(1);
-        for table in solved.tables() {
-            if pieces.weights[table.class.pieces() as usize] == 0.0 {
+        for class in solved.classes() {
+            if pieces.weights[class.pieces() as usize] == 0.0 {
                 continue;
             }
-            let mut kind = Kind { table, drawer: Drawer::new(&table.class), good: 1.0 };
+            let split = solved.split(&class);
+            let Some(table) = split.map_or(solved.table(&class), |s| s.parts().next()) else { continue };
+            let mut kind = Kind { class, table, split, drawer: Drawer::new(&class), good: 1.0 };
             let (mut found, mut tried) = (0, 0);
             while tried < 8192 || tried < 1 << 20 && found == 0 {
                 kind.some(TRIES, &mut random, |_, _| found += 1);
                 tried += TRIES;
             }
             kind.good = found as f64 / tried as f64;
-            let w = if found == 0 { 0.0 } else { weight(&table.class, table.positions() as f64 * kind.good) };
+            let w = if found == 0 { 0.0 } else { weight(&class, class.parts()[25] as f64 * kind.good) };
             if w > 0.0 {
                 weights.push(w);
                 kinds.push(kind);
@@ -85,7 +92,7 @@ impl<'a> Classes<'a> {
         }
         if pieces.shares {
             for n in 2..25 {
-                let of_n: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i].table.class.pieces() == n).collect();
+                let of_n: Vec<usize> = (0..kinds.len()).filter(|&i| kinds[i].class.pieces() == n).collect();
                 let sum: f64 = of_n.iter().map(|&i| weights[i]).sum();
                 of_n.iter().for_each(|&i| weights[i] *= pieces.weights[n as usize] / sum);
             }
@@ -111,13 +118,14 @@ impl Kind<'_> {
         let mut asked = [(self.table, 0); TRIES];
         let mut n = 0;
         for i in 0..tries.div_ceil(8) {
-            let (captures, quiets) = boards.moves(i, self.table.class.x > 0);
+            let (captures, quiets) = boards.moves(i, self.class.x > 0);
             // A place without a candidate is an empty board and has no move.
             let mut good = quiets & !captures;
             while good != 0 {
                 let at = 8 * i + good.trailing_zeros() as usize;
                 good &= good - 1;
-                (found[n], asked[n].1) = (at, number[at]);
+                found[n] = at;
+                asked[n] = self.split.map_or((self.table, number[at]), |s| s.place(&boards.get(at)));
                 n += 1;
             }
         }
