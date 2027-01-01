@@ -71,7 +71,10 @@ async function realRedis() {
     const child = spawn("redis-server", ["--port", port, "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"], {stdio: "ignore"});
     name = has("redis-server", "--version"); stop = () => child.kill();
   } else if (has("docker", "image", "inspect", "-f", "{{.Id}}", "redis:7-alpine")) {
-    const id = has("docker", "run", "-d", "--rm", "--pull", "never", "--cpus", "1", "--memory", "128m", "-p", `127.0.0.1:${port}:6379`, "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no");
+    // A network of its own would be a new device on this machine. Chrome then gives up what it is loading, with ERR_NETWORK_CHANGED, and in
+    // CI check-pages.mjs runs beside this. Docker on a Mac or on Windows cannot share the network, but is not used there in CI.
+    const [network, listens] = process.platform === "linux" ? [["--network", "host"], ["--port", port, "--bind", "127.0.0.1"]] : [["-p", `127.0.0.1:${port}:6379`], []];
+    const id = has("docker", "run", "-d", "--rm", "--pull", "never", "--cpus", "1", "--memory", "128m", ...network, "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no", ...listens);
     if (!id) return null;
     name = "docker image redis:7-alpine"; stop = () => has("docker", "stop", "-t", "1", id);
   } else return null;
