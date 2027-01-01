@@ -182,6 +182,8 @@ class Estimates:
                 return engine.go(*question, **limits)
             except (RuntimeError, OSError):
                 # It ended, and would fail every question that takes it. Its process may not be gone yet, so that is not asked.
+                # Where no file or thread was left to watch the page it still runs, and nobody else would end it.
+                engine.process.kill()
                 engine = None
                 raise
             finally:

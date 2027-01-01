@@ -260,7 +260,8 @@ async function think(){
 // Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
-// Questions about moves on their way at the same time. A browser sends at most six to one host: two are left for the position and "Prove".
+// Questions about moves on their way at the same time. A browser sends at most six to one host: two are left for the position and "Prove",
+// which asks three. One of them waits beside a deeper search, see each().
 const ATONCE=4;
 // For each move of a deeper search. A question for a move with "No answer" may wait behind it in play.py, and stays under LATE. Only with two
 // engines for estimates, the fewest, it may wait for two such searches and come too late: it is asked again when the position is shown again.
@@ -417,7 +418,7 @@ function deepen(at,depth){
       if(deepens(r)){if(a.kind==="cp"&&a.depth<r.depth)r.tried=asked;else answered(r,a,asked);}
     }catch(err){
       if(deep!==mine)return;
-      // The other questions are given up too, so that the next click starts a new search and is not taken for another depth of this one.
+      // The other questions are given up too: they would hold engines, and the browser's requests, for up to 8 s beside the next search.
       say(()=>cause(err)); mine.stop.abort(); end(); return;
     }
     out.delete(r);
@@ -861,6 +862,7 @@ async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
   const stop=new AbortController(), moves=path(at), from=root;
   moving={at,stop};
+  await null;  // the question about the position goes out first: beside a deeper search the browser has room for two of the three
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
   // Also those that are asked for again: a move with "No answer" is not asked about here.
   while(!stop.signal.aborted&&!(at.replies?.every(r=>r.estimate)&&!(at.estimates&&at.replies.some(r=>r.estimate.kind==="failed"))))await wait(100);

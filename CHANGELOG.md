@@ -21,7 +21,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   22 beside "Prove" search the moves of the position on the board deeper. A move that is proved to win stands above
   the estimates when the list is sorted again. "Prove" is shown only while exploring.
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
-  18 cores the estimates and a deeper search come about three times sooner. The numbers are the same, unless a search runs out of its time.
+  18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
+  runs out of its time.
 
 ## 31 December 2026
 

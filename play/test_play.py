@@ -199,11 +199,24 @@ class PlayTests(unittest.TestCase):
 
     def test_a_page_that_hangs_up_stops_its_search(self):
         ask = self.served()
-        for engine in ({}, {'nodes': 25000}):  # that of the game, and that of the estimates
-            # `ask` hangs up at its limit. The search would go on for 20 s, and the next question of the same engine waits for it.
-            self.assertEqual(ask('/go', {'moves': [], 'ms': 20000, **engine}, 0.5), (None, None))
-            status, answer = ask('/go', {'fen': 'W:Wa1,c1:Bh8', 'moves': ['c1-d2'], 'ms': 100, **engine}, 10)
-            self.assertEqual((status, answer and answer['move']), (200, 'h8-g7'), engine)
+        # `ask` hangs up at its limit. The search would go on for 20 s, and the next question waits for the one engine of the game.
+        self.assertEqual(ask('/go', {'moves': [], 'ms': 20000}, 0.5), (None, None))
+        status, answer = ask('/go', {'fen': 'W:Wa1,c1:Bh8', 'moves': ['c1-d2'], 'ms': 100}, 10)
+        self.assertEqual((status, answer and answer['move']), (200, 'h8-g7'))
+
+    def test_a_page_that_hangs_up_stops_its_estimate(self):
+        # There are several engines for estimates, so the next question says nothing: a free one answers it while the search goes on.
+        # But a search that does not know its page ends with a move, here after 2 s, and that is sent.
+        estimates, body = play.Estimates({}, 1), json.dumps({'moves': [], 'ms': 2000, 'nodes': 25000})
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in estimates.free])
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        head = f'POST /go HTTP/1.1\r\nHost: here\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n'
+        browser.sendall((head + body).encode())
+        browser.close()
+        with mock.patch.object(play.Handler, 'answer') as answer:
+            play.Handler(page, None, mock.Mock(hosts={'here'}, rules=self.engine, estimates=estimates))
+        answer.assert_not_called()
 
     def test_a_stop_never_reaches_the_next_search(self):
         page, browser = socket.socketpair()
@@ -272,6 +285,16 @@ class PlayTests(unittest.TestCase):
         self.addCleanup(engine.process.communicate)
         self.addCleanup(engine.process.kill)
         self.assertIsNotNone(engine.process.returncode)
+
+    def test_no_more_engines_for_estimates_than_allowed(self):
+        estimates = play.Estimates({}, 2)
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in estimates.free])
+        threads = [threading.Thread(target=estimates.go, args=([], None, 200)) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertLessEqual(len(estimates.free), 2)
 
     def test_engines_for_estimates_follow_the_cores(self):
         for cores, most in ((1, 2), (3, 3), (18, 6)):

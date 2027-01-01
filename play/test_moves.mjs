@@ -314,7 +314,7 @@ assert.deepEqual(asks.slice(n), ["/go a", "/go b", "/go c"]); assert.equal(runni
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["b", 15, undefined], ["a", 18, 18], ["c", 17, 18]]);
 assert.equal(reachedDepth(d), "Time ran out: depth 17 of 18");
 // c ended at its limit below 18: the same click asks nothing again.
-n = asks.length; deepen(d, 18); await turn(); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
+n = asks.length; deepen(d, 18); await turn(); assert.equal(asks.length, n); assert.equal(running(), null); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 // A failure stops the search, says its cause once, and leaves the button to try again; the next search writes the status anew.
 on(d, {}); n = asks.length;
 deepen(d, 20); await turn();
@@ -351,7 +351,9 @@ const wide = async () => { const w = {moves: [], children: [], state: {moves: si
   on(w, Object.fromEntries(six.flatMap((m, i) => [["/state " + m, at(50 + i)], ["/go " + m, deepGo(-i, 14)]]))); await evaluate(w); return w; };
 { const w = await wide(), q = hangs(); on(w, q); n = asks.length;
   deepen(w, 16); await turn(); assert.deepEqual(asks.slice(n), ["/go f", "/go e", "/go d", "/go c"]);
-  q["/go d"].answer(deepGo(-3, 16)); await turn(); assert.deepEqual(asks.slice(n + 4), ["/go b"]);
+  // Its new estimate is the best, and is shown at once, but the moves keep their places until the end: somebody may be about to click one.
+  const before = drawn.length; q["/go d"].answer(deepGo(-99, 16)); await turn(); assert.deepEqual(asks.slice(n + 4), ["/go b"]);
+  assert.deepEqual(drawn.slice(before), ["f,e,d,c,b,a"]);
   for (const m of "abcef") q["/go " + m].answer(deepGo(0, 16)); await turn();
   assert.deepEqual(asks.slice(n + 4), ["/go b", "/go a"]); assert.equal(running(), null); assert.ok(w.replies.every(r => r.depth === 16 && r.tried === 16));
   // Another depth when only two questions are on their way: the moves that are due now make it four again.
