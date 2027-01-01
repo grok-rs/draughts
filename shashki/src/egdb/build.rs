@@ -89,33 +89,46 @@ pub fn build(dir: &Path, pieces: usize, threads: usize) -> std::io::Result<()> {
         let start = Instant::now();
         let mut bytes = Vec::new();
         let level = Level::new(n, smaller.as_ref(), &mut bytes);
-        let unfinished = path.with_extension("tmp");
-        let mut file = std::fs::File::create(&unfinished)?;
-        file.write_all(&header(n))?;
-        std::thread::scope(|scope| {
-            // The disk needs most of a minute for the largest file, so it gets
-            // every part as soon as that is solved.
-            let (parts, solved) = channel::<&[AtomicU8]>();
-            let writer = scope.spawn(move || -> std::io::Result<()> {
-                for part in solved {
-                    for piece in part.chunks(1 << 20) {
-                        file.write_all(&piece.iter().map(|b| b.load(Relaxed)).collect::<Vec<u8>>())?;
+        write_whole(&path, |unfinished| {
+            let mut file = std::fs::File::create(unfinished)?;
+            file.write_all(&header(n))?;
+            std::thread::scope(|scope| {
+                // The disk needs most of a minute for the largest file, so it gets
+                // every part as soon as that is solved.
+                let (parts, solved) = channel::<&[AtomicU8]>();
+                let writer = scope.spawn(move || -> std::io::Result<()> {
+                    for part in solved {
+                        for piece in part.chunks(1 << 20) {
+                            file.write_all(&piece.iter().map(|b| b.load(Relaxed)).collect::<Vec<u8>>())?;
+                        }
+                        file.sync_all()?;
                     }
-                    file.sync_all()?;
+                    Ok(())
+                });
+                for men in 0..=n {
+                    // If the writer has given up, its result says why.
+                    let _ = parts.send(level.solve(men, threads));
                 }
-                Ok(())
-            });
-            for men in 0..=n {
-                // If the writer has given up, its result says why.
-                let _ = parts.send(level.solve(men, threads));
-            }
-            drop(parts);
-            writer.join().expect("the writer does not panic")
+                drop(parts);
+                writer.join().expect("the writer does not panic")
+            })
         })?;
-        std::fs::rename(&unfinished, &path)?;
         println!("{n} pieces: {} positions in {:.1} s", level.bytes.len(), start.elapsed().as_secs_f64());
     }
     Ok(())
+}
+
+/// Lets `write` fill a file beside `path`, which gets that name only when it
+/// is whole. Nothing stays of a file that fails.
+fn write_whole(path: &Path, write: impl FnOnce(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    // A name of its own, because another `pack` or `build` may be writing here at the same time.
+    let unfinished = path.with_extension(format!("{}.tmp", std::process::id()));
+    let written = write(&unfinished).and_then(|()| std::fs::rename(&unfinished, path));
+    if written.is_err() {
+        // Why writing failed matters more than a file that cannot be removed.
+        let _ = std::fs::remove_file(&unfinished);
+    }
+    written
 }
 
 /// Packs the raw file of `pieces` pieces into a file beside it, and reads
@@ -130,22 +143,16 @@ fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
     }
     let values = &raw.bytes()[HEADER..];
     let path = packed_name(dir, pieces);
-    // A name of its own, because another `pack` or a `build` may be writing here at the same time.
-    let unfinished = path.with_extension(format!("{}.tmp", std::process::id()));
-    let packed = packed::write(values, pieces, &unfinished).and_then(|()| {
-        let written = Packed::open(&unfinished, pieces, values.len())?;
+    write_whole(&path, |unfinished| {
+        packed::write(values, pieces, unfinished)?;
+        let written = Packed::open(unfinished, pieces, values.len())?;
         // A damaged index would end the program in `get`, and the file would stay.
         written.check()?;
-        if let Some(at) = (0..values.len()).find(|&i| written.get(i) != values[i]) {
-            return Err(std::io::Error::other(format!("position {at} reads back differently")));
+        match (0..values.len()).find(|&i| written.get(i) != values[i]) {
+            Some(at) => Err(std::io::Error::other(format!("position {at} reads back differently"))),
+            None => Ok(()),
         }
-        std::fs::rename(&unfinished, &path)
-    });
-    if packed.is_err() {
-        // Why packing failed matters more than a file that cannot be removed.
-        let _ = std::fs::remove_file(&unfinished);
-    }
-    packed?;
+    })?;
     let bytes = std::fs::metadata(&path)?.len();
     println!("{pieces} pieces: {} positions in {bytes} bytes, {:.1} s", values.len(), start.elapsed().as_secs_f64());
     Ok(())
@@ -581,8 +588,31 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_fails_half_way_does_not_stay() {
+        let dir = std::env::temp_dir().join(format!("shashki-half-a-table-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let failed = write_whole(&file_name(&dir, 2), |unfinished| {
+            std::fs::write(unfinished, "half")?;
+            Err(std::io::Error::other("the disk is full"))
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "the disk is full");
+        // It fails if anything is left in the directory.
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
     fn packed_tables_answer_like_raw_ones() {
         let dir = std::env::temp_dir().join(format!("shashki-packed-tables-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        // What somebody else is writing is left alone.
+        let other = dir.join("4.tmp");
+        std::fs::write(&other, "other").unwrap();
+        // Only a name with the process id keeps two programs apart, so a directory in its place has to stop this one.
+        let own = dir.join(format!("4.{}.tmp", std::process::id()));
+        std::fs::create_dir(&own).unwrap();
+        assert!(build(&dir, 4, 2).is_err());
+        assert!(!file_name(&dir, 4).exists());
+        std::fs::remove_dir(&own).unwrap();
         build(&dir, 4, 2).unwrap();
         let fens = ["W:WKc1,Kg1:BKa1", "B:WKh8:Bb2", "W:Wa1:Bb2,c3:30", "B:Wc1,e3:Bd6,Kh8", "W:WKa1,Kc1:Bf6,h6"];
         let answers = |tables: &Tables| fens.map(|fen| tables.outcome(&fen.parse().unwrap()).unwrap());
@@ -592,14 +622,10 @@ mod tests {
         std::fs::write(file_name(&dir, 4), &whole[..whole.len() - 1]).unwrap();
         assert!(pack(&dir, 4).is_err());
         std::fs::write(file_name(&dir, 4), &whole).unwrap();
-        // Nothing stays of a file that cannot get its name, and what somebody else is writing is left alone.
-        let other = dir.join("4.tmp");
-        std::fs::write(&other, "other").unwrap();
+        // Nothing stays of a file that cannot get its name.
         std::fs::create_dir(packed_name(&dir, 4)).unwrap();
         assert!(pack(&dir, 4).is_err());
         std::fs::remove_dir(packed_name(&dir, 4)).unwrap();
-        // Only a name with the process id keeps two packs apart, so a directory in its place has to stop this one.
-        let own = dir.join(format!("4.{}.tmp", std::process::id()));
         std::fs::create_dir(&own).unwrap();
         assert!(pack(&dir, 4).is_err());
         std::fs::remove_dir(&own).unwrap();

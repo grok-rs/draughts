@@ -20,8 +20,8 @@ target/release/shashki tables probe W:WKa1,c3,e3,g3:Bb8,d8,f8 --tables db
 
 The first line builds the smaller sizes too, if they are missing. It needs 38 GB of memory and 4 minutes. The second packs
 this size only, in 5 minutes, and deletes the raw file of 37 GB only if that worked; until then 50 GB of disk are in use, and
-`db/7.pak` has 10 GB. If packing is killed, a file like `db/7.1234.tmp` stays and can be deleted. The last line answers "Win(1)"; without seven
-pieces it says "the tables do not cover this position".
+`db/7.pak` has 10 GB. If building or packing is killed, a file like `db/7.1234.tmp` stays and can be deleted. The last line
+answers "Win(1)"; without seven pieces it says "the tables do not cover this position".
 
 Tables are a tool for tests and training. A released engine does not need them: its network plays the endings.
 
