@@ -248,9 +248,10 @@ class PlayTests(unittest.TestCase):
         cut, whole = depth(0), depth(10000)
         self.assertLess(cut, whole)
         self.assertLess(whole, 60)
-        # "Deeper" asks for more nodes, and gets them.
+        # "Deeper" asks for more nodes, and gets them. The 25000 of an estimate only choose the engine.
         ask = self.served()
-        self.assertEqual(ask('/go', {'fen': 'W:WKa1:BKh6', 'moves': [], 'ms': 10000, 'depth': 60, 'nodes': 10**9}, 20)[1]['depth'], 60)
+        for nodes, reached in ((10**9, 60), (25000, whole)):
+            self.assertEqual(ask('/go', {'fen': 'W:WKa1:BKh6', 'moves': [], 'ms': 10000, 'depth': 60, 'nodes': nodes}, 20)[1]['depth'], reached)
 
     @unittest.skipUnless((SHASHKI/'nets/champion-endings.bin').is_file(), 'needs the networks of champion 6')
     def test_an_estimate_of_a_single_move_has_its_depth(self):

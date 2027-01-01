@@ -33,18 +33,20 @@ the moves of a position do not fit. On a phone held upright the board and the bu
 above the list. A forced win or loss is given in plies, moves of either side,
 counting the move itself: it takes at most that many. A win known only from the endgame tables has no such count and reads
 *Wins* or *Loses*. Pointing at a move with the mouse draws an arrow along it on the board, and with `play.py` also shows
-the line that the search expects after it. *Delete from here* removes a move and all that follows it.
+the line that the search expects after it. With `play.py`, *Baseline depth* sets how deep the moves are searched, 14 or 16
+plies, and *Deeper* searches the moves of the position on the board again, to 16, 18, 20 or 22 plies, for up to 8 seconds
+each. *Delete from here* removes a move and all that follows it.
 
 Loading the page again keeps the game in its tab: the moves and notes, the place in it, the side below and who plays, and the
 computer goes on if it was its turn. *New game* forgets it. Exploring is off then, and of several games in a file only the
 open one stays.
 
-*Prove* asks [`prove`](../puzzles/README.md) about the position on the board for up to 10 seconds: a win or a loss from
-the endgame tables or from a search that ends on them, or a draw that is proved and checked. While exploring it does the
-same for every move not already shown as a win or a loss, for up to 3 seconds each, until the position is left: ✓ marks
-a draw that is proved and checked, ? a move not settled in that time. Of the game before, only the plies without a
-capture or a man's move are counted, and no other drawing rule. It needs `cd puzzles && cargo build --release` and the
-endgame tables, and is not on the website.
+*Prove*, shown while exploring, asks [`prove`](../puzzles/README.md) about the position on the board for up to 10
+seconds: a win or a loss from the endgame tables or from a search that ends on them, or a draw that is proved and
+checked. It does the same for every move not already shown as a win or a loss, for up to 3 seconds each, until the
+position is left: ✓ marks a draw that is proved and checked, ? a move not settled in that time. Of the game before, only
+the plies without a capture or a man's move are counted, and no other drawing rule. It needs `cd puzzles && cargo build
+--release` and the endgame tables, and is not on the website.
 `node play/test_moves.mjs` tests the estimates and the proofs of the moves.
 
 If a player's only move is a capture it is made without a click, unless *Capture automatically* is off or somebody is
@@ -227,7 +229,7 @@ more: 3.2 million nodes with up to five, 1.6 million with six or seven. With 500
 `EndWeaker` false, see [shashki](../shashki/README.md)) searches for a sacrifice that was missed. *Explore moves* asks once for
 a position: 150,000 nodes go to the position itself, fewer if its best move is clear and up to 330,000 if it is not, and then
 10,000 to each of the moves, with the option `analysis`, which finds sacrifices sooner. `play.py` is asked move by move, and
-searches each to depth 14, or to a million nodes or 1.5 seconds if they come first. The local proof checker
+searches each to the baseline depth, or to a million nodes or 1.5 seconds if they come first. The local proof checker
 is excluded. Late-game moves can differ from the table-assisted engine. With up to five pieces a second network says how long a win
 takes, for the side that wins and the one that loses. With more, the side that is winning goes by that network only at
 500,000 nodes, and else by principles (`shashki/src/eval/endgame.rs`, the `Endgame` option): three or more kings

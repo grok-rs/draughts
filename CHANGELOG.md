@@ -15,6 +15,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   champion 6.1 without it.
 - **Board:** with `play.py`, a thought that is given up, by *New game*, *Pause*, going back or in any other way, is stopped. Before, the
   computer's next move waited for its end: a move of 1 s took 6.5 s when a thought of 6 s had been given up after half a second (#163).
+- **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
+  22 beside "Prove" search the moves of the position on the board deeper. A move that is proved to win stands above
+  the estimates when the list is sorted again. "Prove" is shown only while exploring.
 
 ## 31 December 2026
 
@@ -38,9 +41,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, every estimate is a search up to 14 half-moves deep, so the same position gets the same numbers each
   time. Where that takes more than a million positions, as with several kings, or more than 1.5 s, it stops earlier. Before, it was
   what 150 ms found.
-- **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
-  22 beside "Prove" search the moves of the position on the board deeper. A proved win keeps its place when the list is sorted.
-  "Prove" is shown only while exploring.
 
 ## 30 December 2026
 
