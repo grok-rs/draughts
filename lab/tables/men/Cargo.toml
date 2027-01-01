@@ -1,0 +1,20 @@
+[package]
+name = "men"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Tables of positions with men only for 10 pieces and more, built on top of the solved endgame tables of arXiv 2612.47009"
+license = "MIT"
+
+[dependencies]
+stream = { path = "../stream" }
+
+[lints.rust]
+unsafe_code = "deny"  # two instructions in dense.rs
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"
