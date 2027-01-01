@@ -380,7 +380,22 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
   };
   const bot = id => { const found = bots.bots.find(b => b.id === id) ?? no("There is no such bot."); return {id: found.id, name: found.name, bot: true}; };
   const resting = used => (used ?? 0) >= botHours * 60 * MINUTE;
-  async function awake() { if (resting(parse((await store.read([month(now())]))[0]))) no("The bots have worked enough this month. They are back on the first of the next.", 409); }
+  const worked = async () => parse((await store.read([month(now())]))[0]);
+  async function awake() {
+    const used = await worked();
+    if (resting(used)) no("The bots have worked enough this month. They are back on the first of the next.", 409);
+    return used;
+  }
+  // A game in which a bot thinks for two seconds takes as much of the month as ten others and more. So after half of the month's hours
+  // every new game goes on at the usual time, and nobody can take the bots away from all others with a few long games.
+  const hurried = used => (used ?? 0) >= botHours * 30 * MINUTE;
+  // The seconds that these bots are asked to think for a move, null for their usual time.
+  function patience(time, used, ...ids) {
+    if (time !== null && !bots.times.includes(time)) no("This thinking time is not on offer.");
+    if (time === null || ids.every(id => bots.bots.find(b => b.id === id).quick)) return null;
+    if (hurried(used)) no("The bots have thought a lot this month. Until the first of the next they take their usual time.", 409);
+    return time;
+  }
 
   // Makes a move that is known to be possible. A bot pays with the time it searched, not with the time until somebody asked it.
   async function play(t, room, move, searched) {
@@ -481,9 +496,9 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
       if (room.state === "open") await finish(t, room, null, "closed");
       return room;
     }),
-    async bot({bot: id, ...rest}, me) {
+    async bot({bot: id, think = null, ...rest}, me) {
       const want = wishes({...rest, private: false}), opponent = bot(id);
-      await awake();
+      want.think = patience(think, await awake(), id);
       const room = await change(async t => {
         await t.get("hall", playerKey(me.id), "from:" + me.from);
         await limit(t, me);
@@ -493,9 +508,9 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
       });
       return at(me, room);
     },
-    async exhibition({white, black, start = "random"}, me) {
+    async exhibition({white, black, start = "random", think = null}, me) {
       const want = wishes({start}), sides = {white: bot(white), black: bot(black)};
-      await awake();
+      want.think = patience(think, await awake(), white, black);
       return change(async t => {
         const hall = await hallOf(t), [old] = hall.show ? await t.get(roomKey(hall.show)) : [];
         if (old?.state === "playing" && now() - old.changed < MINUTE) no("Two bots are playing already. You can watch them.", 409, {code: old.code});
@@ -552,21 +567,21 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
     },
     async think({code}) {
       let work;
-      const used = parse((await store.read([month(now())]))[0]);
+      const used = await worked();
       const room = await change(async t => {
         const room = await need(t, code), who = room.state === "playing" && room[seat(turn(room))];
         work = null;
         if (!who?.bot || room.busy > now() || room.show && now() < room.turnAt - LAG + SHOW) return room;
         if (resting(used)) await finish(t, room, null, "the bots have worked enough this month");
         else {
-          work = {bot: who.id, count: room.moves.length};
+          work = {bot: who.id, count: room.moves.length, think: room.want.think ?? null};
           room.busy = now() + SEARCH;
           saveRoom(t, room, true);
         }
         return room;
       });
       if (!work) return room;
-      const {move, ms} = await bots.think(work.bot, room.start, room.moves);
+      const {move, ms} = await bots.think(work.bot, room.start, room.moves, work.think);
       await store.add(month(now()), Math.max(1, ms), 40 * DAY / 1000);
       return change(async t => {
         const room = await need(t, code);
@@ -588,7 +603,8 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
         for (const [side, {id}] of people(room)) again[seat(other(side))] = person(id, await playerOf(t, id));
         // The same opening with the sides changed, and after that pair another one.
         const same = room.want.start !== "random" || room.pair === 1;
-        const next = await open(t, again, room.want, {near: room.near, from: {[other(side)]: me.from}, ...(same && {start: room.start, startName: room.startName, pair: room.pair + 1})});
+        const want = room.want.think && hurried(await worked()) ? {...room.want, think: null} : room.want;
+        const next = await open(t, again, want, {near: room.near, from: {[other(side)]: me.from}, ...(same && {start: room.start, startName: room.startName, pair: room.pair + 1})});
         room.rematch.code = next.code;
       }
       saveRoom(t, room);
@@ -631,9 +647,9 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
     return {code, state, white, black, clock, startName, private: hidden, rated, created, count: room.moves.length, watchers: watchers(room, here), fen, last, ...(show && {show})};
   };
   const view = (room, here) => {
-    const {code, v, state, white, black, start, startName, moves, fen, legal, last, clock, left, turnAt, result, why, offer, rematch, private: hidden, rated, unrated, gain, created, ended, show} = room;
+    const {code, v, state, white, black, start, startName, moves, fen, legal, last, clock, left, turnAt, result, why, offer, rematch, private: hidden, rated, unrated, gain, created, ended, show, want} = room;
     return {code, v, state, white, black, start, startName, moves, fen, legal, last, clock, left, turnAt, due: due(room), now: now(), result, why, offer,
-      seen: {W: seen(room, "W", here), B: seen(room, "B", here)}, watchers: watchers(room, here), rematch, private: hidden, rated, unrated, gain, created, ended, show};
+      seen: {W: seen(room, "W", here), B: seen(room, "B", here)}, watchers: watchers(room, here), rematch, private: hidden, rated, unrated, gain, created, ended, show, think: want.think ?? null};
   };
 
   return {
@@ -689,7 +705,7 @@ export function online({store: raw, rules, openings, bots, now = Date.now, botHo
         now: now(), online: {count: players.length, players: players.slice(0, 50).map(([id, {name, where, code}]) => ({id, name, status: where, ...(watchable.has(code) && {code})}))},
         open: rooms.filter(room => room.state === "open").map(room => summary(room, here)), live: live.slice(0, 30).map(room => summary(room, here)), recent: hall.recent,
         top: hall.top.slice(0, 20), totals: {games, people: persons, today: last === day(now()) ? today : 0},
-        bots: bots.bots.map(({id, name, about}) => ({id, name, about, won: 0, drawn: 0, lost: 0, ...hall.bots[id]})), botsResting: resting(parse(used)),
+        bots: bots.bots.map(({id, name, about, quick}) => ({id, name, about, ...(quick && {quick}), won: 0, drawn: 0, lost: 0, ...hall.bots[id]})), botsResting: resting(parse(used)), botsHurried: hurried(parse(used)),
       };
     }),
     // Every request that reaches a function, before anything is read. Most looks are answered by the CDN.

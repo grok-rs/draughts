@@ -446,6 +446,7 @@ jobs:
       - name: The engine, the provers and four-piece tables
         run: |
           cp shashki/nets/web-champion.bin shashki/nets/champion.bin
+          cp shashki/nets/web-endings.bin shashki/nets/champion-endings.bin
           (cd shashki && cargo build --release --locked --bins --example survive)
           (cd puzzles && cargo build --release --locked)
           (cd proofs && lake build cert)

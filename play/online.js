@@ -380,8 +380,8 @@ function openLobby() {
     if (start === "pick" && !field("create", "opening").value) throw Object.assign(new Error(T("The openings are still loading.")), {told: true});
     return act("create", {side, clock, start: start === "pick" ? +field("create", "opening").value : start, private: !!hidden});
   });
-  begin("bot", ({bot, side, clock, start}) => act("bot", {bot, side, clock, start}));
-  begin("show", ({white, black}) => act("exhibition", {white, black}).catch(err => {
+  begin("bot", ({bot, side, clock, start, think}) => act("bot", {bot, side, clock, start, think: +think || null}));
+  begin("show", ({white, black, think}) => act("exhibition", {white, black, think: +think || null}).catch(err => {
     if (!err.code) throw err;
     tell(err.message); return {code: err.code};  // two others play already
   }));
@@ -393,7 +393,7 @@ function openLobby() {
     catch { tell(T("The openings could not be loaded.")); first.value = "classic"; openings.parentElement.hidden = true; }
   };
   first.onchange();
-  field("bot", "bot").onchange = aboutBot;
+  field("bot", "bot").onchange = field("show", "white").onchange = field("show", "black").onchange = aboutBot;
   if (/^#(bot|create)$/.test(location.hash)) $(location.hash.slice(1)).open = true;
   for (const button of main.querySelectorAll(".jump")) button.onclick = () => {
     const goal = $(button.value).closest("section").querySelector("h2");
@@ -437,6 +437,13 @@ function hint() {
 function aboutBot() {
   const b = hall?.bots.find(b => b.id === $("bot").querySelector("select").value);
   if (!b) return;
+  const late = "The bots have thought a lot this month. Until the first of the next they take their usual time.";
+  for (const [id, ...names] of [["bot", "bot"], ["show", "white", "black"]]) {
+    const {elements} = $(id).querySelector("form"), {think} = elements;
+    think.parentElement.hidden = names.every(name => hall.bots.find(b => b.id === elements[name].value)?.quick);
+    think.disabled = hall.botsHurried; think.title = hall.botsHurried ? T(late) : "";
+    if (hall.botsHurried) think.value = "";
+  }
   const games = b.won + b.drawn + b.lost;
   put($("bot").querySelector(".about"), hall.botsResting ? T("The bots have played a lot and rest until next month.") : T(b.about) + (games ? " " + T("Against people: {results}.", {results: tally(b)}) : ""));
 }
@@ -455,7 +462,7 @@ function drawLobby() {
     T("Nobody is here yet. Play five rated games, and you are."));
   put($("totals"), (totals.games ? T("{n} {n|game|games} by {players} {players|player|players}, {today} today, private ones too.", {n: totals.games, players: totals.people, today: totals.today}) + " " : "")
     + T("A game counts for the rating as soon as both have moved, if the room was open to everybody. Five a day count with the same person, and none between two at the same internet address."));
-  const list = JSON.stringify([hall.bots, hall.botsResting]);
+  const list = JSON.stringify([hall.bots, hall.botsResting, hall.botsHurried]);
   if (bots !== list) {
     const old = JSON.parse(recall("bot") || "{}"), pair = JSON.parse(recall("show") || "{}"), first = !bots;
     for (const [id, name, usual] of [["bot", "bot", old.bot || "learner"], ["show", "white", pair.white || hall.bots.at(-1)?.id], ["show", "black", pair.black || hall.bots.at(-2)?.id]]) {
@@ -750,7 +757,7 @@ function draw() {
   $("status").className = state === "finished" && mine && room.result && room.result !== "Draw" ? won === mine ? "good" : "bad" : "";
   put($("title"), state === "open" ? T("Room {code}", {code}) : names);
   entitle(state === "open" ? mine ? T("Waiting… · Russian draughts") : T("{name} invites you · Russian draughts", {name: named(host)}) : my ? T("● Your move · {name}", {name: named(foe())}) : state === "finished" ? `${say} ${names}` : names);
-  put($("about"), [state === "open" && !mine && T(room.white ? "You get Black" : "You get White"), paceInWords(room.clock), room.startName === "Classical" ? T("classical start") : begun(room),
+  put($("about"), [state === "open" && !mine && T(room.white ? "You get Black" : "You get White"), paceInWords(room.clock), room.think && T(twoBots(room) ? "the bots think for about {n} s a move" : "the bot thinks for about {n} s a move", {n: room.think}), room.startName === "Classical" ? T("classical start") : begun(room),
     T((room.rated ? "rated" : room.private ? UNRATED.private : UNRATED[room.unrated]) || "")].filter(Boolean).join(" · "));
   main.classList.toggle("unbegun", state === "open"); $("sound").parentElement.hidden = !mine;
   const until = state === "open" && new Date(room.due).toLocaleString(LOCALES[lang], {...(lang === "en" ? {weekday: "short"} : {day: "numeric", month: "long"}), hour: "2-digit", minute: "2-digit"});

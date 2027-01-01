@@ -68,7 +68,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.chdir(SITE);
   const {handler, engine} = await import("./target/site/api/online.mjs"), {memoryStore} = await import("./target/site/private/store.mjs");
   const {online} = await import("./target/site/private/rooms.mjs"), {game} = await import("./target/site/api/game.mjs");
-  const port = +process.argv[2] || 8080, any = {bots: engine.bots.bots, think: async (id, fen, moves) => {
+  const port = +process.argv[2] || 8080, any = {...engine.bots, think: async (id, fen, moves) => {
     const {moves: legal} = game("state", {fen, moves});
     return {move: legal[Math.floor(Math.random() * legal.length)], ms: 1};
   }};

@@ -81,6 +81,38 @@ def test_no_turn_of_a_match_repeats_openings(tmp_path, monkeypatch):
     assert turns == {25_000: [(1000, 0), (1000, 500), (1000, 1000)], 100_000: [(1001, 0), (1001, 500)]}
 
 
+def test_only_the_first_engine_of_a_match_gets_the_new_options(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import netmatch
+
+    asked = []
+
+    class Programs:
+        shashki = "shashki"
+
+        def _run(self, command):
+            asked.append([str(word) for word in command])
+            Path(asked[-1][asked[-1].index("--out") + 1]).touch() if "--out" in asked[-1] else None
+            return "final: pairs [0, 0, 500, 0, 0]"
+
+    monkeypatch.setattr(netmatch, "build", lambda work: Programs())
+    a = SimpleNamespace(plan="look", nets=tmp_path, out=tmp_path, work=tmp_path, games=1000, hours=1, part="1/1", starts="wins.jsonl")
+    (tmp_path / "champion6.1.bin").touch()
+    with pytest.raises(SystemExit, match="no network for endings"):
+        netmatch.run(a)
+    (tmp_path / "champion6.1-endings.bin").touch()
+    netmatch.run(a)
+    given = lambda words, option: [words[i + 1] for i, word in enumerate(words) if word == option]
+    old = ["Hash=4", f"Champion={tmp_path}/champion6.1.bin"]
+    assert all(given(words, "--option1") == [*old, "EndWeaker=false", "second_look=25"] and given(words, "--option2") == old for words in asked)
+    fair = [words for words in asked if "--flying" in words]
+    assert [given(words, "--skip") for words in fair] == [["0"], ["500"], ["1000"], ["1500"], ["2000"], ["2500"]]
+    assert all(Path(*given(words, "--table")).exists() for words in fair)
+    assert [given(words, "--table") + given(words, "--games") for words in asked if words not in fair] == [["wins.jsonl", "128"]]
+    assert set(json.loads((tmp_path / "matches.json").read_text())) == {f"champion6.1 - champion6.1, nodes 500000, {x}" for x in ("openings", "hidden wins")}
+
+
 # Storage.
 
 
