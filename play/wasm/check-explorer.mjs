@@ -136,19 +136,21 @@ for (const query of ["?table=16", "?table=16&slices"]) {
 console.log("Passed a game: rounds from the last position to the first, a reader between them, and one move more.");
 
 // The numbers are those of the page for playing: it shows score / 100, and so does the analysis.
+// Each position has a worker of its own: a search goes on until the next question is heard, and what it leaves in the table would change
+// the next numbers, by as much as the computer is busy.
 {
-  const {game} = await import(new URL("target/site/api/game.mjs", import.meta.url)), {ask, until} = worker("?table=16");
+  const {game} = await import(new URL("target/site/api/game.mjs", import.meta.url));
   for (const [id, fen, moves] of [[1, "W:Wa1,c1,e1,g1,b2,d2,f2,h2,a3,c3,e3,g3:Bb6,d6,f6,h6,a7,c7,e7,g7,b8,d8,f8,h8", ["c3-d4", "b6-a5"]], [2, "B:Wa3,c3,d2,e3,f2,g3,h4,e1,g1:Ba5,b6,c5,d6,f6,h6,e7,g7,f8", []], [3, BOYKO.fen, GAME.moves.slice(0, 9)]]) {
-    const played = game("go", {fen, moves, nodes: 500000});
+    const {ask, until} = worker("?table=16"), played = game("go", {fen, moves, nodes: 500000});
     ask({type: "analyse", id, fen, moves, lines: 3});
     let same;
     await until("the same depth", isInfo(id, m => same ??= m.past.find(p => p.depth === played.depth)));
+    ask({type: "stop"});
     const line = same.all.find(v => v.move === played.move);
     console.log(`  ${id}: the page ${played.move} ${played.kind} ${played.score} at depth ${played.depth}, the analysis ${line.kind} ${line.score} at depth ${line.depth}`);
     assert.equal(line.kind, played.kind);
     assert.ok(Math.abs(line.score - played.score) <= 40, JSON.stringify([played, line]));
   }
-  ask({type: "stop"});
 }
 
 // Files that are missing are said, and asked for again with the next question.
