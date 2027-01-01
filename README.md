@@ -368,8 +368,15 @@ endgame tables, with champion 6 as it was before the work on won endings:
 | Kallisto 4 | 2008 | **+94 ± 20** |
 | KestoG 1.4 | 2007 | **+111 ± 23** |
 
-It used less time than they did. But both are old. Strong engines of today, such as Edeon or Tornado, are out of reach for now: they are sold, or we know no way
-to drive them from another program. A next opponent could be Skifi 0.39, first in the championship of 2019.
+It used less time than they did. But both are old.
+
+**EdeonAI, a strong engine of today, is better.** It is sold, and mglaezer [played champion 6.1 against a copy of their own](https://github.com/grok-rs/draughts/issues/167).
+With about 0.3 s a move, one core and tables up to seven pieces for both, EdeonAI was about 10 Elo ahead (95% range 4 to 16, 650 games). These
+games began from uneven positions, so that there was something to win: 80 other games, from level openings, were all draws. We have not
+repeated the match.
+
+Other strong engines, such as Tornado, are out of reach for now: they are sold, or we know no way to drive them from another program. A next
+opponent could be Skifi 0.39, first in the championship of 2019.
 
 ## What failed
 
