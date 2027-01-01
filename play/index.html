@@ -823,8 +823,9 @@ $("players").onchange=$("side").onchange=e=>{
   exploring=false; auto=true; show(node);
 };
 document.addEventListener("keydown",e=>{
-  // The baseline keeps the focus after a choice, and who chose it goes on through the game. On Linux the keys would choose another one.
-  if(editing||e.altKey||e.ctrlKey||e.metaKey||e.target!==$("depth")&&e.target.matches("select,input,textarea,summary"))return;
+  // The baseline keeps the focus after a choice, and who chose it goes on through the game. On some systems left and right would choose another one.
+  const on=e.target===$("depth")&&["ArrowLeft","ArrowRight"].includes(e.key);
+  if(editing||e.altKey||e.ctrlKey||e.metaKey||!on&&e.target.matches("select,input,textarea,summary"))return;
   const way={ArrowLeft:"back",ArrowRight:"ahead",Home:"begin",End:"end"}[e.key];
   if(!way)return;
   e.preventDefault(); $(way).click();
