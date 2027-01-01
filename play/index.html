@@ -260,7 +260,11 @@ async function think(){
 // Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
-// For each move of a deeper search. Four questions of 1.5 s for moves with "No answer" may wait behind it, and stay under LATE.
+// Questions about moves on their way at the same time. A browser sends at most six to one host: two are left for the position and "Prove",
+// which asks three. One of them waits beside a deeper search, see each().
+const ATONCE=4;
+// For each move of a deeper search. A question for a move with "No answer" may wait behind it in play.py, and stays under LATE. Only with two
+// engines for estimates, the fewest, it may wait for two such searches and come too late: it is asked again when the position is shown again.
 const DEEP=8000;
 // Explore gives a position its `replies`: one {move, state, estimate, proof, line, button, depth, tried} for each possible move.
 // `depth` is how deep the search behind the estimate went, `tried` the depth that a deeper search was asked for.
@@ -352,7 +356,7 @@ function evaluate(at,again){
             // A depth means the same on every computer, and with champion 6 and few kings the baseline of 14 takes about as long as the 150 ms
             // before it. The time is only a limit, for a slow computer: eight questions, four of the position just left and four of this
             // one, each within it, stay under LATE. play.py also stops at a million nodes. To depth 14 hardly any position but one with
-            // several kings needs them, to 16 a move in many ordinary positions. 25000 is not a limit here: it makes play.py take its second engine, so that the question does not wait for the
+            // several kings needs them, to 16 a move in many ordinary positions. 25000 is not a limit here: it makes play.py take an engine for estimates, so that the question does not wait for the
             // thought about a move. The website never asks this, see TOGETHER.
             const a=await ask("/go",{...about,ms:1500,depth:+$("depth").value,nodes:25000},within(LATE));
             if(unanswered(r))answered(r,a);
@@ -375,12 +379,12 @@ function evaluate(at,again){
       if(node===at&&at.estimates===own)replies();
     };
     // Whatever goes wrong, the position can be asked about again.
-    try{await (TOGETHER?together():Promise.all(Array.from({length:4},work)));}finally{if(at.estimates===own)at.estimates=null;}
+    try{await (TOGETHER?together():Promise.all(Array.from({length:ATONCE},work)));}finally{if(at.estimates===own)at.estimates=null;}
   })();
   return own;
 }
-// A deeper search of the moves of one position, one after another: the engine answers one question at a time anyway.
-// `deep` is nothing, or {at, depth, stop} while it runs. show() of another position and left() stop it.
+// A deeper search of the moves of one position, ATONCE at a time like the first estimates: play.py has several engines for them.
+// `deep` is nothing, or {at, depth, stop, more} while it runs. show() of another position and left() stop it.
 let deep=null;
 // Only an estimate in men is searched again, also beside "?" and while a proof is looked for.
 const deepens=r=>r.estimate?.kind==="cp"&&!settles(proofOf(r));
@@ -394,27 +398,35 @@ const reachedDepth=at=>{
   const of={n:low===high?""+low:low+"–"+high,m:Math.max(...moves.map(asked))};
   return cut.length?T("Time ran out: depth {n} of {m}",of):T("Depth {n} of {m}",of);
 };
-async function deepen(at,depth){
-  // Another depth changes the search that runs, and no second one starts. The question on its way is not given up: its answer is
-  // kept, and due() takes the move again only if the new depth is more.
-  if(deep?.at===at){deep.depth=depth;replies();return;}
+function deepen(at,depth){
+  // Another depth changes the search that runs, and no second one starts. The questions on their way are not given up: their answers
+  // are kept, and due() takes a move again only if the new depth is more. More moves may be due at the new depth than are on the way.
+  if(deep?.at===at){deep.depth=depth;deep.more();replies();return;}
   if(!due(at,depth).length)return;
-  const mine=deep={at,depth,stop:new AbortController()}, moves=path(at), from=root;
-  render();  // writes the status line anew: the failure of a search before may stand there
-  // A move may be settled, and the depth changed, while the others are searched.
-  for(let r;r=due(at,mine.depth)[0];){
+  const moves=path(at), from=root, out=new Set(), next=()=>due(at,mine.depth).find(r=>!out.has(r));
+  const mine=deep={at,depth,stop:new AbortController(),more(){for(let r;out.size<ATONCE&&(r=next());)search(r);}};
+  const end=()=>{deep=null;arrange(at);replies();};
+  const search=async r=>{
     const asked=mine.depth;
+    out.add(r);
     try{
-      // `nodes` sends the question to the engine for estimates in play.py. So many that only DEEP ends the search: 22 plies take up to nine
-      // million, and the million of an estimate would end it at 18.
+      // `nodes` sends the question to the engines for estimates in play.py. So many that only DEEP ends the search: 22 plies take up to
+      // nine million, and the million of an estimate would end it at 18.
       const a=await ask("/go",{fen:from,moves:[...moves,r.move],ms:DEEP,depth:asked,nodes:1e9},mine.stop.signal);
       if(deep!==mine)return;
-      // On a busy computer 8 s can end before the depth that the move already has.
+      // A move may be settled while it is searched. On a busy computer 8 s can end before the depth that the move already has.
       if(deepens(r)){if(a.kind==="cp"&&a.depth<r.depth)r.tried=asked;else answered(r,a,asked);}
-    }catch(err){if(deep!==mine)return;say(()=>cause(err));break;}
-    replies();
-  }
-  deep=null; arrange(at); replies();
+    }catch(err){
+      if(deep!==mine)return;
+      // The other questions are given up too: they would hold engines, and the browser's requests, for up to 8 s beside the next search.
+      say(()=>cause(err)); mine.stop.abort(); end(); return;
+    }
+    out.delete(r);
+    mine.more();
+    if(out.size)replies();else end();
+  };
+  render();  // writes the status line anew: the failure of a search before may stand there
+  mine.more();
 }
 // Fixed, and apart from "Engine thinks": a quicker proof must not make the computer play weaker.
 const PROOF=10000, EACH=3000;
@@ -842,7 +854,7 @@ const told=(at,proof)=>{
 // Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
 // The question about the position itself goes on: its answer stays with it.
 // The estimates of its moves are forgotten, not stopped: what is on its way is still written, and coming back asks for the rest at once.
-// A deeper search of its moves is stopped: nobody looks at it, and it holds the engine for estimates.
+// A deeper search of its moves is stopped: nobody looks at it, and it holds engines for estimates.
 function left(){
   if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}
   if(evaluated&&!(node===evaluated&&exploring)){evaluated.estimates=null;evaluated=null;}
@@ -852,6 +864,7 @@ async function each(at){
   // The root is kept: another game may be opened before the page hangs up.
   const stop=new AbortController(), moves=path(at), from=root;
   moving={at,stop};
+  await null;  // the question about the position goes out first: beside a deeper search the browser has room for two of the three
   // The estimates come first: a move that the search decides is not asked about, and the others keep theirs beside the mark.
   // Also those that are asked for again: a move with "No answer" is not asked about here.
   while(!stop.signal.aborted&&!(at.replies?.every(r=>r.estimate)&&!(at.estimates&&at.replies.some(r=>r.estimate.kind==="failed"))))await wait(100);

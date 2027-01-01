@@ -71,10 +71,16 @@ class Engine:
         self.process = subprocess.Popen(
             [SHASHKI / "target/release/shashki"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
         )
-        for name, value in options.items():
-            self.send(f"setoption name {name} value {value}")
-        self.send("isready")
-        self.until("readyok")
+        try:
+            for name, value in options.items():
+                self.send(f"setoption name {name} value {value}")
+            self.send("isready")
+            self.until("readyok")
+        except Exception:
+            # Engines for estimates start while the server runs: without this, each question would leave a process behind.
+            self.process.kill()
+            self.process.wait()
+            raise
 
     def send(self, line):
         self.process.stdin.write(line + "\n")
@@ -157,6 +163,32 @@ class Engine:
             # The page tells a win known only from the endgame tables by this line: it is shorter than the count.
             answer["pv"] = words[words.index("pv") + 1:] if "pv" in words else []
         return answer
+
+
+class Estimates:
+    """Engines of one thread for the estimates: a question takes one that is free, or starts one, and waits only when `most` are busy.
+    The page asks about four moves at a time, so they are searched side by side. Each engine answers as the single one did."""
+
+    def __init__(self, options, most):
+        self.options, self.free, self.room = options, [], threading.Semaphore(most)
+
+    def go(self, *question, **limits):
+        with self.room:
+            try:
+                engine = self.free.pop()
+            except IndexError:
+                engine = Engine(self.options)
+            try:
+                return engine.go(*question, **limits)
+            except (RuntimeError, OSError):
+                # It ended, and would fail every question that takes it. Its process may not be gone yet, so that is not asked.
+                # Where no file or thread was left to watch the page it still runs, and nobody else would end it.
+                engine.process.kill()
+                engine = None
+                raise
+            finally:
+                if engine:
+                    self.free.append(engine)
 
 
 class Prover:
@@ -457,8 +489,12 @@ def main():
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
     server.rules = Engine({"Hash": 1})
+    # One for each core that this process may use, and two at least: the time of a search is limited too, and one that shares a core ends
+    # less deep.
+    # Six are enough, because a browser sends at most six questions at a time.
     # Champion 6 spends a limit in nodes by its pace, which stops at depth 1 where only one move is possible.
-    server.estimates = Engine(options | {"Threads": 1, "Hash": 32, "pace": 0})
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 2
+    server.estimates = Estimates(options | {"Threads": 1, "Hash": 32, "pace": 0}, min(6, max(2, cores)))
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

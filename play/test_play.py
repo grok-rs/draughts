@@ -199,11 +199,24 @@ class PlayTests(unittest.TestCase):
 
     def test_a_page_that_hangs_up_stops_its_search(self):
         ask = self.served()
-        for engine in ({}, {'nodes': 25000}):  # that of the game, and that of the estimates
-            # `ask` hangs up at its limit. The search would go on for 20 s, and the next question of the same engine waits for it.
-            self.assertEqual(ask('/go', {'moves': [], 'ms': 20000, **engine}, 0.5), (None, None))
-            status, answer = ask('/go', {'fen': 'W:Wa1,c1:Bh8', 'moves': ['c1-d2'], 'ms': 100, **engine}, 10)
-            self.assertEqual((status, answer and answer['move']), (200, 'h8-g7'), engine)
+        # `ask` hangs up at its limit. The search would go on for 20 s, and the next question waits for the one engine of the game.
+        self.assertEqual(ask('/go', {'moves': [], 'ms': 20000}, 0.5), (None, None))
+        status, answer = ask('/go', {'fen': 'W:Wa1,c1:Bh8', 'moves': ['c1-d2'], 'ms': 100}, 10)
+        self.assertEqual((status, answer and answer['move']), (200, 'h8-g7'))
+
+    def test_a_page_that_hangs_up_stops_its_estimate(self):
+        # There are several engines for estimates, so the next question says nothing: a free one answers it while the search goes on.
+        # But a search that does not know its page ends with a move, here after 2 s, and that is sent.
+        estimates, body = play.Estimates({}, 1), json.dumps({'moves': [], 'ms': 2000, 'nodes': 25000})
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in estimates.free])
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        head = f'POST /go HTTP/1.1\r\nHost: here\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n'
+        browser.sendall((head + body).encode())
+        browser.close()
+        with mock.patch.object(play.Handler, 'answer') as answer:
+            play.Handler(page, None, mock.Mock(hosts={'here'}, rules=self.engine, estimates=estimates))
+        answer.assert_not_called()
 
     def test_a_stop_never_reaches_the_next_search(self):
         page, browser = socket.socketpair()
@@ -241,6 +254,55 @@ class PlayTests(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 2)
         estimate('e3-f4')
         self.assertEqual(estimate('c3-d4'), first)
+
+    def test_an_estimate_does_not_wait_for_another(self):
+        ask = self.served()
+        estimate = lambda move, depth, ms: ask('/go', {'moves': [move], 'ms': ms, 'depth': depth, 'nodes': 25000}, 10)[1]
+        first = estimate('c3-d4', 8, 5000)
+        long = threading.Thread(target=ask, args=('/go', {'moves': ['e3-f4'], 'ms': 20000, 'depth': 60, 'nodes': 10**9}, 30), daemon=True)
+        long.start()
+        time.sleep(0.5)
+        # Another engine answers, as the first did. A question that waits for the long search has no answer in 10 s.
+        self.assertEqual(estimate('c3-d4', 8, 5000), first)
+        self.assertTrue(long.is_alive())
+
+    def test_an_engine_for_estimates_that_ended_is_not_asked_again(self):
+        estimates = play.Estimates({}, 2)
+        first = estimates.go([], None, 5000, depth=8)
+        ended = estimates.free[0]
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in [ended] + estimates.free])
+        ended.process.kill()
+        ended.process.wait()
+        with self.assertRaises((OSError, RuntimeError)):
+            estimates.go([], None, 5000, depth=8)
+        self.assertEqual(estimates.free, [])
+        self.assertEqual(estimates.go([], None, 5000, depth=8), first)
+
+    def test_an_engine_that_cannot_start_leaves_no_process(self):
+        engine = Engine.__new__(Engine)
+        with self.assertRaises(ValueError):
+            engine.__init__({'EvalFile': HERE/'gone.bin'})
+        self.addCleanup(engine.process.communicate)
+        self.addCleanup(engine.process.kill)
+        self.assertIsNotNone(engine.process.returncode)
+
+    def test_no_more_engines_for_estimates_than_allowed(self):
+        estimates = play.Estimates({}, 2)
+        self.addCleanup(lambda: [(e.process.kill(), e.process.communicate()) for e in estimates.free])
+        threads = [threading.Thread(target=estimates.go, args=([], None, 200)) for _ in range(5)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertLessEqual(len(estimates.free), 2)
+
+    def test_engines_for_estimates_follow_the_cores(self):
+        for cores, most in ((1, 2), (3, 3), (18, 6)):
+            with mock.patch.multiple(play, Engine=mock.DEFAULT, Estimates=mock.DEFAULT, ThreadingHTTPServer=mock.DEFAULT) as made, \
+                    mock.patch.object(play.os, 'sched_getaffinity', lambda _: range(cores), create=True), \
+                    mock.patch.object(sys, 'argv', ['play.py', '--handcrafted', '--no-browser']), mock.patch('builtins.print'):
+                play.main()
+            self.assertEqual(made['Estimates'].call_args.args[1], most)
 
     def test_an_estimate_stops_at_its_nodes_and_at_its_time(self):
         depth = lambda ms: self.engine.go([], 'W:WKa1:BKh6', ms, depth=60)['depth']

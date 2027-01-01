@@ -25,6 +25,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   the estimates when the list is sorted again. "Prove" is shown only while exploring.
 - **Explore:** with `play.py`, the left and right arrow keys go through the game also right after a baseline depth was chosen. On some
   computers they changed the depth back. Under a finger "Prove" and the buttons beside "Deeper" are taller.
+- **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
+  18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
+  runs out of its time.
 
 ## 31 December 2026
 
