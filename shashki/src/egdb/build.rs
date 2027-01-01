@@ -60,7 +60,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
             pack(&dir, pieces).map_err(|e| format!("{}: {e}", dir.display()).into())
         }
         ("build" | "pack", None) => Err(format!("--pieces must be 2 to {MAX_PIECES}").into()),
-        ("verify", None) => Ok(verify(&Tables::open(&dir)?, samples)?),
+        ("verify", None) => {
+            let tables = Tables::open(&dir)?;
+            tables.check(&dir)?;
+            Ok(verify(&tables, samples)?)
+        }
         ("probe", Some(fen)) => {
             let p: Position = fen.parse()?;
             let outcome = Tables::open(&dir)?.outcome(&p).ok_or("the tables do not cover this position")?;
