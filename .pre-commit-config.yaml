@@ -64,7 +64,7 @@ repos:
 
   # The pages, their styles and their server. biome.jsonc has the rules, and the names that the scripts of a page share.
   - repo: https://github.com/biomejs/pre-commit
-    rev: c5af139375d63013448d618854b2e095fedd2ed2  # frozen: v2.6.11
+    rev: 99de4085d81af3a663961cefebca004b631fcb10  # frozen: v2.6.12
     hooks:
       - id: biome-lint
         name: No known fault in the pages (a name that scripts share goes into biome.jsonc)
