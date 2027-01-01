@@ -134,6 +134,8 @@ fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
     let unfinished = path.with_extension(format!("{}.tmp", std::process::id()));
     let packed = packed::write(values, pieces, &unfinished).and_then(|()| {
         let written = Packed::open(&unfinished, pieces, values.len())?;
+        // A damaged index would end the program in `get`, and the file would stay.
+        written.check()?;
         if let Some(at) = (0..values.len()).find(|&i| written.get(i) != values[i]) {
             return Err(std::io::Error::other(format!("position {at} reads back differently")));
         }
@@ -564,10 +566,14 @@ mod tests {
             bytes[at] ^= 1;
             bytes
         };
-        // Cut short, too long, another magic, and the number of pieces of another table.
-        for damaged in [bytes[..bytes.len() - 1].to_vec(), [&bytes[..], &[0]].concat(), changed(0), changed(8)] {
+        for (damage, damaged) in [
+            ("cut short", bytes[..bytes.len() - 1].to_vec()),
+            ("too long", [&bytes[..], &[0]].concat()),
+            ("another magic", changed(0)),
+            ("another number of pieces", changed(8)),
+        ] {
             std::fs::write(&path, damaged).unwrap();
-            assert!(Tables::open(&dir).is_err());
+            assert!(Tables::open(&dir).is_err(), "{damage}");
         }
         std::fs::write(&path, &bytes).unwrap();
         assert!(Tables::open(&dir).is_ok());
@@ -592,6 +598,11 @@ mod tests {
         std::fs::create_dir(packed_name(&dir, 4)).unwrap();
         assert!(pack(&dir, 4).is_err());
         std::fs::remove_dir(packed_name(&dir, 4)).unwrap();
+        // Only a name with the process id keeps two packs apart, so a directory in its place has to stop this one.
+        let own = dir.join(format!("4.{}.tmp", std::process::id()));
+        std::fs::create_dir(&own).unwrap();
+        assert!(pack(&dir, 4).is_err());
+        std::fs::remove_dir(&own).unwrap();
         let unfinished =
             || std::fs::read_dir(&dir).unwrap().filter(|f| f.as_ref().unwrap().path().extension().unwrap() == "tmp").count();
         assert_eq!(unfinished(), 1);
