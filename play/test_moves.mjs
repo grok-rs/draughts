@@ -304,45 +304,45 @@ assert.deepEqual(due(d, 16).map(r => r.move), ["b"]); assert.deepEqual(due(d, 18
 // A click: the moves are asked about at the same time, on the engines for estimates, and a move settled meanwhile keeps what it has.
 const q18 = {"/go a": hung(), "/go b": hung(), "/go c": deepGo(5, 17)};
 on(d, q18); let n = asks.length; said.length = 0;
-const run18 = deepen(d, 18); await turn();
+deepen(d, 18); await turn();
 assert.deepEqual(asks.slice(n), ["/go a", "/go b", "/go c"]); assert.deepEqual(plain(sent.at(-3)), {fen: "W:Wa1:Bh8", moves: ["a"], ms: 8000, depth: 18, nodes: 1e9});
 assert.equal(running().at, d); assert.equal(running().depth, 18);
 learn(rb, lost); q18["/go b"].answer(deepGo(-50, 18)); await turn(); assert.equal(running().at, d);
-q18["/go a"].answer(deepGo(-40, 18)); await run18;
+q18["/go a"].answer(deepGo(-40, 18)); await turn();
 assert.deepEqual(asks.slice(n), ["/go a", "/go b", "/go c"]); assert.equal(running(), null);
 // Sorted with the proofs when it ends: b is proved to win and stands above the estimates, whatever its own estimate.
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["b", 15, undefined], ["a", 18, 18], ["c", 17, 18]]);
 assert.equal(reachedDepth(d), "Time ran out: depth 17 of 18");
 // c ended at its limit below 18: the same click asks nothing again.
-n = asks.length; await deepen(d, 18); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
+n = asks.length; deepen(d, 18); await turn(); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 // A failure stops the search, says its cause once, and leaves the button to try again; the next search writes the status anew.
 on(d, {}); n = asks.length;
-await deepen(d, 20);
+deepen(d, 20); await turn();
 assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.deepEqual(said, ["busy"]); assert.equal(running(), null); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
-{ const q = {"/go a": hung(), "/go c": hung()}; on(d, q); const going = deepen(d, 20); await turn(); assert.deepEqual(said, []); on(here, {}); q["/go a"].fail(new Error("aborted")); q["/go c"].fail(new Error("aborted")); await going; assert.deepEqual(said, []); }
+{ const q = {"/go a": hung(), "/go c": hung()}; on(d, q); deepen(d, 20); await turn(); assert.deepEqual(said, []); on(here, {}); q["/go a"].fail(new Error("aborted")); q["/go c"].fail(new Error("aborted")); await turn(); assert.deepEqual(said, []); }
 // A search that was stopped ends without taking the next one with it.
-{ const q = {"/go a": hung(), "/go c": hung()}, q2 = {"/go a": hung(), "/go c": hung()}; on(d, q); const going = deepen(d, 20); await turn();
-  on(here, {}); on(d, q2); const next = deepen(d, 20); await turn(); const second = running();
-  for (const m of "ac") q["/go " + m].fail(new Error("aborted")); await going; assert.equal(running(), second);
-  on(here, {}); for (const m of "ac") q2["/go " + m].fail(new Error("aborted")); await next; }
+{ const q = {"/go a": hung(), "/go c": hung()}, q2 = {"/go a": hung(), "/go c": hung()}; on(d, q); deepen(d, 20); await turn();
+  on(here, {}); on(d, q2); deepen(d, 20); await turn(); const second = running();
+  for (const m of "ac") q["/go " + m].fail(new Error("aborted")); await turn(); assert.equal(running(), second);
+  on(here, {}); for (const m of "ac") q2["/go " + m].fail(new Error("aborted")); await turn(); }
 // A move on the board stops it before anything else is asked; so does leaving, and switching Explore off.
 for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}); resume(); }]) {
   const q = {"/go a": hung(), "/go c": hung()}; on(d, q); n = asks.length;
-  const going = deepen(d, 20); await turn(); const stops = signals.slice(-2);
+  deepen(d, 20); await turn(); const stops = signals.slice(-2);
   leave(); assert.equal(running(), null); assert.deepEqual(stops.map(s => s?.aborted), [true, true]);
-  q["/go a"].fail(new Error("aborted")); q["/go c"].answer(deepGo(1, 20)); await going;
+  q["/go a"].fail(new Error("aborted")); q["/go c"].answer(deepGo(1, 20)); await turn();
   assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.equal(ra.tried, 18); assert.equal(rc.tried, 18);
 }
 // Showing the position that is on the board again does not stop it.
 { const q = {"/go a": hung(), "/go c": deepGo(1, 20)}; on(d, q); n = asks.length;
-  const going = deepen(d, 20); await turn(); const same = running(); show(d); assert.equal(running(), same);
-  q["/go a"].answer(deepGo(-41, 20)); await going;
+  deepen(d, 20); await turn(); const same = running(); show(d); assert.equal(running(), same);
+  q["/go a"].answer(deepGo(-41, 20)); await turn();
   assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.equal(running(), null); assert.equal(ra.depth, 20); assert.equal(rc.depth, 20); }
 // Another depth while it runs: the question on its way is not given up, and the next ones have the new depth.
 { const q = {"/go a": hung(), "/go c": deepGo(2, 22)}; on(d, q); n = sent.length;
-  const going = deepen(d, 21); await turn(); const first = running();
+  deepen(d, 21); await turn(); const first = running();
   deepen(d, 22); assert.equal(running(), first); assert.equal(first.depth, 22); assert.equal(first.stop.signal.aborted, false); assert.equal(sent.length, n + 2);
-  q["/go a"].answer(deepGo(-42, 21)); await going;
+  q["/go a"].answer(deepGo(-42, 21)); await turn();
   assert.deepEqual(sent.slice(n).map(s => s.moves.at(-1) + s.depth), ["a21", "c21", "a22"]);
   assert.equal(running(), null); assert.equal(ra.tried, 22); assert.equal(rc.depth, 22); }
 // Four questions at a time: the fifth goes out when one of them is answered, and the search ends with the last answer.
@@ -350,28 +350,28 @@ const six = [..."abcdef"], hangs = () => Object.fromEntries(six.map(m => ["/go "
 const wide = async () => { const w = {moves: [], children: [], state: {moves: six}};
   on(w, Object.fromEntries(six.flatMap((m, i) => [["/state " + m, at(50 + i)], ["/go " + m, deepGo(-i, 14)]]))); await evaluate(w); return w; };
 { const w = await wide(), q = hangs(); on(w, q); n = asks.length;
-  const going = deepen(w, 16); await turn(); assert.deepEqual(asks.slice(n), ["/go f", "/go e", "/go d", "/go c"]);
+  deepen(w, 16); await turn(); assert.deepEqual(asks.slice(n), ["/go f", "/go e", "/go d", "/go c"]);
   q["/go d"].answer(deepGo(-3, 16)); await turn(); assert.deepEqual(asks.slice(n + 4), ["/go b"]);
-  for (const m of "abcef") q["/go " + m].answer(deepGo(0, 16)); await going;
+  for (const m of "abcef") q["/go " + m].answer(deepGo(0, 16)); await turn();
   assert.deepEqual(asks.slice(n + 4), ["/go b", "/go a"]); assert.equal(running(), null); assert.ok(w.replies.every(r => r.depth === 16 && r.tried === 16));
   // Another depth when only two questions are on their way: the moves that are due now make it four again.
-  const p = hangs(); on(w, p); n = sent.length; const tags = () => sent.slice(n).map(s => s.moves.at(-1) + s.depth), again = deepen(w, 18); await turn();
+  const p = hangs(); on(w, p); n = sent.length; const tags = () => sent.slice(n).map(s => s.moves.at(-1) + s.depth); deepen(w, 18); await turn();
   const first = tags().map(t => t[0]); for (const m of first) p["/go " + m].answer(deepGo(0, 18)); await turn(); assert.equal(tags().length, 6);
   const late = tags().slice(4).map(t => p["/go " + t[0]]), next = hangs(); Object.assign(p, next);
   deepen(w, 20); assert.deepEqual(tags().slice(6), first.slice(0, 2).map(m => m + 20));
   Object.assign(p, all(20)); for (const a of late) a.answer(deepGo(0, 18)); await turn(); assert.equal(running()?.depth, 20);
-  for (const m of first.slice(0, 2)) next["/go " + m].answer(deepGo(0, 20)); await again;
+  for (const m of first.slice(0, 2)) next["/go " + m].answer(deepGo(0, 20)); await turn();
   assert.equal(tags().length, 12); assert.equal(running(), null); assert.ok(w.replies.every(r => r.depth === 20 && r.tried === 20)); }
 // A failure among four: nothing more is asked and the others are given up at once, so the next click starts a search of its own.
 { const w = await wide(), q = hangs(); on(w, q); n = asks.length;
-  const going = deepen(w, 16); await turn(); const stop = running().stop.signal;
+  deepen(w, 16); await turn(); const stop = running().stop.signal;
   q["/go f"].fail(new Error("engine error")); await turn();
   assert.deepEqual(said, ["engine error"]); assert.equal(running(), null); assert.equal(stop.aborted, true);
-  q["/go e"].answer(deepGo(0, 16)); for (const m of "dc") q["/go " + m].fail(new Error("aborted")); await going;
+  q["/go e"].answer(deepGo(0, 16)); for (const m of "dc") q["/go " + m].fail(new Error("aborted")); await turn();
   assert.deepEqual(asks.slice(n), ["/go f", "/go e", "/go d", "/go c"]); assert.deepEqual(said, ["engine error"]); assert.ok(w.replies.every(r => r.depth === 14 && !r.tried));
-  Object.assign(q, all(18)); await deepen(w, 18); assert.equal(asks.length, n + 10); assert.deepEqual(said, []); assert.ok(w.replies.every(r => r.depth === 18)); }
+  Object.assign(q, all(18)); deepen(w, 18); await turn(); assert.equal(asks.length, n + 10); assert.deepEqual(said, []); assert.ok(w.replies.every(r => r.depth === 18)); }
 // An answer with less depth than the move has does not take its place, and the move is not asked for that depth again.
-on(d, {"/go a": deepGo(-99, 20), "/go c": deepGo(-3, 24)}); await deepen(d, 24);
+on(d, {"/go a": deepGo(-99, 20), "/go c": deepGo(-3, 24)}); deepen(d, 24); await turn();
 assert.deepEqual([ra.depth, ra.tried, ra.estimate.score], [21, 24, 42]); assert.deepEqual([rc.depth, rc.estimate.score], [24, 3]); assert.equal(due(d, 24).length, 0);
 // A move that no deeper search has asked about did not run out of time.
 assert.equal(reachedDepth({replies: [{...ra, depth: 14, tried: undefined}, {...ra, depth: 21, tried: 22}]}), "Time ran out: depth 21 of 22");
