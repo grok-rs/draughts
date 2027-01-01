@@ -353,7 +353,7 @@ impl Clock {
 
 /// Whether children are made one move ahead of their turn. It only helps where
 /// `prefetch` does something; WebAssembly needs 0.7% more instructions with it.
-const AHEAD: bool = cfg!(target_arch = "x86_64");
+const AHEAD: bool = cfg!(any(target_arch = "x86_64", target_arch = "aarch64"));
 
 /// Up to this depth the estimate alone can end a search.
 const SHALLOW: i32 = 3;
