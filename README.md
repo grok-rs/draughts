@@ -659,8 +659,10 @@ training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-
   Elo over AlphaZero on average, in Go, Othello and Hex. [Self-play](lab/selfplay) can start from given positions, but nothing picks them by that yet.
 - **Is a game with a man less always lost?** Champion 4 lost 2,399 of 2,400 such games against itself, at 20 ms a move and with tables, but for
   none of the 24 possible starts has the [proof search](play/baseline.md) found an answer.
-- **Is Russian draughts a draw?** English draughts [is](https://doi.org/10.1126/science.1144079) (Schaeffer et al., 2007). Flying kings
-  make this one harder.
+- **Is Russian draughts a draw?** It seems so. English draughts [is](https://doi.org/10.1126/science.1144079) (Schaeffer et al., 2007), and for
+  this one a [preprint](https://arxiv.org/abs/2612.47009) of December 2026 (V. Naumik and V. Naumik) reports a proof, with
+  [the files and programs to check it](https://doi.org/10.5281/zenodo.25689544). We have not checked it ourselves, and know of nobody outside
+  that project who has ([#159](https://github.com/grok-rs/draughts/issues/159)).
 
 ### How to help
 
