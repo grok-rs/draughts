@@ -6,12 +6,16 @@
 The networks come from what is attached to the notebook. Every match goes on in turns of 1,000 games, so that all of
 them have about equally many if the time is short. No opening comes twice in a match.
 
+The plans `twin` and `champion` are for any networks, named by the files that hold them: `--pairs NEW:OLD,NEW:OLD`. They are steps 2
+and 3 of tables/program.md, and tables/judge.py adds up what several sessions of them leave.
+
 A plan with openings from a file needs `--starts FILE`, made by lostgames.py, and leaves all its games in games.jsonl. If it
 is too long for one session, `--part 2/8` takes every eighth turn, from the second on.
 """
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import os
@@ -19,6 +23,7 @@ import re
 import subprocess
 import tarfile
 import time
+import urllib.request
 from pathlib import Path
 
 import engine
@@ -37,6 +42,13 @@ LOST = {**SITE, "limit": ("--nodes", 500_000), "against": 2_000_000, "released":
 # fair openings: is it weaker? Then from positions with a hidden win, which each side plays with both colours: does it win more?
 LOOK = {**SITE, "limit": ("--nodes", 500_000), "released": True, "new": ["EndWeaker=false", "second_look=25"]}
 FAIR = ["--table", LAB.parent / "play" / "openings.json", "--flying", 1200, "--random", 1200]
+# Any network against any other, with the settings of the website: champion 6 with 100,000 nodes, and with 500,000 also a second look.
+# 874 openings of the official tables, 3,000 with flying men and 6,200 of random moves: enough for 20,000 games. Every turn judges all
+# of them anew, which takes a minute or two, so quick matches have longer turns.
+MANY = [x for name in ("openings", "women") for x in ("--table", LAB.parent / "play" / f"{name}.json")] + ["--flying", 3000, "--random", 6200]
+CHAMPION = {**SITE, "released": True, "ends": True, "openings": MANY}
+QUICK = (None, None, {**CHAMPION, "limit": ("--nodes", 100_000), "games": 2500}, 8)
+SLOW = (None, None, {**CHAMPION, "limit": ("--nodes", 500_000), "both": ["EndWeaker=false", "second_look=25"]}, 18)
 PLANS = {
     # centre+deep trained on 300 million positions, against champion 4 and the plain twins; seeds 0 and 1 have met the former.
     "designs": [("centre-deep-s2", "champion4", TIMED, 6), ("centre-deep-s3", "champion4", TIMED, 6)]
@@ -59,6 +71,19 @@ PLANS = {
         ("champion6.1", "champion6.1", {**LOOK, "name": "openings", "openings": FAIR}, 6),
         ("champion6.1", "champion6.1", {**LOOK, "name": "hidden wins", "against": 500_000, "starts": True, "games": 128}, 1),
     ],
+    # A network against its twin, 10,000 games for every pair, under the conditions of "ladder".
+    "twin": [(None, None, {**LADDER, "limit": ("--nodes", 25_000), "games": 2000}, 5)],
+    # 20,000 games, about 6 hours, and 18,000, about 29 hours, which is more than a session: --part 1/4 to 4/4.
+    "champion": [QUICK, SLOW],
+    "champion-100": [QUICK],
+    "champion-500": [SLOW],
+}
+# What is fetched if no file has it: names on Hugging Face and the beginnings of their hashes. Champion 6.1 has the endings of champion 6.
+PUBLIC = {
+    "champion6.1": ("champion6.1", "45bd7d159d8f98d5"),
+    "champion6": ("champion6", "006633b9e163"),
+    "champion6.1-endings": ("champion6-endings", "5e5a06b7842cdeb0"),
+    "champion6-endings": ("champion6-endings", "5e5a06b7842cdeb0"),
 }
 
 
@@ -76,6 +101,71 @@ def build(work):
     return programs
 
 
+def public(name, folder):
+    """One of our released networks, checked."""
+    source, digest = PUBLIC[name]
+    for wait in (5, 20, 60, 0):
+        try:
+            with urllib.request.urlopen(f"https://huggingface.co/dromix/shashki/resolve/main/{source}.bin", timeout=120) as answer:
+                data = answer.read()
+            break
+        except OSError as problem:
+            print(f"{name}: {problem}", flush=True)
+            time.sleep(wait)
+    else:
+        raise SystemExit(f"{name} cannot be fetched")
+    if not hashlib.sha256(data).hexdigest().startswith(digest):
+        raise SystemExit(f"{name} is another file than it was")
+    path = Path(folder) / f"{name}.bin"
+    path.write_bytes(data)
+    return path
+
+
+def matches_of(plan, pairs):
+    """The matches of a plan; one that names no networks is played by each of the pairs."""
+    if any(match[0] is None for match in PLANS[plan]) != bool(pairs):
+        raise SystemExit(f"the plan {plan} needs --pairs NEW:OLD" if not pairs else f"the plan {plan} names its networks itself")
+    if not pairs:
+        return PLANS[plan]
+    pairs = [tuple(pair.split(":")) for pair in pairs.split(",")]
+    if bad := [pair for pair in pairs if len(pair) != 2 or pair[0] == pair[1]]:
+        raise SystemExit(f"not two networks: {bad}")
+    return [(*pair, *match[2:]) for match in PLANS[plan] for pair in pairs]
+
+
+def right(path, name):
+    """The file, if it is what was released under this name."""
+    if name in PUBLIC and not hashlib.sha256(path.read_bytes()).hexdigest().startswith(PUBLIC[name][1]):
+        raise SystemExit(f"{path} is not our {name}")
+    return path
+
+
+def find(nets, plan, work):
+    """The files of the networks of a plan, None for those that are missing. In a match with `ends` the released networks are fetched, and
+    who has no network for endings beside it gets that of champion 6, which is also that of champion 6.1. So the first network decides."""
+    given, wanted, own = {}, {name for match in plan for name in match[:2]}, Path(work) / "nets"
+    for path in sorted(Path(nets).rglob("*.bin")):
+        other = given.setdefault(path.stem, path)
+        if path.stem.removesuffix("-endings") in wanted and other.read_bytes() != path.read_bytes():
+            raise SystemExit(f"two networks have one name: {other} and {path}")
+    files = {name: given.get(name) for name in wanted}
+    ours = lambda name: right(given[name], name) if name in given else public(name, own)
+    for name in sorted({name for *match, how, _ in plan if how.get("ends") for name in match}):
+        own.mkdir(parents=True, exist_ok=True)
+        path, beside = ours(name) if name in PUBLIC else files[name], f"{name}-endings"
+        if path and path.with_name(f"{beside}.bin").exists():
+            right(path.with_name(f"{beside}.bin"), beside)
+        elif path:
+            ends = right(given[beside], beside) if beside in given else ours("champion6-endings")
+            for source, target in ((path, own / f"{name}.bin"), (ends, own / f"{beside}.bin")):
+                if source != target:
+                    target.unlink(missing_ok=True)
+                    target.symlink_to(source.resolve())
+            path = own / f"{name}.bin"
+        files[name] = path
+    return files
+
+
 def settings(net, how):
     """The options of an engine with this network. As released, a network has the settings of the website: with a file for endings
     beside it those of champion 6, else those of champion 5."""
@@ -89,7 +179,8 @@ def play(programs, new, old, how, games, seed, skip=0, starts=None, out=None):
     cpus = sorted(os.sched_getaffinity(0))
     command = [programs.shashki, "arena", "--games", games, "--concurrency", len(cpus), *how["limit"], "--seed", seed, "--skip", skip]
     command += ["--cpus", ",".join(map(str, cpus))]
-    for option, net, more in (("--option1", new, how.get("new", [])), ("--option2", old, [])):
+    both = how.get("both", [])
+    for option, net, more in (("--option1", new, [*both, *how.get("new", [])]), ("--option2", old, both)):
         command += ["--engine", programs.shashki, option, f"Hash={how['hash']}"]
         command += [x for setting in [*settings(net, how), *more] for x in (option, setting)]
         command += [option, f"Tables={programs.tables}"] if how["tables"] else []
@@ -113,9 +204,9 @@ def keep(file, games, new, old, how):
 
 
 def run(a):
-    began, out, plan = time.monotonic(), Path(a.out), PLANS[a.plan]
+    began, out, plan = time.monotonic(), Path(a.out), matches_of(a.plan, getattr(a, "pairs", None))
     out.mkdir(parents=True, exist_ok=True)
-    files = {name: next(Path(a.nets).rglob(f"{name}.bin"), None) for match in plan for name in match[:2]}
+    files = find(a.nets, plan, a.work)
     if missing := [name for name, path in files.items() if path is None]:
         raise SystemExit(f"missing: {missing}")
     if alone := [new for new, _, how, _ in plan if how.get("new") and not settings(files[new], how)[0].startswith("Champion=")]:
@@ -130,7 +221,7 @@ def run(a):
         programs.build_tables(a.pieces)
     hours = lambda: (time.monotonic() - began) / 3600
     print(f"engine ready after {60 * hours():.0f} minutes", flush=True)
-    results, longest = {}, 0
+    results, played, longest = {}, [], 0
     tasks = [(turn, i) for turn in range(max(turns for *_, turns in plan)) for i, match in enumerate(plan) if turn < match[-1]]
     part, parts = map(int, a.part.split("/"))
     for turn, i in tasks[part - 1 :: parts]:
@@ -140,14 +231,21 @@ def run(a):
             return
         start, name = hours(), f"{new} - {old}, {' '.join(map(str, how['limit']))[2:]}" + (f", {how['name']}" if "name" in how else "")
         # Every turn goes on in the same list of openings. From a file all matches take the same ones, so that they can be compared.
-        more, seed = {}, 1000 + i
+        # A plan for the champion has the same list in every session, so that what one left out another can play.
+        more, seed = {}, 1000 if how.get("ends") else 1000 + i
         if how.get("starts"):
             more, seed = {"starts": a.starts, "out": Path(a.work) / f"games-{turn}-{i}.jsonl"}, 1000
         games = how.get("games", a.games)
-        pairs = play(programs, files[new], files[old], how, games, seed, turn * ((games + 1) // 2), **more)
+        if a.games < TURN:  # a trial
+            games = min(games, a.games)
+        first = turn * ((games + 1) // 2)
+        pairs = play(programs, files[new], files[old], how, games, seed, first, **more)
         longest = max(longest, hours() - start)
         results[name] = stats.add(results.get(name, [0] * 5), pairs)
         (out / "matches.json").write_text(json.dumps(results, indent=1))
+        # Which openings these were: the same ones would give the same games again, and tables/judge.py counts none twice.
+        played.append(dict(match=name, seed=seed, first=first, pairs=sum(pairs), tables="--table" in how.get("openings", []) or bool(how.get("starts"))))
+        (out / "turns.json").write_text(json.dumps(played, indent=1))
         elo, error = stats.elo(results[name])
         print(f"{60 * hours():4.0f} min  {name}: {2 * sum(results[name])} games  {elo:+.1f} ± {error:.1f}", flush=True)
         if more:
@@ -179,11 +277,13 @@ def notebook(a):
     names = subprocess.run(["git", "ls-files", "shashki"], cwd=root, check=True, capture_output=True, text=True).stdout
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
         clean = lambda t: t.replace(uid=0, gid=0, uname="", gname="", deep=False)
-        for name in [*names.split(), "play/openings.json", "lab/netmatch.py", "lab/lostgames.py", "lab/engine.py", "lab/stats.py"]:
+        for name in [*names.split(), "play/openings.json", "play/women.json", "lab/netmatch.py", "lab/lostgames.py", "lab/engine.py", "lab/stats.py"]:
             tar.add(root / name, name, filter=clean)
         if a.starts:
             tar.add(a.starts, "starts.jsonl", filter=clean)
+    matches_of(a.plan, a.pairs)  # says what is wrong before anything is sent
     options = ["--plan", a.plan, "--part", a.part, "--games", str(a.games), *(["--starts", "/tmp/match/starts.jsonl"] if a.starts else [])]
+    options += ["--pairs", a.pairs] if a.pairs else []
     code = f"OPTIONS = {options!r}\nSOURCES = {base64.b64encode(packed.getvalue()).decode()!r}\n" + CODE
     about = f"# Shashki: matches between networks\n\nProcessors only. Plan: {a.plan}, see lab/netmatch.py."
     book = {"nbformat": 4, "nbformat_minor": 5, "metadata": {
@@ -206,8 +306,9 @@ if __name__ == "__main__":
     p.add_argument("--out", required=True)
     for p in commands.choices.values():
         p.add_argument("--plan", choices=PLANS, required=True)
-        p.add_argument("--games", type=int, default=TURN, help="in a turn")
+        p.add_argument("--games", type=int, default=TURN, help="in a turn, if the plan does not say; fewer than that make a trial of any plan")
         p.add_argument("--part", default="1/1")
+        p.add_argument("--pairs", help="NEW:OLD,NEW:OLD, for the plans that are for any networks: the names of their files without .bin")
         p.add_argument("--starts", type=Path, help="openings for a plan that takes them from a file")
     args = parser.parse_args()
     globals()[args.command](args)

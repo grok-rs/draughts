@@ -437,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             book = [m for m in self.server.book.get(state["fen"],[]) if m in state["moves"]]
             if book:
                 return {"move":random.choice(book),"source":"Opening book"}
-        # A short search, an estimate or the answer to a puzzle, does not wait for the thought about a move.
+        # An estimate, a deeper search or the answer to a puzzle does not wait for the thought about a move, only for each other.
         engine = self.server.estimates if "nodes" in request else self.server.engine
         depth = min(max(int(request["depth"]),1),60) if request.get("depth") else None
         return engine.go(moves,fen,min(max(int(request["ms"]),10),60000),nodes=int(request.get("nodes",0)) if depth else None,depth=depth,page=self.connection)

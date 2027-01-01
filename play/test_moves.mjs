@@ -5,13 +5,13 @@ import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("index.html");
 const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
-const asks = [], drawn = [], limits = [], sent = [], said = [];
+const asks = [], drawn = [], limits = [], sent = [], said = [], signals = [];
 const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
   + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null, run = 0, baseline = 14, editing = false, auto = true;\nconst $ = () => ({value: baseline});\nconst render = () => { said.length = 0; replies(); }, say = text => said.push(text()), cause = err => err.message;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
-  + "const ask = async (where, about) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
+  + "const ask = async (where, about, signal) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); signals.push(signal); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(") + "\nconst show = n => { run++; " + page.match(/^ *if\(deep&&n!==deep\.at\).*$/m)[0] + "};"
-  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reachedDepth, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reachedDepth, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, signals, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
 const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reachedDepth, deepen, show, running, set, resume} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -229,7 +229,7 @@ q18["/go a"].answer(deepGo(-40, 18)); await run18;
 assert.deepEqual(asks.slice(n), ["/go a", "/go b", "/go c"]); assert.equal(running(), null);
 // Sorted with the proofs when it ends: b is proved to win and stands above the estimates, whatever its own estimate.
 assert.deepEqual(d.replies.map(r => [r.move, r.depth, r.tried]), [["e", undefined, undefined], ["d", 16, undefined], ["b", 15, undefined], ["a", 18, 18], ["c", 17, 18]]);
-assert.equal(reachedDepth(d), "Time ran out: depth 17–18 of 18");
+assert.equal(reachedDepth(d), "Time ran out: depth 17 of 18");
 // c ended at its limit below 18: the same click asks nothing again.
 n = asks.length; await deepen(d, 18); assert.equal(asks.length, n); assert.deepEqual(due(d, 20).map(r => r.move), ["a", "c"]);
 // A failure stops the search, says its cause once, and leaves the button to try again; the next search writes the status anew.
@@ -245,8 +245,8 @@ assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.deepEqual(said, ["bu
 // A move on the board stops it before anything else is asked; so does leaving, and switching Explore off.
 for (const leave of [() => show({}), () => on(here, {}), () => { off(); on(d, {}); resume(); }]) {
   const q = {"/go a": hung(), "/go c": hung()}; on(d, q); n = asks.length;
-  const going = deepen(d, 20); await turn(); const stop = running().stop.signal;
-  leave(); assert.equal(running(), null); assert.equal(stop.aborted, true);
+  const going = deepen(d, 20); await turn(); const stops = signals.slice(-2);
+  leave(); assert.equal(running(), null); assert.deepEqual(stops.map(s => s?.aborted), [true, true]);
   q["/go a"].fail(new Error("aborted")); q["/go c"].answer(deepGo(1, 20)); await going;
   assert.deepEqual(asks.slice(n), ["/go a", "/go c"]); assert.equal(ra.tried, 18); assert.equal(rc.tried, 18);
 }
@@ -286,6 +286,16 @@ const wide = async () => { const w = {moves: [], children: [], state: {moves: si
   q["/go e"].answer(deepGo(0, 16)); for (const m of "dc") q["/go " + m].fail(new Error("aborted")); await going;
   assert.deepEqual(asks.slice(n), ["/go f", "/go e", "/go d", "/go c"]); assert.deepEqual(said, ["engine error"]); assert.ok(w.replies.every(r => r.depth === 14 && !r.tried));
   Object.assign(q, all(18)); await deepen(w, 18); assert.equal(asks.length, n + 10); assert.deepEqual(said, []); assert.ok(w.replies.every(r => r.depth === 18)); }
+// An answer with less depth than the move has does not take its place, and the move is not asked for that depth again.
+on(d, {"/go a": deepGo(-99, 20), "/go c": deepGo(-3, 24)}); await deepen(d, 24);
+assert.deepEqual([ra.depth, ra.tried, ra.estimate.score], [21, 24, 42]); assert.deepEqual([rc.depth, rc.estimate.score], [24, 3]); assert.equal(due(d, 24).length, 0);
+// A move that no deeper search has asked about did not run out of time.
+assert.equal(reachedDepth({replies: [{...ra, depth: 14, tried: undefined}, {...ra, depth: 21, tried: 22}]}), "Time ran out: depth 21 of 22");
+// A higher baseline searches the moves on the board at once, a lower one nothing. A search that runs there is not changed by it.
+{ const began = [], box = {value: "14", selectedIndex: 0}, at = {replies: [{estimate: {}}]};
+  const choose = (i, deep = null) => { began.length = 0; Object.assign(box, {value: ["14", "16"][i], selectedIndex: i}); runInNewContext(page.match(/^\$\("depth"\)\.onchange=.*$/m)[0] + "\nbox.onchange();",
+    {$: () => box, box, deep, node: at, exploring: true, over: () => false, replies() {}, deepen: (n, depth) => began.push(depth)}); return began.join(); };
+  assert.equal(choose(1), "16"); assert.equal(choose(0), ""); assert.equal(choose(1, {}), ""); }
 // Nothing about depth outside the part that the website hides.
 const inside = id => page.indexOf('id="proving"') < page.indexOf('id="' + id + '"') && page.indexOf('id="' + id + '"') < page.indexOf('id="settled"');
 assert.ok(["base", "depth", "reached", "deeper"].every(inside)); assert.ok(!/id="base"[^>]*hidden/.test(page));

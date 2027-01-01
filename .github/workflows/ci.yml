@@ -91,7 +91,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      CRATES: shashki lab/selfplay lab/exam puzzles proofs/compare
+      CRATES: shashki lab/selfplay lab/exam lab/tables/stream lab/tables/men lab/tables/solve puzzles proofs/compare
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,6 +302,7 @@ jobs:
       - run: cd shashki && cargo run --locked -- tables build --pieces 4 --threads 4 --out db
       - run: cd lab/selfplay && cargo test --locked
       - run: cd lab/exam && cargo test --locked
+      - run: for crate in stream men solve; do (cd lab/tables/$crate && cargo test --locked); done
       - run: cd puzzles && cargo test --locked
 
 
