@@ -395,8 +395,8 @@ const reachedDepth=at=>{
   return moves.some(r=>r.tried>(r.depth||0))?T("Time ran out: depth {n} of {m}",of):T("Depth {n} of {m}",of);
 };
 async function deepen(at,depth){
-  // Another depth for the search that runs: its questions on the way are not given up, because play.py would search them to the end for nobody.
-  // More moves may be due at the new depth than are on the way.
+  // Another depth changes the search that runs, and no second one starts. The questions on their way are not given up: their answers
+  // are kept, and due() takes a move again only if the new depth is more. More moves may be due at the new depth than are on the way.
   if(deep?.at===at){deep.depth=depth;deep.more();replies();return;}
   if(!due(at,depth).length)return;
   const moves=path(at), from=root, out=new Set(), runs=[], next=()=>due(at,mine.depth).find(r=>!out.has(r));
