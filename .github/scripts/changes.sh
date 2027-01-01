@@ -33,6 +33,7 @@ while IFS= read -r -d '' file; do
     puzzles/*) want rust programs site lab play ;;
     lab/exam/*) want rust programs lab ;;  # lab/endnet.py packs it for Kaggle
     lab/selfplay/*) want rust programs lab ;;
+    lab/tables/stream/* | lab/tables/men/* | lab/tables/solve/*) want rust programs lab ;;  # jobs.py and judge.py pack them for Kaggle
     lab/*) want lab ;;
     collect/*.py) want collect site ;;  # play/test_words.mjs looks for its texts
     collect/*) want collect ;;

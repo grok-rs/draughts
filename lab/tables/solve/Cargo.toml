@@ -1,0 +1,17 @@
+[package]
+name = "truth"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Exact values of positions of Russian draughts from the published endgame tables, and with a proof-number search above them"
+license = "MIT"
+
+[dependencies]
+stream = { path = "../stream" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = "line-tables-only"

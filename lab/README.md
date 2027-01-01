@@ -147,6 +147,7 @@ prove that the loser still had a draw.
 | `exam/` | Rust: how well endings are played, by solved ones; `endings` compares two engines, and CI runs it. `men --champion FILE` takes champion 6 with both networks |
 | `lessons.py`, `ends.py` | the lessons on endings of champion 6, for both of its networks; `exam/src/bin/lessons` makes the labels |
 | `netmatch.py`, `lostgames.py` | matches between network files, and how many games they lose |
+| [`tables/`](tables) | training on the solved endgames of others with up to 9 pieces, and the score for it |
 | `lab.py` | commands for your computer |
 | `program.md` | instructions for the research agent |
 
