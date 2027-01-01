@@ -359,7 +359,8 @@ const wide = async () => { const w = {moves: [], children: [], state: {moves: si
   const first = tags().map(t => t[0]); for (const m of first) p["/go " + m].answer(deepGo(0, 18)); await turn(); assert.equal(tags().length, 6);
   const late = tags().slice(4).map(t => p["/go " + t[0]]), next = hangs(); Object.assign(p, next);
   deepen(w, 20); assert.deepEqual(tags().slice(6), first.slice(0, 2).map(m => m + 20));
-  Object.assign(p, all(20)); for (const a of late) a.answer(deepGo(0, 18)); for (const m of first.slice(0, 2)) next["/go " + m].answer(deepGo(0, 20)); await again;
+  Object.assign(p, all(20)); for (const a of late) a.answer(deepGo(0, 18)); await turn(); assert.equal(running()?.depth, 20);
+  for (const m of first.slice(0, 2)) next["/go " + m].answer(deepGo(0, 20)); await again;
   assert.equal(tags().length, 12); assert.equal(running(), null); assert.ok(w.replies.every(r => r.depth === 20 && r.tried === 20)); }
 // A failure among four: nothing more is asked and the others are given up at once, so the next click starts a search of its own.
 { const w = await wide(), q = hangs(); on(w, q); n = asks.length;

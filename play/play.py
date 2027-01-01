@@ -71,10 +71,16 @@ class Engine:
         self.process = subprocess.Popen(
             [SHASHKI / "target/release/shashki"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1
         )
-        for name, value in options.items():
-            self.send(f"setoption name {name} value {value}")
-        self.send("isready")
-        self.until("readyok")
+        try:
+            for name, value in options.items():
+                self.send(f"setoption name {name} value {value}")
+            self.send("isready")
+            self.until("readyok")
+        except Exception:
+            # Engines for estimates start while the server runs: without this, each question would leave a process behind.
+            self.process.kill()
+            self.process.wait()
+            raise
 
     def send(self, line):
         self.process.stdin.write(line + "\n")
@@ -481,11 +487,12 @@ def main():
     server.engine = Engine(options)
     # The engine answers one question at a time, so while it thinks about a move a proof would wait for its position.
     server.rules = Engine({"Hash": 1})
-    # Four for the position on the board and four for one that was left: its searches run to their end. Fewer than eight where there are
-    # fewer cores: the time of a search is limited too, and one that shares a core ends less deep. Never fewer than the four that the page
-    # leaves behind, or the next position would wait for them longer than the page waits.
+    # One for each core that this process may use, and two at least: the time of a search is limited too, and one that shares a core ends
+    # less deep.
+    # Six are enough, because a browser sends at most six questions at a time.
     # Champion 6 spends a limit in nodes by its pace, which stops at depth 1 where only one move is possible.
-    server.estimates = Estimates(options | {"Threads": 1, "Hash": 32, "pace": 0}, min(8, max(4, os.cpu_count() or 4)))
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 2
+    server.estimates = Estimates(options | {"Threads": 1, "Hash": 32, "pace": 0}, min(6, max(2, cores)))
     url = f"http://127.0.0.1:{a.port}/"
     print(f"{url}  ({server.opponent}; Ctrl+C ends it)", flush=True)
     if not a.no_browser:

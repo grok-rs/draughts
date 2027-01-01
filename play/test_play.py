@@ -265,6 +265,22 @@ class PlayTests(unittest.TestCase):
         self.assertEqual(estimates.free, [])
         self.assertEqual(estimates.go([], None, 5000, depth=8), first)
 
+    def test_an_engine_that_cannot_start_leaves_no_process(self):
+        engine = Engine.__new__(Engine)
+        with self.assertRaises(ValueError):
+            engine.__init__({'EvalFile': HERE/'gone.bin'})
+        self.addCleanup(engine.process.communicate)
+        self.addCleanup(engine.process.kill)
+        self.assertIsNotNone(engine.process.returncode)
+
+    def test_engines_for_estimates_follow_the_cores(self):
+        for cores, most in ((1, 2), (3, 3), (18, 6)):
+            with mock.patch.multiple(play, Engine=mock.DEFAULT, Estimates=mock.DEFAULT, ThreadingHTTPServer=mock.DEFAULT) as made, \
+                    mock.patch.object(play.os, 'sched_getaffinity', lambda _: range(cores), create=True), \
+                    mock.patch.object(sys, 'argv', ['play.py', '--handcrafted', '--no-browser']), mock.patch('builtins.print'):
+                play.main()
+            self.assertEqual(made['Estimates'].call_args.args[1], most)
+
     def test_an_estimate_stops_at_its_nodes_and_at_its_time(self):
         depth = lambda ms: self.engine.go([], 'W:WKa1:BKh6', ms, depth=60)['depth']
         # No speed decides here: no time at all ends the search at its first look at the clock, and 60 depths take two million nodes.
