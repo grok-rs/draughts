@@ -4,7 +4,7 @@ use men::ask::Search;
 use men::pack;
 use men::pass::{Cut, Known, Pair, Pass, Progress, index};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use stream::random::Random;
 use stream::{Pos, Solved};
 
@@ -124,5 +124,20 @@ fn a_pass_that_was_stopped_goes_on() {
     }
     assert!(turns > 5);
     assert!(Progress::load(&self::known(None, 2), &mut Pair::new(2, 1), &path).is_err(), "goes on with other plies");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Five men cannot all stand on one row, so the first and the last level of such a class have no positions, and no pace can be taken from them.
+#[test]
+fn levels_without_positions_do_not_disturb_the_time() {
+    let folder = folder("empty");
+    for own in 2..=5 {
+        let (known, pair) = (known((own > 2).then_some(&folder), 1), Pair::new(own, 1));
+        let day = Instant::now() + Duration::from_secs(86_400);
+        assert!(Pass { known: &known, pair: &pair, every: 1 }.run(&mut Progress::new(&pair), 2, Some(day)));
+        for table in &pair.tables {
+            pack::write(&folder.join(format!("{}.eq2", table.numbers.class)), table, 1).unwrap();
+        }
+    }
     std::fs::remove_dir_all(&folder).unwrap();
 }

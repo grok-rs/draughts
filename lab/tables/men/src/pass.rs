@@ -327,7 +327,10 @@ impl Pass<'_> {
                 });
             }
             progress.levels += 1;
-            pace = Some(level_begun.elapsed().as_secs_f64() / pairs);
+            // The first and the last levels of five men and more are empty.
+            if pairs > 0.0 {
+                pace = Some(level_begun.elapsed().as_secs_f64() / pairs);
+            }
             if self.every == 1 && begun.elapsed().as_secs() > 60 && progress.levels.is_multiple_of(4) {
                 let done: u64 = progress.tallies.iter().flatten().sum();
                 eprintln!(
