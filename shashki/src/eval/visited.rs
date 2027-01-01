@@ -84,6 +84,11 @@ impl<E: Evaluator> Evaluator for Visited<E> {
     }
 
     #[inline(always)]
+    fn everywhere(&mut self) {
+        self.eval.everywhere();
+    }
+
+    #[inline(always)]
     fn measured(&self, b: &Board) -> bool {
         self.eval.measured(b)
     }

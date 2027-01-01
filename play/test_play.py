@@ -197,6 +197,41 @@ class PlayTests(unittest.TestCase):
             self.assertIn(ask(path, body, 10)[0], status, path)
         self.assertTrue(thought.is_alive())
 
+    def test_a_page_that_hangs_up_stops_its_search(self):
+        ask = self.served()
+        for engine in ({}, {'nodes': 25000}):  # that of the game, and that of the estimates
+            # `ask` hangs up at its limit. The search would go on for 20 s, and the next question of the same engine waits for it.
+            self.assertEqual(ask('/go', {'moves': [], 'ms': 20000, **engine}, 0.5), (None, None))
+            status, answer = ask('/go', {'fen': 'W:Wa1,c1:Bh8', 'moves': ['c1-d2'], 'ms': 100, **engine}, 10)
+            self.assertEqual((status, answer and answer['move']), (200, 'h8-g7'), engine)
+
+    def test_a_stop_never_reaches_the_next_search(self):
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        browser.close()
+        sent, send = [], self.engine.send
+
+        def late(line):  # the search has ended by its time long before the "stop" goes out
+            if line == 'stop':
+                time.sleep(0.3)
+            sent.append(line.split()[0])
+            send(line)
+
+        with mock.patch.object(self.engine, 'send', late):
+            self.assertIsNone(self.engine.go([], None, 20, page=page))
+            self.assertEqual(self.engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 20)['move'], 'h8-g7')
+        self.assertEqual(sent, ['position', 'isready', 'go', 'stop', 'position', 'isready', 'go'])
+
+    def test_an_answer_to_a_page_that_is_gone_is_no_error(self):
+        question = b'POST /state HTTP/1.1\r\nHost: here\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{"moves":[]}'
+        for sent in (question, question[:-3]):  # hung up while the answer was made, and within the question
+            page, browser = socket.socketpair()
+            self.addCleanup(page.close)
+            browser.sendall(sent)
+            browser.close()
+            # An error would come out here, and in play.py go to the terminal.
+            play.Handler(page, None, mock.Mock(hosts={'here'}, rules=self.engine))
+
     def test_an_estimate_has_its_depth_and_is_the_same_each_time(self):
         ask = self.served()
         estimate = lambda move: ask('/go', {'moves': [move], 'ms': 5000, 'depth': 8, 'nodes': 25000}, 10)[1]

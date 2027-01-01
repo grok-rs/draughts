@@ -267,6 +267,10 @@ impl<E: Evaluator> Evaluator for Endgame<E> {
         self.chase = self.on && (lone::<S>(root) || lone::<S::Opp>(root));
     }
 
+    fn everywhere(&mut self) {
+        self.few = self.most;
+    }
+
     #[inline(always)]
     fn measured(&self, b: &Board) -> bool {
         b.piece_count() <= self.few

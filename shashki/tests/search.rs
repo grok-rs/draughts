@@ -23,7 +23,8 @@ fn random_position(rng: &mut Rng, max: u32, kings: u32) -> Position {
 fn always_a_legal_move() {
     let mut rng = Rng(21);
     for threads in [1, 3] {
-        let mut engine = Engine::new(&Options { threads, hash_kb: 1 << 10, ..Default::default() }).unwrap();
+        let params = Params { second_look: 100 * (threads == 1) as i32, ..Default::default() };
+        let mut engine = Engine::new(&Options { threads, hash_kb: 1 << 10, params, ..Default::default() }).unwrap();
         for i in 0..400 {
             let p = random_position(&mut rng, 12, i % 9);
             engine.set_position(p, &[]);

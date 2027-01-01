@@ -33,6 +33,10 @@ SITE = {"hash": 4, "tables": False}  # as play/wasm/src/lib.rs
 LADDER = {"hash": 4, "tables": True}
 # Lost games, issue 44: a network as released against one with four times the positions, from level openings.
 LOST = {**SITE, "limit": ("--nodes", 500_000), "against": 2_000_000, "released": True, "starts": True}
+# A second look (shashki/src/engine.rs) and the network for endings asked from every root, against the engine as released. First from
+# fair openings: is it weaker? Then from positions with a hidden win, which each side plays with both colours: does it win more?
+LOOK = {**SITE, "limit": ("--nodes", 500_000), "released": True, "new": ["EndWeaker=false", "second_look=25"]}
+FAIR = ["--table", LAB.parent / "play" / "openings.json", "--flying", 1200, "--random", 1200]
 PLANS = {
     # centre+deep trained on 300 million positions, against champion 4 and the plain twins; seeds 0 and 1 have met the former.
     "designs": [("centre-deep-s2", "champion4", TIMED, 6), ("centre-deep-s3", "champion4", TIMED, 6)]
@@ -51,6 +55,10 @@ PLANS = {
     ],
     # Against its own network, too, but never only that: a network does not meet its own blind spots.
     "lost": [(a, b, LOST, 4) for a in ("champion5", "champion6") for b in ("champion5", "champion6")],
+    "look": [
+        ("champion6.1", "champion6.1", {**LOOK, "name": "openings", "openings": FAIR}, 6),
+        ("champion6.1", "champion6.1", {**LOOK, "name": "hidden wins", "against": 500_000, "starts": True, "games": 128}, 1),
+    ],
 }
 
 
@@ -81,12 +89,12 @@ def play(programs, new, old, how, games, seed, skip=0, starts=None, out=None):
     cpus = sorted(os.sched_getaffinity(0))
     command = [programs.shashki, "arena", "--games", games, "--concurrency", len(cpus), *how["limit"], "--seed", seed, "--skip", skip]
     command += ["--cpus", ",".join(map(str, cpus))]
-    for option, net in (("--option1", new), ("--option2", old)):
+    for option, net, more in (("--option1", new, how.get("new", [])), ("--option2", old, [])):
         command += ["--engine", programs.shashki, option, f"Hash={how['hash']}"]
-        command += [x for setting in settings(net, how) for x in (option, setting)]
+        command += [x for setting in [*settings(net, how), *more] for x in (option, setting)]
         command += [option, f"Tables={programs.tables}"] if how["tables"] else []
     command += ["--nodes2", how["against"]] if "against" in how else []
-    command += ["--table", starts] if starts else []
+    command += ["--table", starts] if starts else how.get("openings", [])
     command += ["--out", out] if out else []
     text = programs._run(command)
     final = text[text.rindex("final:") :]
@@ -110,6 +118,8 @@ def run(a):
     files = {name: next(Path(a.nets).rglob(f"{name}.bin"), None) for match in plan for name in match[:2]}
     if missing := [name for name, path in files.items() if path is None]:
         raise SystemExit(f"missing: {missing}")
+    if alone := [new for new, _, how, _ in plan if how.get("new") and not settings(files[new], how)[0].startswith("Champion=")]:
+        raise SystemExit(f"no network for endings beside {alone[0]}, so its options would do nothing")
     if any(how.get("starts") for *_, how, _ in plan) and not a.starts:
         raise SystemExit(f"the plan {a.plan} needs --starts")
     if (out / "games.jsonl").exists():
@@ -128,12 +138,13 @@ def run(a):
         if hours() + 1.2 * longest > a.hours:
             print(f"no time for turn {turn + 1} of match {i + 1} and what comes after it", flush=True)
             return
-        start, name = hours(), f"{new} - {old}, {' '.join(map(str, how['limit']))[2:]}"
+        start, name = hours(), f"{new} - {old}, {' '.join(map(str, how['limit']))[2:]}" + (f", {how['name']}" if "name" in how else "")
         # Every turn goes on in the same list of openings. From a file all matches take the same ones, so that they can be compared.
         more, seed = {}, 1000 + i
         if how.get("starts"):
             more, seed = {"starts": a.starts, "out": Path(a.work) / f"games-{turn}-{i}.jsonl"}, 1000
-        pairs = play(programs, files[new], files[old], how, a.games, seed, turn * ((a.games + 1) // 2), **more)
+        games = how.get("games", a.games)
+        pairs = play(programs, files[new], files[old], how, games, seed, turn * ((games + 1) // 2), **more)
         longest = max(longest, hours() - start)
         results[name] = stats.add(results.get(name, [0] * 5), pairs)
         (out / "matches.json").write_text(json.dumps(results, indent=1))
@@ -142,7 +153,7 @@ def run(a):
         if more:
             import lostgames  # not in every bundle that has this file
 
-            keep(out / "games.jsonl", more["out"], new, old, how)
+            keep(out / "games.jsonl", more["out"], " ".join([new, *how.get("new", [])]), old, how)
             print("\n".join(lostgames.table(lostgames.read([out / "games.jsonl"]))), flush=True)
 
 
@@ -168,7 +179,7 @@ def notebook(a):
     names = subprocess.run(["git", "ls-files", "shashki"], cwd=root, check=True, capture_output=True, text=True).stdout
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
         clean = lambda t: t.replace(uid=0, gid=0, uname="", gname="", deep=False)
-        for name in [*names.split(), "lab/netmatch.py", "lab/lostgames.py", "lab/engine.py", "lab/stats.py"]:
+        for name in [*names.split(), "play/openings.json", "lab/netmatch.py", "lab/lostgames.py", "lab/engine.py", "lab/stats.py"]:
             tar.add(root / name, name, filter=clean)
         if a.starts:
             tar.add(a.starts, "starts.jsonl", filter=clean)

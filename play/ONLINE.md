@@ -40,12 +40,12 @@ the name in finished games to "Deleted player".
 * `GET /online/player?id=` (N=10) -> `{id,name,rating,games,won,drawn,lost,streak,bots:{won,drawn,lost},friends:{won,drawn,lost},recent:[20]}`; `friends` are the games with people that were not rated
 * `POST /online/act` `{token, act, ...}`, never cached; answers with the room (or `{ok}`), errors `{error}` in words for people:
   `hello {name, where, code?, rooms?}` presence, every 30 s, `where` lobby|playing|private|watching|bot; `create {side:"W|B|random", clock, start:"classic"|"random"|index of openings.json, private:bool}`;
-  `quick {clock}` joins the oldest open public room with that clock or creates one; `bot {bot, side, clock, start}`; `exhibition {white, black}` two bots to watch;
+  `quick {clock}` joins the oldest open public room with that clock or creates one; `bot {bot, side, clock, start, think}`; `exhibition {white, black, think}` two bots to watch; `think` is null for the usual time of a bot, or 1 or 2 seconds a move;
   `join {code}`; `cancel {code}` before it began; `move {code, ply, move}`; `resign {code}`; `draw {code}` offers or accepts, `nodraw {code}` declines;
   `flag {code}` whoever sees that time is over; `claim {code}` a win when the opponent of a game without a clock has not been seen for 3 minutes or has not moved for an hour;
   `think {code}` lets the bot whose turn it is move: anybody in the room may ask, a lock makes sure it searches once; `rematch {code}` both ask, sides change; `forget {}`.
 * Room: `{code, v, state:"open|playing|finished", white:{id,name,bot?,rating?}|null, black, start:fen, startName, moves:[...], fen, legal:[...], last, clock:{base,inc}|null,
-  left:{W,B} ms at `turnAt`, turnAt, now, result:null|"White wins|Black wins|Draw", why, offer:"W|B"|null, seen:{W,B}, watchers, rematch:{W,B,code}, private, rated, unrated?, created}`; `unrated` is
+  left:{W,B} ms at `turnAt`, turnAt, now, result:null|"White wins|Black wins|Draw", why, offer:"W|B"|null, seen:{W,B}, watchers, rematch:{W,B,code}, private, rated, unrated?, created, think}`; `unrated` is
   "bot", "private", "near" (same address) or "often" (more than five a day with the same person). A person with fewer than 5 rated games has `fresh:true`.
   `v` goes up with every change. A page ignores an answer with a lower `v` than it has.
 
@@ -64,6 +64,8 @@ the name in finished games to "Deleted player".
   `{error, rests:true}` without asking Redis, until midnight UTC. Each function notes what it used every 50 commands or 5 minutes, so a day may end a little over.
 * Bots: the processor milliseconds of every bot search are added up by month. From 2.5 hours on (setting `BOT_HOURS`) bots rest until the next month and the page says so. One exhibition at a time;
   it only goes on while somebody watches, at most a move every 2 s, each bot with its own nodes.
+* A bot can be asked to think longer, about 1 or 2 s a move. Such a game takes ten times as much of the month and more, so from half of the hours on (`botsHurried` in the lobby) every new game goes on at
+  the usual time, a rematch too. The two weakest bots (`quick`) never take longer: they are weak because they look at so little.
 
 ## The page
 `/online` lobby and `/r/CODE` room, one file. The style of the site (style.css, class `match`, board.js). Works on a phone from 360 px and with the keyboard.
@@ -167,9 +169,9 @@ In the dashboard of Vercel: Storage, Upstash for Redis, the free plan, a region 
 * With a database that needs more than 1.5 s for an answer, joining takes over 10 s.
 
 ## The bots (written by the bots part, 2026-12-23 22:39)
-* `bots` = `[{id, name, about}]`, the weakest first: `beginner`, `learner`, `handmade`, `champion1`, `champion2`, `champion3`, `champion4`, `champion5` (named "Champion 5+"), `champion6`.
-* `think(botId, fen, moves)` -> `{move, depth, ms}`, not a promise. It throws for an unknown bot, an impossible position or move, and a game that is over. `ms` is all the processor time of the call, about 10
+* `bots` = `[{id, name, about, quick?}]`, the weakest first: `beginner`, `learner`, `handmade`, `champion1`, `champion2`, `champion3`, `champion4`, `champion5` (named "Champion 5+"), `champion6`.
+* `think(botId, fen, moves, time)` -> `{move, depth, ms}`, not a promise. `time` is null or one of `times`, seconds. It throws for an unknown bot or time, an impossible position or move, and a game that is over. `ms` is all the processor time of the call, about 10
   to 20 ms for most bots and 100 for Champion 5+ on the laptop, and about twice that for the first call of a new function. `depth` is 0 for a move without a search: the only one, from the opening book, or a whim of
   the Beginner.
-* How much a bot searches is fixed in `src/lib.rs` (`BOTS`) and cannot be asked for. Champion 5+ takes 100,000 nodes in endings too, where the front page takes up to 3.2 million: that would cost 1.6 s a move.
+* How much a bot searches is fixed in `src/lib.rs` (`BOTS`), for each of the `times` too, and cannot be asked for. Champion 5+ takes 100,000 nodes in endings too, where the front page takes up to 3.2 million: that would cost 1.6 s a move.
 * Which network and how many nodes: `bots.md`. Tests: `node play/wasm/check-bots.mjs` after build.py.

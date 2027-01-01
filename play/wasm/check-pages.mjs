@@ -358,7 +358,10 @@ try {
   });
   await page("/online", async ({press, choose, move, text, until, run, disturb}) => {
     await press("#bot summary"); await until("a list of bots", 'document.querySelectorAll("#bot [name=bot] option").length > 8');
-    await choose("#bot [name=bot]", "beginner"); await choose("#bot [name=side]", "W"); await press("#bot .first");
+    // How long it thinks can be chosen, but not for the two weakest.
+    const times = '!document.querySelector("#bot [name=think]").parentElement.hidden';
+    await choose("#bot [name=bot]", "champion6"); assert.ok(await run(times), "no thinking time for champion 6.1"); await choose("#bot [name=think]", "1");
+    await choose("#bot [name=bot]", "beginner"); assert.ok(!await run(times), "a thinking time for the Beginner"); await choose("#bot [name=side]", "W"); await press("#bot .first");
     await until("a room", 'location.pathname.startsWith("/r/")'); await text("#status", "Your move");
     await run(twoWays.replace("board", "table")); await run('table.click("b6"); table.click("a5")'); await text("#told", "Several captures end on a5"); await run("location.reload()"); await text("#status", "Your move");
     await wait(500);  // the page takes no clicks for 400 ms after it has turned, see `turned` in online.js

@@ -83,6 +83,11 @@ pub trait Evaluator {
     #[inline(always)]
     fn begin<S: Side>(&mut self, _root: &Board) {}
 
+    /// Says after `begin` that this search asks a network for endings wherever it
+    /// can, whatever the root is.
+    #[inline(always)]
+    fn everywhere(&mut self) {}
+
     /// Whether a network for endings says how long this ending lasts.
     #[inline(always)]
     fn measured(&self, _b: &Board) -> bool {
