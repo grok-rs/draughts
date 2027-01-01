@@ -395,7 +395,8 @@ const reachedDepth=at=>{
   return moves.some(r=>r.tried>(r.depth||0))?T("Time ran out: depth {n} of {m}",of):T("Depth {n} of {m}",of);
 };
 async function deepen(at,depth){
-  // Another depth for the search that runs: its question on the way is not given up, because play.py would search it to the end for nobody.
+  // Another depth changes the search that runs, and no second one starts. The question on its way is not given up: its answer is
+  // kept, and due() takes the move again only if the new depth is more.
   if(deep?.at===at){deep.depth=depth;replies();return;}
   if(!due(at,depth).length)return;
   const mine=deep={at,depth,stop:new AbortController()}, moves=path(at), from=root;
