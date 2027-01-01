@@ -130,13 +130,20 @@ fn pack(dir: &Path, pieces: usize) -> std::io::Result<()> {
     }
     let values = &raw.bytes()[HEADER..];
     let path = packed_name(dir, pieces);
-    let unfinished = path.with_extension("tmp");
-    packed::write(values, pieces, &unfinished)?;
-    let written = Packed::open(&unfinished, pieces, values.len())?;
-    if let Some(at) = (0..values.len()).find(|&i| written.get(i) != values[i]) {
-        return Err(std::io::Error::other(format!("position {at} reads back differently")));
+    // A name of its own, because another `pack` or a `build` may be writing here at the same time.
+    let unfinished = path.with_extension(format!("{}.tmp", std::process::id()));
+    let packed = packed::write(values, pieces, &unfinished).and_then(|()| {
+        let written = Packed::open(&unfinished, pieces, values.len())?;
+        if let Some(at) = (0..values.len()).find(|&i| written.get(i) != values[i]) {
+            return Err(std::io::Error::other(format!("position {at} reads back differently")));
+        }
+        std::fs::rename(&unfinished, &path)
+    });
+    if packed.is_err() {
+        // Why packing failed matters more than a file that cannot be removed.
+        let _ = std::fs::remove_file(&unfinished);
     }
-    std::fs::rename(&unfinished, &path)?;
+    packed?;
     let bytes = std::fs::metadata(&path)?.len();
     println!("{pieces} pieces: {} positions in {bytes} bytes, {:.1} s", values.len(), start.elapsed().as_secs_f64());
     Ok(())
@@ -552,8 +559,18 @@ mod tests {
 
         let path = file_name(&dir, 3);
         let bytes = std::fs::read(&path).unwrap();
-        std::fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
-        assert!(Tables::open(&dir).is_err());
+        let changed = |at: usize| {
+            let mut bytes = bytes.clone();
+            bytes[at] ^= 1;
+            bytes
+        };
+        // Cut short, too long, another magic, and the number of pieces of another table.
+        for damaged in [bytes[..bytes.len() - 1].to_vec(), [&bytes[..], &[0]].concat(), changed(0), changed(8)] {
+            std::fs::write(&path, damaged).unwrap();
+            assert!(Tables::open(&dir).is_err());
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(Tables::open(&dir).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -569,6 +586,18 @@ mod tests {
         std::fs::write(file_name(&dir, 4), &whole[..whole.len() - 1]).unwrap();
         assert!(pack(&dir, 4).is_err());
         std::fs::write(file_name(&dir, 4), &whole).unwrap();
+        // Nothing stays of a file that cannot get its name, and what somebody else is writing is left alone.
+        let other = dir.join("4.tmp");
+        std::fs::write(&other, "other").unwrap();
+        std::fs::create_dir(packed_name(&dir, 4)).unwrap();
+        assert!(pack(&dir, 4).is_err());
+        std::fs::remove_dir(packed_name(&dir, 4)).unwrap();
+        let unfinished =
+            || std::fs::read_dir(&dir).unwrap().filter(|f| f.as_ref().unwrap().path().extension().unwrap() == "tmp").count();
+        assert_eq!(unfinished(), 1);
+        pack(&dir, 4).unwrap();
+        assert_eq!(unfinished(), 1);
+        assert_eq!(std::fs::read(&other).unwrap(), b"other");
         for pieces in 2..=4 {
             pack(&dir, pieces).unwrap();
             std::fs::remove_file(file_name(&dir, pieces)).unwrap();
@@ -581,6 +610,9 @@ mod tests {
         // The builder goes on from packed files.
         build(&dir, 4, 2).unwrap();
         assert!(!file_name(&dir, 4).exists());
+        // Without 3 pieces the table for 4 is of no use: its captures lead there.
+        std::fs::remove_file(packed_name(&dir, 3)).unwrap();
+        assert_eq!(Tables::open(&dir).unwrap().max_pieces(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

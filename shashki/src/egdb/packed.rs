@@ -182,6 +182,11 @@ mod tests {
         assert!(Packed::open(&path, 4, values.len()).is_err());
         std::fs::write(&path, &bytes[..HEADER]).unwrap();
         assert!(Packed::open(&path, 4, values.len()).is_err());
+        std::fs::write(&path, [&bytes[..], &[0]].concat()).unwrap();
+        assert!(Packed::open(&path, 4, values.len()).is_err());
+        // The magic of a raw file.
+        std::fs::write(&path, [&header(4), &bytes[HEADER..]].concat()).unwrap();
+        assert!(Packed::open(&path, 4, values.len()).is_err());
         std::fs::remove_file(&path).unwrap();
     }
 
