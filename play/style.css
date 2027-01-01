@@ -116,7 +116,8 @@ nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
 /* The list cuts off what stands out of it, so the ring in its header is a thin one. */
 .match #replies p button:focus-visible {outline-width:2px;outline-offset:0}
-/* A finger needs taller rows than a mouse. One row fewer and a lower list of the game keep the page below where a mouse has it. */
+/* A finger needs taller rows than a mouse. One row fewer and a lower list of the game keep the page below where a mouse has it,
+   but for the 6px of the row with "Prove", which the website does not have. */
 @media(pointer:coarse){.match #moves{--rows:7;--row:30px;--game:90px} .match #replies>button{padding-block:4px} .match #replies p button{padding:3px 4px} .match #replies p button:focus-visible{outline-offset:-2px}
   .match #deeper button,.match #proving #settle{padding-block:5px} .match #proving .row{min-height:31px}}
 /* The rows are 2px apart, so the next one would cover the ring of the focus. */
