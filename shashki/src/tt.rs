@@ -256,6 +256,11 @@ pub fn prefetch<T>(place: &T) {
             // SAFETY: SSE is part of the x86-64 baseline.
             unsafe { _mm_prefetch::<_MM_HINT_T0>(core::ptr::from_ref(place).cast()) };
         }
+        target_arch = "aarch64" => {
+            // `_prefetch` of the standard library is not stable yet.
+            // SAFETY: a hint to the processor, which changes nothing and cannot fault.
+            unsafe { core::arch::asm!("prfm pldl1keep, [{}]", in(reg) place, options(readonly, nostack, preserves_flags)) };
+        }
         _ => { let _ = place; }
     }
 }
