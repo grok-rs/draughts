@@ -1,7 +1,7 @@
 """colab.py: one look at two Colab processor machines: fetches finished shards, checks them, publishes them as public Kaggle datasets, starts
 new machines. GitHub runs it on a schedule, see .github/workflows/collect.yml; a machine goes on by itself between two looks, see `visit`.
 The branch `stats-colab` keeps the state, and the sessions encrypted; the release `colab-shards` keeps the shards until a part is published.
-A file `stop` in that branch ends it. Never uses graphics cards; stops at FLOOR units."""
+A file `stop` in that branch ends it at once; with a file `rest` the machines finish their games and no new one starts. Never uses graphics cards; stops at FLOOR units."""
 import base64,hashlib,json,os,re,shutil,subprocess,sys,time
 from pathlib import Path
 C=Path(__file__).resolve().parent; D=Path(os.environ.get('COLAB_DIR',C/'colab-state')); os.environ.setdefault('STATE_DIR',str(D/'unused')); sys.dont_write_bytecode=True; sys.path.insert(0,str(C))
@@ -147,7 +147,7 @@ def publish(s):
         x.update(state='public',page=False); save(s); shutil.rmtree(f,ignore_errors=True); [drop(z) for y in x['names'] for z in([R.small(y)] if 'small' in s['shards'][y] else [])+[y]]; log('public:',ref(k),f"{x['positions']:,} positions"); dress(s)
 def failed(s,yes): s['bad']=s.get('bad',0)+1 if yes else 0; s['badtime']=time.time(); save(s)
 def tick(s):
-    stop=(D/'stop').exists(); x=sessions(); u=units()
+    stop=(D/'stop').exists(); rest=(D/'rest').exists(); x=sessions(); u=units()
     s['silent']=s.get('silent') or time.time() if x is None or u is None else 0
     if s['silent']: log('Colab does not answer'); tell(s,u); publish(s); return
     for n,m in list(s['machines'].items()):
@@ -158,7 +158,7 @@ def tick(s):
         elif age>13*3600 or time.time()-m.get('seen',m['start'])>2.5*3600: close(s,n,'nothing new from it for too long'); failed(s,True)
     # After three failures in a row one machine is tried every six hours.
     room=MACHINES if s.get('bad',0)<3 else int(time.time()-s['badtime']>6*3600)
-    while not stop and u>FLOOR and len(s['machines'])<room:
+    while not stop and not rest and u>FLOOR and len(s['machines'])<room:
         if not start(s): break
     tell(s,u); keep(); visit(s)  # before publishing, which can take longer than a new machine waits
     publish(s); tell(s,u)
@@ -166,10 +166,10 @@ def tick(s):
 def tell(s,u):
     """The state of the machines, for the website: one commit on the branch `stats-colab`, which only this service writes."""
     g=D; now=time.time(); s['units']=u or s.get('units'); on=[dict(name=f"Colab {m['job']}",state='playing' if m['got'] else 'starting',start=int(m['start']),hours=HOURS,positions=sum(v['positions'] for k,v in s['shards'].items() if k.startswith(f"big-{m['job']:05}-"))) for m in s['machines'].values()]
-    low=(s['units'] or 99)<=FLOOR; stop=(D/'stop').exists(); used={y for p in s['parts'].values() if p['state']=='public' for y in p['names']}
-    if on or low or stop or not s.get('playing'): s['playing']=now
+    low=(s['units'] or 99)<=FLOOR; stop=(D/'stop').exists(); rest=(D/'rest').exists(); used={y for p in s['parts'].values() if p['state']=='public' for y in p['names']}
+    if on or low or stop or rest or not s.get('playing'): s['playing']=now
     problem='three failed Colab machines in a row' if s.get('bad',0)>=3 else 'Colab has not answered for six hours' if s['silent'] and now-s['silent']>6*3600 else 'no Colab machine for a day' if now-s['playing']>86400 else ''
-    note='Stopped by hand.' if stop else f'Finished: the limit of {FLOOR} units is reached.' if low else ''; save(s)
+    note='Stopped by hand.' if stop else 'No new jobs: the collection is stopped or full.' if rest else f'Finished: the limit of {FLOOR} units is reached.' if low else ''; save(s)
     (g/'status.json').write_text(json.dumps(dict(updated=int(now),units=s['units'],note=note,problem=problem,machines=on,waiting=sum(v['positions'] for k,v in s['shards'].items() if k not in used)))+'\n')
 
 if __name__=='__main__':
