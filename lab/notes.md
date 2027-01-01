@@ -586,3 +586,24 @@ In the second: official tables 0.0 ± 1.3 (874 pairs), flying men +2.4 ± 2.3 (1
 to five pieces it plays the second network, so there nothing changed: `men`, 300 starts at 25,000 nodes, 292 won by both.
 
 The owner chose to release it as 6.1 and to keep the number 7 for a clear step.
+
+## Solved endgames and longer training (1 January 2027)
+
+`tables/`, with the published tables of V. Naumik and V. Naumik (arXiv 2612.47009, doi 10.5281/zenodo.25689544, CC BY 4.0). Design of champion 6, one seed for
+each arm. `today` learns from self-play alone, `only` from positions of the tables with 7 to 9 pieces alone, `mix` from half of each. Squared distance from
+the truth on 280,000 real boards that no training has seen, minus is nearer. Above 14 pieces the judge is champion 6.1, which is no proof:
+
+| | Steps | 7 to 9 pieces | 10 to 14 | 15 to 24 |
+|---|---:|---:|---:|---:|
+| `mix` against `only` | 300,000 | +1.9 ± 0.8% | −65.6 ± 1.1% | −84.7 ± 0.5% |
+| `mix` against `today` | 1,800,000 | −2.3 ± 0.8% | +1.6 ± 1.9% | +0.1 ± 1.9% |
+
+Matches of 10,000 games, 25,000 nodes, tables of six pieces on both sides, rules fixed before:
+
+| | Elo | Pairs | |
+|---|---:|---|---|
+| `mix` against `today` | −1.8 ± 1.5 | 1, 277, 4497, 224, 1 | dropped |
+| `today` against `r901-k600-s1` | +4.5 ± 1.6 | 0, 198, 4474, 328, 0 | base of the next candidate |
+
+The second is no pure test of length: `today` had 6.96 billion positions of recipes 1 to 3 and 1,800,000 steps, `r901-k600-s1` 3.6 billion of recipe 1 and 600,000. That
+network is champion 6.1 before its lessons on endings, so this is no result against champion 6.1.

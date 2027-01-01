@@ -1,8 +1,9 @@
 # Training on solved endgames
 
-Since December 2026 the endgames of Russian draughts are solved up to 8 pieces, and mostly with 9. Here a network learns from these exact
-values, beside our self-play. Released engines go on without tables, so what they know has to end up in the network. Whether that makes
-it stronger is not known yet: [program.md](program.md) has the experiments, the score and the rules for an agent that runs them.
+Since December 2026 the endgames of Russian draughts are solved up to 8 pieces, and in part with 9. Here a network learns from these exact
+values, beside our self-play. Released engines go on without tables, so what they know has to end up in the network. Half of
+each batch from the tables [did not make it stronger](../notes.md#solved-endgames-and-longer-training-1-january-2027). Whether exact values on our own
+positions do is not known yet: [program.md](program.md) has the experiments, the score and the rules for an agent that runs them.
 
 ## Whose tables these are
 

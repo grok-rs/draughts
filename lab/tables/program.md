@@ -15,7 +15,7 @@ playing without tables, so what the tables know has to end up in the network.
 | Source | Pieces on the board, both sides together | State |
 |---|---|---|
 | Published tables (Naumik & Naumik, arXiv 2612.47009, CC BY 4.0) | 2 to 8; 9 with at most two kings, partly bounds | complete, 613 billion positions |
-| Tables with men only, which we build | 10; 11 and 12 only if exact values on our own rows win games; no more | `men/`, tested, none built yet. Every move goes forward, so one pass is enough |
+| Tables with men only, which we build | 10 and more, up to nine a side | `men/`, 10 to 12 built on 1 January 2027 but for 9 against 1 to 3, 13 is being built. Every move goes forward, so one pass is enough |
 | Self-play of the collection | 10 to 24 | 7 billion rows, labels by search and result |
 
 A position of the first two kinds never runs out: draw new ones for every batch. Draw them so that they look like our games (pieces, kings,

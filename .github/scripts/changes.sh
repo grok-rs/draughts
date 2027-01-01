@@ -22,6 +22,7 @@ while IFS= read -r -d '' file; do
     .github/scripts/verus.sh) want verus ;;
     # The job `quick` always runs, and it looks at these.
     .github/* | .gitignore | .pre-commit-config.yaml | ruff.toml | biome.jsonc | rustfmt.toml | .git-blame-ignore-revs | mise.toml | .envrc.example) ;;
+    README.md | assets/status-*) want lab ;; # lab/tests/test_status.py compares them with lab/status.json
     *.md | LICENSE | assets/*) ;;
     # Everything is built on the engine. The proofs are about the text of six of its files.
     shashki/*)

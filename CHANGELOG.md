@@ -6,13 +6,6 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
-- **Online:** whoever plays a bot, or lets two of them play, can choose how long they think: their usual time, or about one or two seconds a
-  move. Only the Beginner and the Learner always answer at once. When the bots have used half of their hours for the month, new games go on
-  at the usual time.
-- **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
-  of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
-  unless it is asked for. The website does it at 500,000 nodes, the level that is chosen at first: +2.1 ± 1.2 Elo in 6,000 games against
-  champion 6.1 without it.
 - **Engine:** on ARM processors, as in newer Macs, it looks at about 7% more positions a second with champion 6, measured on one Mac. The moves are
   the same. This is for the engine built on the computer itself, as for `play.py`; the website is not faster.
 - **Board:** with `play.py`, a thought that is given up, by *New game*, *Pause*, going back or in any other way, is stopped. Before, the
@@ -29,8 +22,19 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
 
+## 1 January 2027
+
+- **Collection:** self-play is paused, at 9.64 billion positions. The free machines build endgame tables instead.
+
 ## 31 December 2026
 
+- **Online:** whoever plays a bot, or lets two of them play, can choose how long they think: their usual time, or about one or two seconds a
+  move. Only the Beginner and the Learner always answer at once. When the bots have used half of their hours for the month, new games go on
+  at the usual time.
+- **Engine:** the option `second_look` (0 to 100, tried in games with 25) finds more sacrifices in games. After the search an analysis with so many percent
+  of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
+  unless it is asked for. The website does it at 500,000 nodes, the level that is chosen at first: +2.1 ± 1.2 Elo in 6,000 games against
+  champion 6.1 without it.
 - **Engine:** it can look for several moves at once, each with an exact score and a long line: the option `MultiPV`, and `Engine::analyse` for
   those who use it as a library. That can also give every move a value, look at one move beside the best, and go to and fro between
   positions. A search for one move is as before.
