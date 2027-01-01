@@ -8,6 +8,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 - **Engine:** on ARM processors, as in newer Macs, it looks at about 7% more positions a second with champion 6, measured on one Mac. The moves are
   the same. This is for the engine built on the computer itself, as for `play.py`; the website is not faster.
+- **Engine:** on ARM processors the network takes less time too: about another 10% more positions a second with champion 6, measured on the same
+  Mac. The moves are the same. The website is not faster.
 - **Board:** with `play.py`, a thought that is given up, by *New game*, *Pause*, going back or in any other way, is stopped. Before, the
   computer's next move waited for its end: a move of 1 s took 6.5 s when a thought of 6 s had been given up after half a second (#163).
 - **Endgame tables:** `shashki tables verify` also checks the index of every packed file, also of one beside its raw file. It names the

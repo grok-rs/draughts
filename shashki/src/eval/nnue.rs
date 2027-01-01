@@ -138,7 +138,8 @@ const fn deep_file_size(width: usize, cases: usize) -> usize {
 /// Whether the accumulators are brought into an order that is good for the small
 /// layers. Not in WebAssembly: the first request of a process takes 8 ms longer
 /// with it, and those after it 2% less. The portable code would gain nothing.
-const ORDERED: bool = cfg!(all(target_arch = "x86_64", target_feature = "avx2"));
+const ORDERED: bool =
+    cfg!(any(all(target_arch = "x86_64", target_feature = "avx2"), all(target_arch = "aarch64", target_feature = "neon")));
 
 /// Why bytes are not a usable network.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
