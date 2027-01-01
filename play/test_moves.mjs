@@ -197,6 +197,89 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   // Nothing in the page begins a new run without `anew`, or its thought would go on.
   assert.deepEqual(page.match(/.*(\+\+run\b|\brun\s*(\+\+|\+?=(?!=))).*/g).filter(line => !line.startsWith("let run=0;")), [part("const anew=", "let broken=").trim()]);
 }
+// The page itself: entering a position, looking for proofs of its moves, the line of the position, and the list of the moves.
+{
+  // As much of an element as the list of the moves needs. `touched` counts how often its children were put in or taken out.
+  const element = () => ({
+    children: [], touched: 0, classes: new Set(), querySelectorAll: () => [],  // "Deeper" has no buttons here
+    get classList() { return {toggle: (name, on) => { this.classes[on ? "add" : "delete"](name); }}; },
+    get firstChild() { return this.children[0]; }, get lastChild() { return this.children.at(-1); },
+    append(...all) { this.touched++; for (const child of all) if (typeof child === "object") { child.remove = () => { this.touched++; this.children.splice(this.children.indexOf(child), 1); }; this.children.push(child); } },
+  });
+  const asks = [], signals = [], elements = {replies: element()}, header = element(), list = elements.replies;
+  header.append(element()); list.append(header);
+  const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
+    + "\nlet node = null, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null, run = 1, sending = 0, broken = false;\nconst wait = () => new Promise(done => setTimeout(done)), $ = id => elements[id] ??= document.createElement(), board = {point() {}};\n"
+    + "const ask = async (where, about, signal) => { const name = where + ' ' + about.moves.at(-1); asks.push(name); if (where === '/settle') signals.push(signal); const a = await answers[name]; if (!a) throw new Error('busy'); return a; };\n"
+    + "const render = () => { left(); if (exploring && !over()) evaluate(node); replies(); };\n"
+    + ["texts", "cause", "inWords"].map(name => page.match(new RegExp(`^const ${name}=.*$`, "m"))[0]).join("\n") + "\n" + part("function path(n)", "// Shows a position, then plays on") + part("const LATE=", "function render(){")
+    + part("let offered=false", "function tree(){") + part("const told=(at,proof)=>", '$("settle").onclick')
+    + "\n;({learn, told, each, replies, enter: (n, id = run) => enter(n, id), here: () => node, on: n => { node = n; left(); }, say: a => { answers = a; }, moving: () => moving, line: () => $('settled').textContent})",
+    {asks, signals, elements, document: {createElement: element}, AbortController, setTimeout: (end, ms) => ms === 15000 || setTimeout(end)});
+  const {learn, told, each, replies, enter, here, on, say, moving, line} = world;
+  let fens = 0;
+  const state = (...moves) => ({fen: `W:WKa1:BKh8:${++fens}`, result: "*", moves}), place = (...moves) => ({parent: null, children: [], state: state(...moves)});
+  const go = score => ({kind: "cp", score, pv: []}), since = n => asks.slice(n).sort().join(), moves = at => at.replies.map(r => r.move).join("");
+  const buttons = () => list.children.slice(1), settled = {verdict: "draw", source: "proof"};
+
+  // "No answer" is asked about again when its position is entered, not when it is drawn, and the new answer then takes its place.
+  const at = place("a", "b"), aside = place(), a = state("x"), b = state("x");
+  say({"/state a": a, "/go a": go(-10), "/state b": b});
+  await enter(at); await at.estimates;
+  assert.equal(moves(at), "ab"); assert.equal(at.replies[1].estimate.kind, "failed");
+  let n = asks.length; say({"/state b": b, "/go b": go(-50)});
+  world.replies(); await turn(); assert.equal(since(n), "");
+  await enter(aside); await enter(at); await at.estimates;
+  assert.equal(since(n), "/go b,/state b"); assert.equal(at.replies[1].estimate.score, 50); assert.equal(moves(at), "ab");
+  await enter(at); assert.equal(moves(at), "ba"); assert.deepEqual(buttons().map(b => b.value), ["b", "a"]);
+  // While questions are out it waits for the last of them.
+  const early = place("a", "b"), slow = hung(); say({"/state a": a, "/go a": slow, "/state b": b});
+  await enter(early); const out = early.estimates; while (!early.replies?.[1].estimate) await turn();
+  n = asks.length; await enter(early); await turn(); assert.equal(since(n), "");
+  say({"/state b": b, "/go b": go(-50)}); slow.answer(go(-10)); await out; await turn(); await early.estimates;
+  assert.equal(since(n), "/go b,/state b"); assert.equal(early.replies.find(r => r.move === "b").estimate.score, 50);
+
+  // A position that loads late, for a run that is over, is not shown over the new one.
+  await enter(place(), 0); assert.ok(here() === early);
+
+  // The buttons of the moves stay, for a press that has begun: a proof changes only what they say, and other places move them.
+  await enter(at); const kept = buttons(), touched = list.touched;
+  learn(at.replies[1], settled); replies();
+  assert.equal(list.touched, touched); assert.equal(kept[1].children[0].textContent, "+0.10 draw ✓"); assert.ok(kept[0].classes.has("best"));
+  at.replies.reverse(); replies(); assert.deepEqual(buttons(), [...kept].reverse()); assert.ok(buttons()[1] === kept[0]); assert.ok(list.firstChild === header);
+
+  // Proofs of the moves: after the estimates, and only of moves that the search left open and that have no answer yet.
+  const many = place(..."abcdefg"), proof = Object.fromEntries([..."abcdefg"].map(m => [m, state("x")])), known = place();
+  known.state = {...proof.c}; learn(known, settled);
+  const ready = hung();
+  say({...Object.fromEntries([..."abcdefg"].map(m => ["/state " + m, proof[m]])), "/state f": {fen: "", result: "Draw", moves: []}, "/go a": ready, "/go b": go(-20), "/go c": go(-30), "/go d": {kind: "win", score: -2}, "/go g": go(-5),
+    "/settle a": settled, "/settle b": {verdict: "unknown"}, "/settle g": {verdict: "loss", source: "tables"}});
+  await enter(many); while (many.replies.filter(r => r.estimate).length < 6) await turn();
+  n = asks.length; const proving = each(many); await turn(); await turn(); assert.equal(since(n), "");
+  ready.answer(go(-10)); await proving;
+  assert.equal(since(n), "/settle a,/settle b,/settle g"); assert.equal(moving(), null);
+  assert.deepEqual(plain(many.replies.filter(r => r.proof).map(r => [r.move, r.proof.verdict]).sort()), [["a", "draw"], ["b", "unknown"], ["g", "loss"]]);
+  assert.equal(buttons().find(b => b.value === "a").children[0].textContent, "+0.10 draw ✓");
+  n = asks.length; await each(many); assert.equal(since(n), "");
+  // They also wait for a move whose "No answer" is being asked about again.
+  const again = place("a", "b"), later = hung(), open = state("x"); say({"/state a": open, "/go a": go(-10), "/state b": b}); await enter(again); await again.estimates;
+  say({"/state b": b, "/go b": later, "/settle a": settled, "/settle b": settled}); await enter(again); await turn();
+  n = asks.length; const both = each(again); await turn(); await turn(); assert.equal(since(n), "");
+  later.answer(go(-50)); await both; assert.equal(since(n), "/settle a,/settle b");
+  // After a failure the rest is not asked about, and nothing stays "asking". Whoever leaves the position hangs up.
+  const failing = place(..."abcd"); failing.replies = [..."abcd"].map(move => ({move, state: state("x"), estimate: {kind: "cp", score: 0}}));
+  say({}); on(failing); n = asks.length; await each(failing); assert.equal(since(n), "/settle a,/settle b"); assert.ok(failing.replies.every(r => !r.proof));
+  say({"/settle a": hung(), "/settle b": hung()}); each(failing); const mine = moving().stop.signal; await turn();
+  assert.deepEqual(buttons().map(b => b.children[0].textContent), ["0.00 …", "0.00 …", "0.00", "0.00"]);
+  assert.equal(signals.at(-1), mine); assert.equal(mine.aborted, false); on(many); assert.equal(mine.aborted, true); assert.equal(moving(), null);
+
+  // The answer about a position is written in the line of an equal one that is on the board, but only an answer that settles it.
+  const asked = place(), equal = place(), different = place(); equal.state = {...asked.state};
+  on(asked); told(asked, {verdict: "asking"}); assert.equal(line(), "Looking for a proof…");
+  on(equal); told(asked, {verdict: "unknown"}); assert.equal(line(), "Looking for a proof…");
+  told(asked, settled); assert.equal(line(), "Proven draw");
+  on(different); told(asked, {verdict: "win", source: "tables"}); assert.equal(line(), "Proven draw");
+}
 // A request is given up at its limit.
 assert.ok(limits.length && limits.every(l => l.ms === 15000));
 const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
