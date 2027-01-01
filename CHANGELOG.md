@@ -20,6 +20,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
   22 beside "Prove" search the moves of the position on the board deeper. A move that is proved to win stands above
   the estimates when the list is sorted again. "Prove" is shown only while exploring.
+- **Explore:** the left and right arrow keys go through the game also right after a baseline depth was chosen. On some computers they
+  changed the depth back. Under a finger "Prove" and the buttons beside "Deeper" are taller.
 
 ## 31 December 2026
 

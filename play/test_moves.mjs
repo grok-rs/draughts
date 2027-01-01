@@ -348,6 +348,13 @@ assert.equal(reachedDepth({replies: [{...ra, depth: 14, tried: undefined}, {...r
   const choose = (i, deep = null) => { began.length = 0; Object.assign(box, {value: ["14", "16"][i], selectedIndex: i}); runInNewContext(page.match(/^\$\("depth"\)\.onchange=.*$/m)[0] + "\nbox.onchange();",
     {$: () => box, box, deep, node: at, exploring: true, over: () => false, replies() {}, deepen: (n, depth) => began.push(depth)}); return began.join(); };
   assert.equal(choose(1), "16"); assert.equal(choose(0), ""); assert.equal(choose(1, {}), ""); }
+// The keys go through the game also from the baseline, and not from another choice. Up and down stay with the baseline.
+{ const pressed = [], depth = {matches: () => true}, other = {matches: () => true}; let key, kept;
+  runInNewContext(part('document.addEventListener("keydown"', "// Not a `task`: the game goes on"),
+    {document: {addEventListener: (_, f) => { key = f; }}, editing: false, $: id => id === "depth" ? depth : {click: () => pressed.push(id)}});
+  const press = (target, name) => { pressed.length = 0; kept = true; key({key: name, target, preventDefault() { kept = false; }}); return pressed.join() + (kept ? "" : " taken"); };
+  assert.deepEqual(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].map(k => press(depth, k)), ["back taken", "ahead taken", "", ""]);
+  assert.equal(press(other, "ArrowLeft"), ""); }
 // Nothing about depth outside the part that the website hides.
 const inside = id => page.indexOf('id="proving"') < page.indexOf('id="' + id + '"') && page.indexOf('id="' + id + '"') < page.indexOf('id="settled"');
 assert.ok(["base", "depth", "reached", "deeper"].every(inside)); assert.ok(!/id="base"[^>]*hidden/.test(page));
