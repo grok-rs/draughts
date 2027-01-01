@@ -13,13 +13,18 @@ the engine is known by its champion and by the commit. What is on `main`, but no
   of its nodes looks for a win that was missed, and a move is changed only if a search of the position after it confirms that. It is off
   unless it is asked for. The website does it at 500,000 nodes, the level that is chosen at first: +2.1 ± 1.2 Elo in 6,000 games against
   champion 6.1 without it.
+- **Engine:** on ARM processors, as in newer Macs, it looks at about 7% more positions a second with champion 6, measured on one Mac. The moves are
+  the same. This is for the engine built on the computer itself, as for `play.py`; the website is not faster.
 - **Board:** with `play.py`, a thought that is given up, by *New game*, *Pause*, going back or in any other way, is stopped. Before, the
   computer's next move waited for its end: a move of 1 s took 6.5 s when a thought of 6 s had been given up after half a second (#163).
 - **Endgame tables:** `shashki tables verify` also checks the index of every packed file, also of one beside its raw file. It names the
   file and, in most cases, the block where its index goes wrong. With `--samples 0` it does only that.
+- **Endgame tables:** `shashki tables build` or `pack` that fails leaves no unfinished file behind, and two of them can run at once.
 - **Explore:** with `play.py`, a baseline depth of 14 or 16 half-moves can be chosen for the estimates, and the buttons 16 to
   22 beside "Prove" search the moves of the position on the board deeper. A move that is proved to win stands above
   the estimates when the list is sorted again. "Prove" is shown only while exploring.
+- **Explore:** with `play.py`, the left and right arrow keys go through the game also right after a baseline depth was chosen. On some
+  computers they changed the depth back. Under a finger "Prove" and the buttons beside "Deeper" are taller.
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
