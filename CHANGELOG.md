@@ -6,6 +6,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 
 ## Waiting for the website
 
+- **Pages:** they also say "Russian checkers", the name of the game in the USA, on the main page and in the descriptions that search engines show.
+  The game itself is still called Russian draughts (#190).
 - **Engine:** on ARM processors, as in newer Macs, it looks at about 7% more positions a second with champion 6, measured on one Mac. The moves are
   the same. This is for the engine built on the computer itself, as for `play.py`; the website is not faster.
 - **Board:** with `play.py`, a thought that is given up, by *New game*, *Pause*, going back or in any other way, is stopped. Before, the

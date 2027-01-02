@@ -5,7 +5,7 @@
   <img src="assets/banner-light.svg" alt="shashki: Russian draughts that teaches itself" width="560">
 </picture>
 
-**A Rust engine for Russian draughts (шашки) that learned the game by playing itself on free Kaggle machines,<br>with machine-checked proofs that its move generator follows the rules.**
+**A Rust engine for Russian draughts (Russian checkers, шашки) that learned the game by playing itself on free Kaggle machines,<br>with machine-checked proofs that its move generator follows the rules.**
 
 [![Play in the browser](https://img.shields.io/badge/play-in_the_browser-606c38)](https://shashki-champion-4.vercel.app)
 [![Networks on Hugging Face](https://img.shields.io/badge/Hugging_Face-6_champions-ffc668)](https://huggingface.co/dromix/shashki)
@@ -46,6 +46,8 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 <details>
 <summary><b>New to Russian draughts? The rules in six lines</b></summary>
 <br>
+
+In the USA the game is called Russian checkers. It is not the American one: there men do not take backward, and a king goes one square at a time.
 
 - Twelve men a side, on the dark squares of a chessboard. White begins. Who cannot move has lost.
 - Men step forward, but they take backward too.
