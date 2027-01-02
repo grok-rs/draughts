@@ -1,0 +1,56 @@
+{
+ "1": {
+  "total": {
+   "positions": 32003856,
+   "searches": 25016680,
+   "games": 250575,
+   "bytes": 123559850,
+   "shards": 4
+  },
+  "end": 1798206755.193228
+ },
+ "2": {
+  "total": {
+   "positions": 320037178,
+   "searches": 250165965,
+   "games": 2501584,
+   "bytes": 1235942759,
+   "shards": 40,
+   "recipe": 1
+  },
+  "end": 1798354012.8850925
+ },
+ "3": {
+  "total": {
+   "positions": 320038044,
+   "searches": 250162996,
+   "games": 2502287,
+   "bytes": 1235897281,
+   "shards": 40,
+   "recipe": 1
+  },
+  "end": 1798508868.8519988
+ },
+ "4": {
+  "total": {
+   "positions": 320036682,
+   "searches": 250159101,
+   "games": 2501822,
+   "bytes": 1235942699,
+   "shards": 40,
+   "recipe": 1
+  },
+  "end": 1798652869.439825
+ },
+ "5": {
+  "total": {
+   "positions": 288033133,
+   "searches": 225154025,
+   "games": 2251928,
+   "bytes": 1117685765,
+   "shards": 40,
+   "recipe": 1
+  },
+  "end": 1798767614.1353853
+ }
+}

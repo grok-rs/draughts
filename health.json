@@ -1,0 +1,19 @@
+{
+ "jobs": {
+  "mail": 0,
+  "what": null
+ },
+ "note": "No new jobs: the collection is stopped or full. Recipe 2 is on hold: 15 finished jobs wait unpublished until somebody has looked. Recipe 3 is on hold: 37 finished jobs wait unpublished until somebody has looked.",
+ "colab": {
+  "mail": 0,
+  "what": null
+ },
+ "recipe": {
+  "mail": 0,
+  "what": null
+ },
+ "early": {
+  "mail": 0,
+  "what": null
+ }
+}
