@@ -196,7 +196,8 @@ class Table extends Board {
 }
 
 // Not AbortSignal.timeout, which Safari before 16 lacks: the call failed there every time.
-const within = ms => { const stop = new AbortController(); setTimeout(() => stop.abort(), ms); return stop.signal; };
+// Nor AbortSignal.any, which Safari has since 17.4: `given`, a signal too, ends the question before its time.
+const within = (ms, given) => { const stop = new AbortController(), end = () => stop.abort(); setTimeout(end, ms); given?.addEventListener("abort", end); return stop.signal; };
 
 // Every browser has its own words for a lost connection, but all of them throw a TypeError. What stands before the server says
 // that it is late or down, and not in JSON.
