@@ -21,6 +21,8 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
+- **Explore:** the ring of the keyboard focus around *Taller* is whole also where scrollbars take no room, as on a Mac with a trackpad. With a
+  mouse it is thinner.
 
 ## 1 January 2027
 

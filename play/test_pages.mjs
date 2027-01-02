@@ -31,6 +31,14 @@ for (const {name, files: [, ...scripts]} of pages) for (const file of scripts) {
   if (!["words.js", "types.js"].includes(file)) assert.ok(worded.includes(file), `${name} needs ${file}, which is not in the scripts of test_words.mjs`);
 }
 
+// The list of possible moves cuts off what stands out of it, and the ring of the focus around "Taller" ends at its edge.
+const rings = [...read("style.css").matchAll(/#replies p button:focus-visible ?\{([^}]*)\}/g)].map(([, rule]) => rule);
+assert.equal(rings.length, 2, "style.css has the ring around Taller in a form that this test does not know");
+for (const rule of rings) {
+  const [width, offset] = ["width", "offset"].map(name => parseFloat(new RegExp(`outline-${name}:([^;]*)`).exec(rule)?.[1]));
+  assert.ok(width > 0 && width + offset <= 0, `the ring around Taller stands out of its button and is cut: ${rule}`);
+}
+
 let count = 0;
 for (const {includes, javascript} of JSON.parse(read("../biome.jsonc").replace(/(^|\s)\/\/.*$/gm, "")).overrides) for (const path of includes) {
   const file = path.replace("play/", ""), on = pages.filter(page => page.files.includes(file));

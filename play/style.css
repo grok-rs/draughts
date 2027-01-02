@@ -114,11 +114,12 @@ nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight
 .match #game .row button,.match #keep button {padding-inline:6px}
 .match #replies button>span {margin-left:auto;align-self:baseline;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
 .match #replies small {flex:none;align-self:baseline;min-width:3.6em;font-size:11px;font-weight:400;color:#a33;text-align:right}
-/* The list cuts off what stands out of it, so the ring in its header is a thin one. */
-.match #replies p button:focus-visible {outline-width:2px;outline-offset:0}
+/* The list cuts off what stands out of it, so the ring in its header stays inside the button. With a mouse the letters begin
+   2px from its edge: a thicker ring or rounder corners would touch them. */
+.match #replies p button:focus-visible {outline-width:1px;outline-offset:-1px;border-radius:4px}
 /* A finger needs taller rows than a mouse. One row fewer and a lower list of the game keep the page below where a mouse has it,
    but for the 6px of the row with "Prove", which the website does not have. */
-@media(pointer:coarse){.match #moves{--rows:7;--row:30px;--game:90px} .match #replies>button{padding-block:4px} .match #replies p button{padding:3px 4px} .match #replies p button:focus-visible{outline-offset:-2px}
+@media(pointer:coarse){.match #moves{--rows:7;--row:30px;--game:90px} .match #replies>button{padding-block:4px} .match #replies p button{padding:3px 4px} .match #replies p button:focus-visible{outline-width:2px;outline-offset:-2px}
   .match #deeper button,.match #proving #settle{padding-block:5px} .match #proving .row{min-height:31px}}
 /* The rows are 2px apart, so the next one would cover the ring of the focus. */
 .match #replies>button:focus-visible {position:relative;z-index:1}
