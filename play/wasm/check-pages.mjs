@@ -127,6 +127,17 @@ try {
     await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await press("#clear"); await run('document.querySelector("#input").value = "b: b1–12: w 21–32"');
     await press("#load"); await until("the position", 'looks(root) === looks(START) && root[0] === "B"');
   });
+  // A text can be pasted anywhere. The page asks before it replaces a game with moves, and in a field the text stays what it is.
+  await page("/", async ({run, text, until}) => {
+    const paste = (what, where = "body") => run(`{ const data = new DataTransfer(); data.setData("text", ${JSON.stringify(what)}); document.querySelector("${where}").dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true})); }`);
+    const answer = yes => run(`window.asked = 0; window.confirm = () => { asked++; return ${yes}; }`);
+    await text("#status", "Standard starting position"); await answer(false); await paste("1. c3-d4 d6-c5"); await text("#told", "Game imported"); await until("an end", "!busy");
+    await paste("W:Wa1:Bh8", "#note"); assert.equal(await run("asked"), 0); await paste("W:Wa1:Bh8"); assert.equal(await run("asked"), 1); assert.equal(await run("busy || path(node).length"), 2);
+    await answer(true); await paste("W:Wa1:Bh8"); await text("#told", "Board imported"); await until("the position", '!busy && root === "W:Wa1:Bh8"');
+    await run("scrollTo(0, document.body.scrollHeight)"); await paste("no game"); await text("#status", "is not a move"); assert.equal(await run("root"), "W:Wa1:Bh8");
+    await until("the status on the screen", '(r => r.top > -1 && r.bottom < innerHeight + 1)(document.querySelector("#status").getBoundingClientRect())');
+    await paste("1. c3-d4 d6-c5 2. a1-h8"); await text("#status", "the rest is left out"); assert.equal(await run("asked"), 1);
+  });
   // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
   const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
   await page("/", async ({press, choose, move, text, until, run}) => {

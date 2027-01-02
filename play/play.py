@@ -8,6 +8,7 @@ and /analysis looks at positions in the browser.
 
 import argparse
 import base64
+import diagram
 import library
 import os
 import random
@@ -55,6 +56,7 @@ FILES = {
     "/board.js": ("board.js", "text/javascript"),
     "/rvb.js": ("rvb.js", "text/javascript"),
     "/gif.js": ("gif.js", "text/javascript"),
+    "/picture.js": ("picture.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
 # The networks of the analysis in the browser, by the name that lab.py gives them or by that of networks.py.
@@ -393,6 +395,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/clip":
                 clip(base64.b64decode(request["gif"], validate=True))
                 return self.answer(200, "application/json", b"{}")
+            if self.path == "/picture":
+                read = diagram.read(request["picture"], self.connection)
+                return read and self.answer(200, "application/json", json.dumps(read).encode())
             moves, fen = request["moves"], request.get("fen")
             if fen is not None and not FEN.fullmatch(fen):
                 raise ValueError("not a position")

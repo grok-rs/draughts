@@ -19,6 +19,11 @@ the [IDF 780-entry table](https://idf64.org/tables-of-draw/), the women's table 
 in classical and handicap games. *Flying men* offers the 413 variants of the IDF table in which men stand on other squares
 before the first move; to place them yourself select a piece and then an empty destination.
 In the editor choose a piece, then click squares; another click with the same piece removes it. For example, load `W:Wa1:Bc3` and choose to play White.
+A game or a position can be pasted anywhere on the page, without *Import*. The page asks before it replaces a game with moves.
+With `play.py` the same works for a picture of a board: it opens in the position editor, and *Load position* sends it to Claude: to Sonnet, and
+to Opus too when Sonnet is not sure. The squares to check are marked, and the picture stays below the field. It needs
+`pip install anthropic`, and `ant auth login` or `ANTHROPIC_API_KEY`. Some Claude plans include credits for the API; otherwise a picture costs
+about half a cent, or two to three cents when it is hard to read.
 Check survival for the engine. Black can force a win in one reply. For a defensive certificate
 try `W:WKa1:BKh6`. Press Play to follow a checked strategy. The browser check starts from scratch
 and expands up to 40,000 states. A bound reached without success gives **Unresolved**.

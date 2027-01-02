@@ -17,7 +17,7 @@
         // These are used by another script of the page, or by the server.
         "noUnusedVariables": {"level": "error", "options": {"ignore": {"*": [
           "Board", "FACETS", "GROUPS", "Index", "KINDS", "LEVELS", "MINE", "ORDERS", "PART", "PLACES", "Rules", "Signs", "Story", "TYPES", "Table", "User", "WORDS", "Wish",
-          "ask", "clock", "film", "labelOf", "learn", "levelName", "levelOf", "nameOf", "namesOf", "peek", "raise", "readCode", "readFile", "readRvb", "relabel", "saysOf", "search", "share", "sheet",
+          "ask", "clock", "film", "labelOf", "learn", "levelName", "levelOf", "nameOf", "namesOf", "peek", "pictureIn", "pictureUrl", "raise", "readCode", "readFile", "readPicture", "readRvb", "relabel", "saysOf", "search", "share", "sheet",
           "shelves", "still", "translate", "typesLike", "within", "writeCode", "writeGame"
         ]}}}
       },
@@ -38,8 +38,9 @@
     {"includes": ["play/board.js"], "javascript": {"globals": ["T", "readRvb"]}},
     {"includes": ["play/rvb.js"], "javascript": {"globals": ["T", "fault", "field"]}},
     {"includes": ["play/gif.js"], "javascript": {"globals": ["T", "lang", "pieces", "squares"]}},
+    {"includes": ["play/picture.js"], "javascript": {"globals": ["T", "ask", "fault"]}},
     {"includes": ["play/index.html"], "javascript": {"globals": [
-      "LONGEST", "START", "T", "Table", "WORDS", "ask", "caption", "fault", "film", "lang", "pieces", "readFile", "readPosition", "readText", "sheet",
+      "LONGEST", "START", "T", "Table", "WORDS", "ask", "caption", "fault", "film", "lang", "pictureIn", "pictureUrl", "pieces", "readFile", "readPicture", "readPosition", "readText", "sheet",
       "still", "translate", "within", "writeCode", "writeGame"
     ]}},
     {"includes": ["play/online.html", "play/online.js"], "javascript": {"globals": [

@@ -50,7 +50,9 @@
           <button data-tool="" aria-label="Remove pieces" title="Remove pieces">✕</button>
         </div>
         <div class="row"><button id="clear">Clear board</button><button id="fill">Starting pieces</button></div>
-        <label>Position<input id="input" placeholder="W:Wa1:Bc3"></label><button id="load">Load position</button>
+        <label>Position (text or picture)<input id="input" placeholder="W:Wa1:Bc3"></label>
+        <div class="row"><button id="load">Load position</button><button id="drop" hidden>Remove picture</button></div>
+        <img id="picture" alt="The pasted picture" hidden>
       </div>
       <label>First move<select id="first"><option value="W">White</option><option value="B">Black</option></select></label>
       <label><input id="vary" type="checkbox" checked> Vary strong openings</label>
@@ -90,6 +92,7 @@
 <script src="/board.js"></script>
 <script src="/rvb.js"></script>
 <script src="/gif.js"></script>
+<script src="/picture.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const initial=START;
@@ -104,6 +107,11 @@ let checked=null;     // the side whose strategy was checked from the starting p
 // The game is a tree of {move, parent, children, state, note, comment, next}. `node` is the position on the board, `next`
 // the child visited last, `note` what the engine said and `comment` what the player wrote. Nothing is lost by going back and playing something else: that begins a variation.
 let node=null, moving=null, whole=null, evaluated=null;
+// Only play.py can read a picture of a board, so build.py turns this off for the website.
+const PICTURES=true;
+let picture="";       // what "Load position" sends instead of the text. Once read it stays on the page, to compare it with the board
+let unsure=[];        // the squares that were hard to read, until they are edited
+let reading=null;     // stops the question to Claude
 let tool="W";         // what a click puts on the board in the position editor: a color, and K for a king; or nothing
 let auto=true;        // the computer moves by itself; not while somebody looks around
 let exploring=false;  // both sides are moved by hand, and every possible move is evaluated
@@ -130,7 +138,7 @@ function position(){
 function preview(){
   checked=null; write($("proof"));
   root=position(); $("input").value=root;
-  board.show({fen:root,below,hint:selected||removed});
+  board.show({fen:root,below,hint:selected||removed||unsure});
   buttons();
   const variant=$("variant").value&&{variant:$("variant").selectedOptions[0].text};
   say(()=>[T("Standard starting position."),removed?T("Playing without {square}.",{square:removed})
@@ -138,12 +146,15 @@ function preview(){
     selected?T("Choose an empty dark square."):variant?$("first").value==="W"?T("Flying men {variant}. White moves.",variant):T("Flying men {variant}. Black moves.",variant)
       :T("Choose a variant from the list, or select a man and then its new square."),
     T("Choose an IDF starting position."),
-    !sides()?T("Both sides need at least one piece."):tool?T("Click squares to place it. Click again to remove it."):T("Click pieces to remove them.")][mode()]);
+    !sides()?T("Both sides need at least one piece."):unsure.length?T("Not sure about {squares}. Compare with the picture.",{squares:unsure.join(", ")}):tool?T("Click squares to place it. Click again to remove it."):T("Click pieces to remove them.")][mode()]);
 }
 const sides=()=>["W","B"].every(c=>Object.values(layout).some(p=>p.color===c));
 function choose(what){
   tool=what;
   for(const b of $("tools").children)b.setAttribute("aria-pressed",b.dataset.tool===tool);
+}
+function attach(url){
+  picture=url; $("picture").src=url; $("picture").hidden=$("drop").hidden=!url; $("input").hidden=!!url;
 }
 function edit(s){
   if(busy)return;
@@ -165,12 +176,13 @@ function edit(s){
         return say(()=>T("Remove a piece first. Each side can have up to 12."));
       layout[s]={color:tool[0],king:tool.length===2};
     }else delete layout[s];
+    unsure=unsure.filter(u=>u!==s);
   }else return;
   preview();
 }
 function reset(){
   if(busy)return;
-  anew(); node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null;
+  anew(); node=null; left(); whole?.abort(); shelve([]); editing=true; auto=true; exploring=false; board.point(""); selected=removed=null; unsure=[]; attach("");
   board.setup=[1,2,4].includes(mode())?edit:null;  // in the other modes no square can be chosen
   $("setup").hidden=false; $("game").hidden=$("film").hidden=true; write($("told")); write($("new"),()=>T("Reset setup"));
   $("flying").hidden=mode()!==2; $("library").hidden=mode()!==3; $("editor").hidden=mode()!==4;
@@ -184,9 +196,10 @@ function reset(){
 }
 function buttons(){
   document.querySelectorAll("#setup button,#setup select,#new,#players,#side").forEach(el=>el.disabled=busy);
+  $("drop").disabled=busy&&!reading; write($("drop"),reading?()=>T("Cancel"):()=>T("Remove picture"));
   $("copy").disabled=busy||editing; $("bring").disabled=$("open").disabled=$("games").disabled=busy;
   $("yours").hidden=players()!=="pc";
-  $("start").disabled=busy||(mode()===1&&!removed)||(mode()===3&&!$("opening").value)||(mode()===4&&!sides());
+  $("start").disabled=busy||(mode()===1&&!removed)||(mode()===3&&!$("opening").value)||(mode()===4&&(!sides()||!!picture));
   $("prove").disabled=$("start").disabled||players()!=="pc";
   $("first").disabled=busy||![2,4].includes(mode());
 }
@@ -828,6 +841,17 @@ $("file").onchange=()=>{
   $("file").value="";  // so that the same file can be opened again
 };
 $("games").onchange=()=>task(()=>take(+$("games").value));
+document.addEventListener("paste",async e=>{
+  const text=e.clipboardData.getData("text").trim(), file=PICTURES&&!text&&pictureIn(e.clipboardData), before=node;
+  if(busy||(text?e.target.matches("textarea,input:not([type])"):!file))return;
+  e.preventDefault();
+  if(!editing&&(node.parent||node.children.length)&&!confirm(T("This replaces the game on the board.")))return;
+  if(file)return attachPicture(file);
+  await bring(()=>readText(text));
+  if(node!==before&&!library[current].problem)return;
+  // `told` is far below the board, and the page may be scrolled down to the notes.
+  say(texts.get($("told"))); $("status").scrollIntoView({block:"nearest"});
+});
 // Who plays can change at any time. The computer then takes over where it has to.
 $("players").onchange=$("side").onchange=e=>{
   if(e.target===$("side"))below=human();
@@ -933,13 +957,38 @@ const random=async(list,from)=>{if(await listed()){list.selectedIndex=from+Math.
 $("shuffle").onclick=()=>random($("variant"),1);
 $("random").onclick=()=>random($("opening"),0);
 $("table").onchange=()=>{fill($("opening"),tables[$("table").value]);reset();};
-$("clear").onclick=()=>{layout={};preview();};
-$("fill").onclick=()=>{layout=pieces(initial);preview();};
+$("clear").onclick=()=>{layout={};unsure=[];preview();};
+$("fill").onclick=()=>{layout=pieces(initial);unsure=[];preview();};
 $("tools").onclick=e=>{const b=e.target.closest("button");if(b){choose(b.dataset.tool);preview();}};
-$("load").onclick=()=>task(async()=>{
+const pasted=()=>say(()=>T("“Load position” sends the picture to Claude."));
+async function attachPicture(file){
+  let url="";
+  await task(async()=>{url=await pictureUrl(file);});
+  if(!url)return;  // the game goes on when the picture could not be opened
+  if(!editing||mode()!==4){$("mode").selectedIndex=4;reset();}
+  attach(url);unsure=[];preview();pasted();
+  $("load").focus({preventScroll:true});
+}
+$("drop").onclick=()=>{
+  if(reading)return reading.abort();
+  attach("");unsure=[];preview();$("input").focus();
+};
+async function recognise(){
+  const stop=reading=new AbortController(); buttons();
+  say(()=>T("Claude is reading the picture…"));
+  try{
+    const read=await readPicture(picture,stop.signal);
+    layout=pieces(read.fen);unsure=read.unsure;picture="";$("input").hidden=false;preview();
+    if(!unsure.length)say(()=>T("The position is read. Compare it with the picture."));
+  }catch(err){
+    if(!stop.signal.aborted)throw err;
+    pasted();
+  }finally{reading=null;}
+}
+$("load").onclick=()=>picture?task(recognise).then(()=>$("load").focus({preventScroll:true})):task(async()=>{
   // The server knows only the form that readPosition() makes, and says so about everything else.
   const text=$("input").value.trim(), s=await ask("/state",{fen:readPosition(text)??text,moves:[]});
-  layout=pieces(s.fen);$("first").value=s.fen[0];preview();
+  layout=pieces(s.fen);unsure=[];$("first").value=s.fen[0];preview();
 });
 choose(tool);
 reset();
