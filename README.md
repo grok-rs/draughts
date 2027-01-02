@@ -61,16 +61,18 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/status-dark.svg">
-  <img src="assets/status-light.svg" alt="Calendar from 16 December 2026 to 20 January 2027, state of 2 January. Done: champions 1 to 6.1 between 16 and 30 December, 9.6 billion positions from self-play, paused since 1 January, and nine tenths of the endgame tables with men only for 10 to 12 pieces, 206 billion positions. Running: the rest of these, and tables for 13 pieces, until about 5 January. Planned, dates are estimates: a match of the next network against champion 6.1, not before 4 January, tables for 14 pieces from about 6 to 10 January and for 15 pieces from about 11 to 20 January, then 16 to 18" width="820">
+  <img src="assets/status-light.svg" alt="Calendar from 16 December 2026 to 20 January 2027, state of 2 January. Done: champions 1 to 6.1 between 16 and 30 December, 9.6 billion positions from self-play, paused since 1 January, and endgame tables with men only for 10 to 12 pieces, 225 billion positions. Running: tables for 13 pieces, until about 5 January, and the second of two matches of the next network against champion 6.1. Planned, dates are estimates: tables for 14 pieces from about 6 to 10 January and for 15 pieces from about 11 to 20 January, then 16 to 18" width="820">
 </picture>
 
 **As of 2 January 2027:**
 
-- **Running now, until about 5 January:** free Kaggle machines build endgame tables for 13 pieces, men only. Most of those for 10 to 12
+- **Running now, until about 5 January:** free Kaggle machines build endgame tables for 13 pieces, men only. Those for 10 to 12
   pieces are built. Where a table is certain, it says win, draw or loss, worked out backwards from the end, not guessed. Self-play is
   paused, as it needs the same machines.
-- **Next, not before 4 January:** a network with three times the training of champion 6.1 plays against it. If it does not win, 6.1 stays.
-- **Nobody knows yet** whether such tables make a network stronger. In a first try solved endgames made it slightly weaker.
+- **Also running:** a network with three times the training of champion 6.1 plays against it. It won the first match, by 1.6 ± 0.9 Elo. It has to pass a second
+  one with more time to think, or 6.1 stays.
+- **New on 2 January:** solved endgames can make a network a little stronger, by 1.4 ± 1.1 Elo in quick games, if they correct the positions of our own
+  games. Whether the larger tables add to that, nobody knows yet.
 
 [What we tried, what we plan, and what we collected](#what-comes-next) · [How to help](#how-to-help)
 
@@ -663,7 +665,8 @@ A change stays only if it wins games. How many, and by how much, is written down
 
 | Date | Question | Answer | Games |
 |---|---|---|---:|
-| not over | Does it help to correct our own positions with 7 to 10 pieces by solved endgames? | **Open.** The training was nearly done when the free graphics card hours of the week ran out | none yet |
+| 2&nbsp;Jan | Is the network with three times the training better than champion 6.1? | **First of two matches won**, +1.6&nbsp;±&nbsp;0.9 with 100,000 positions a move. The second is running | 20,000 |
+| 2&nbsp;Jan | Does it help to correct our own positions with 7 to 10 pieces by solved endgames? | **Yes, a little**, +1.4&nbsp;±&nbsp;1.1 over [two trainings of each kind](lab/notes.md#exact-values-for-our-own-positions-2-january-2027) | 20,000 |
 | 1&nbsp;Jan | Do [three times the training](lab/notes.md#solved-endgames-and-longer-training-1-january-2027) and twice the positions help? | **Yes**, +4.5&nbsp;±&nbsp;1.6 against the network that became champion 6.1 | 10,000 |
 | 1&nbsp;Jan | Do solved endgames help, as half of the training? | **No**, −1.8&nbsp;±&nbsp;1.5. It judged 7 to 9 pieces better and played worse | 10,000 |
 | 1&nbsp;Jan | Are solved endgames enough to learn from? | **No.** From 10 pieces on it was 3 to 6 times as far from the truth as one that also had self-play. No match was planned, as it never saw an opening | none |
@@ -672,14 +675,14 @@ A change stays only if it wins games. How many, and by how much, is written down
 | 29&nbsp;Dec | Do [more positions and longer training](lab/notes.md#more-positions-and-longer-training-in-games-28-and-29-december-2026) win games? | **Yes.** Against the base of champion 6 the first networks won by 9 Elo, and those trained longer still by 11. More positions brought about 3 of the 9, longer training more | 84,000 |
 | 29&nbsp;Dec | Does a [search](https://github.com/grok-rs/draughts/pull/66) that did better in an exam win games? | **Not shown**, +0.6&nbsp;±&nbsp;1.3. Dropped | 6,000 |
 
-The matches of 1 January, and most games of the 84,000, were quick ones: 25,000 positions a move, with endgame tables. With four times as many
+The matches of 1 January, the one about corrected positions, and most games of the 84,000, were quick ones: 25,000 positions a move, with endgame tables. With four times as many
 positions the 9 Elo became 3, and the 11 became 5. And ± covers the luck of the games, not that of a training: on 1 January there was one of each kind.
 
 ### The next champion
 
-The network with three times the training first learns endings, as champion 6.1 did. Then it plays 6.1 under the conditions of the website, **not before 4 January**. In
-20,000 games with 100,000 positions a move the whole margin has to be above 0. In 18,000 with 500,000 it has to be ahead, and the margin must not reach
-below −0.7 Elo ([the rules](lab/tables/program.md#the-score-in-three-steps)).
+The network with three times the training has learned endings, as champion 6.1 did. Now it plays 6.1 under the conditions of the website. In
+20,000 games with 100,000 positions a move the whole margin has to be above 0: **passed on 2 January**. In 18,000 with 500,000 it has to be ahead, and the margin must not reach
+below −0.7 Elo: running, **until about 3 January** ([the rules](lab/tables/program.md#the-score-in-three-steps)).
 
 The number 7 is kept for a clear step. [Its rules](https://github.com/grok-rs/draughts/issues/48) ask for more, such as how often it loses, and it has
 no date.
@@ -692,21 +695,20 @@ are men, at most nine a side:
 
 | Pieces | Positions | Exact | State on 2 January |
 |---:|---:|---:|---|
-| 10 | 16 billion | 84% | 98% built, the rest is running |
-| 11 | 54 billion | 73% | 95% built, the rest is running |
-| 12 | 156 billion | 62% | 89% built, the rest is running |
-| 13 | 388 billion | not known | running, until about 5 January |
+| 10 | 16 billion | 84% | built |
+| 11 | 54 billion | 75% | built |
+| 12 | 156 billion | 66% | built |
+| 13 | 388 billion | not known | 33% built, the rest is running, until about 5 January |
 | 14 | 813 billion | not known | planned, about 6 to 10 January |
 | 15 | 1,415 billion | not known | planned, about 11 to 20 January, uncertain |
 | 16 to 18 | 5,697 billion | not known | no date, about two months of machines |
 
 "Exact" is the share of positions without a capture where win, draw or loss is certain. It falls, because a man who becomes a king leaves these
-tables. All that is built took one day, 1 January, and 20 hours of free machines with four processors. We picked 135 million positions at random: each
+tables. Those for 10 to 12 pieces took one day and 21 hours of free machines with four processors. We picked 179 million of their positions at random: each
 agrees with those one move later.
 
-The engine will go on without tables. They are meant as a teacher, and the next test asks whether they are a good one: the same training with and
-without exact values for our own positions with 7 to 10 pieces, then 10,000 games. If the whole margin is above 0, they are used, and if the result is 0
-or below, they are not. In between, both are trained once more and play 10,000 more. Tables for 11 pieces and more are not in this test yet.
+The engine will go on without tables. They are meant as a teacher. Exact values for our own positions with 7 to 10 pieces passed their test on 2 January, so
+the next long training has them from the start. It runs since that day. Tables for 11 pieces and more are not in it yet.
 
 ### Positions from self-play
 
