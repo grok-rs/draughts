@@ -22,6 +22,12 @@ const WORDS = {
   "Bot": ["Бот", "Бот"],
   // The game
   "Russian draughts": ["Шашки", "Русские шашки"],
+  // Only English has two names for the game, so the others say something else here.
+  "Russian draughts (Russian checkers)": ["Шашки", "Русские шашки"],
+  "Also called Russian checkers": ["На дошці 8 × 8", "На доске 8 × 8"],
+  "Play Russian draughts, also called Russian checkers, in the browser against an engine that taught itself. Free, no sign-up.":
+    ["Грайте в шашки у браузері проти рушія, який навчився грати сам. Безкоштовно й без реєстрації.",
+     "Играйте в русские шашки в браузере против движка, который научился играть сам. Бесплатно и без регистрации."],
   "Board": ["Дошка", "Доска"],
   "First position": ["Початкова позиція", "Начальная позиция"],
   "Move back": ["Хід назад", "Ход назад"],
@@ -303,7 +309,7 @@ const WORDS = {
      "В программе для доказательств произошла ошибка. Подробности — в терминале play.py"],
   // Online play
   "Play online: Russian draughts": ["Шашки онлайн", "Русские шашки онлайн"],
-  "Play Russian draughts with a friend or with whoever is online, watch games, or try our bots. Free, no sign-up.":
+  "Play Russian draughts (Russian checkers) with a friend or with whoever is online, watch games, or try our bots. Free, no sign-up.":
     ["Грайте в шашки з другом або з тим, хто зараз онлайн, дивіться партії чи змагайтеся з ботами. Безкоштовно й без реєстрації.",
      "Играйте в русские шашки с другом или с тем, кто сейчас онлайн, смотрите партии, пробуйте силы в игре с ботами. Бесплатно и без регистрации."],
   "Play online": ["Гра онлайн", "Игра онлайн"],
@@ -674,6 +680,9 @@ const WORDS = {
   "Online play cannot be reached right now. Please try again.": ["Гра онлайн зараз недоступна. Спробуйте ще раз.", "Игра онлайн сейчас недоступна. Попробуйте ещё раз."],
   // Puzzles
   "Puzzles: Russian draughts": ["Шашкові задачі", "Задачи по русским шашкам"],
+  "Puzzles of Russian draughts, also called Russian checkers: find the winning combination. Free, no sign-up.":
+    ["Шашкові задачі: знайдіть виграшну комбінацію. Безкоштовно й без реєстрації.",
+     "Задачи по русским шашкам: найдите выигрывающую комбинацию. Бесплатно и без регистрации."],
   "Previous": ["Попередня", "Предыдущая"],
   "Next": ["Наступна", "Следующая"],
   "Hint": ["Підказка", "Подсказка"],
@@ -940,6 +949,9 @@ const WORDS = {
   "Stopped by hand.": ["Зупинено вручну.", "Остановлено вручную."],
   // The analysis
   "Analysis: Russian draughts": ["Аналіз: російські шашки", "Анализ: русские шашки"],
+  "Analyse games and positions of Russian draughts, also called Russian checkers. The engine runs in your browser. Free, no sign-up.":
+    ["Аналізуйте партії та позиції російських шашок. Рушій працює просто у вашому браузері. Безкоштовно й без реєстрації.",
+     "Анализируйте партии и позиции в русских шашках. Движок работает прямо в браузере. Бесплатно и без регистрации."],
   "Analysis": ["Аналіз", "Анализ"],
   "Board and game": ["Дошка й партія", "Доска и партия"],
   "The best lines from this position, the signs of the moves and the whole game, on a page of its own":
