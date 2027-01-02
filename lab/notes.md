@@ -607,3 +607,28 @@ Matches of 10,000 games, 25,000 nodes, tables of six pieces on both sides, rules
 
 The second is no pure test of length: `today` had 6.96 billion positions of recipes 1 to 3 and 1,800,000 steps, `r901-k600-s1` 3.6 billion of recipe 1 and 600,000. That
 network is champion 6.1 before its lessons on endings, so this is no result against champion 6.1.
+
+## Exact values for our own positions (2 January 2027)
+
+`marks` is `today` of the entry above, but where the solved tables know a position of our own, its label is held inside a fence around the exact result. They are the
+published ones for 7 to 9 pieces and our own with men only for 10. 300,000 steps, two seeds of each. Distance from the truth, minus is nearer:
+
+| `marks` against `today` | 7 to 9 pieces | 10 to 14 | 15 to 24 |
+|---|---:|---:|---:|
+| seed 0 | −7.1 ± 0.7% | −1.5 ± 1.8% | +0.2 ± 1.7% |
+| seed 1 | −6.5 ± 0.7% | +1.6 ± 1.8% | +0.9 ± 1.7% |
+
+Matches as above, 25,000 nodes, tables of six pieces on both sides. Fixed before: kept if the whole range is above 0, dropped if the mean is not, and in between a second
+seed and a decision over all 20,000 games:
+
+| | Elo | Pairs |
+|---|---:|---|
+| seed 0 | +0.8 ± 1.6 | 0, 271, 4437, 291, 1 |
+| seed 1 | +2.0 ± 1.6 | 0, 233, 4478, 288, 1 |
+| both | **+1.4 ± 1.1** | 0, 504, 8915, 579, 2 |
+
+Kept. It is not tried with the settings of the website.
+
+**The next candidate.** `today` with 1,800,000 steps took both lessons on endings of champion 6, rules as for 6.1: right order of two moves in lost endings 0.828,
+errors on endings +4.1% and −0.8% against champion 6, error in the middlegame +3.7% over the base. The version with only the old games lost 8.3% there, so it failed.
+First match against champion 6.1, 100,000 nodes, no tables, 20,000 games: **+1.6 ± 0.9**, pairs 0, 305, 9297, 398, 0. The second, with 500,000 nodes, is not over.
