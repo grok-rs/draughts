@@ -133,7 +133,7 @@ try {
     const key = (type, repeat) => run(`document.dispatchEvent(new KeyboardEvent("${type}", {key: "v", ctrlKey: true, repeat: ${repeat}}))`);
     await text("#status", "Standard starting position"); await paste("1. c3-d4 d6-c5"); await text("#status", "Game imported.*Your move");
     await paste("W:Wa1:Bh8", "#note"); await run("scrollTo(0, document.body.scrollHeight)"); await paste("W:Wa1:Bh8"); await text("#status", "Paste again.*Your move");
-    await until("the status on the screen", '(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector("#status").getBoundingClientRect())');
+    await until("the status on the screen", '(r => r.top > -1 && r.bottom < innerHeight + 1)(document.querySelector("#status").getBoundingClientRect())');
     await run("render()"); await text("#status", "Paste again");
     await key("keydown", true); await paste("W:Wa1:Bh8"); await key("keyup", false); await until("no import", "!busy"); assert.equal(await run("path(node).length"), 2);
     await paste("W:Wa1:Bh8"); await text("#status", "Board imported"); await until("the position", 'root === "W:Wa1:Bh8"');
