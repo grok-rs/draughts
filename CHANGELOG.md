@@ -21,7 +21,7 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
-- **Explore:** the arrow of a move begins at the edge of the piece, so the crown of a king stays clear.
+- **Explore and puzzles:** the arrow of a move, also that of the third hint, begins at the edge of the piece and not in its middle.
 
 ## 1 January 2027
 

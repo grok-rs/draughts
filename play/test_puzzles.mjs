@@ -168,7 +168,7 @@ same(clicks(both, "b6", "a5"), [null, 1]); same(clicks(both, "b6", "a5", "a5"), 
 for (const way of both) { same(clicks(both, "b6", "a5", ...way.split(":").slice(1)), [way, 1]); same(clicks(both, ...way.split(":")), [way, 0]); }
 same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "g7"), ["c3:e5:g7", 0]); same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "e5", "c7"), ["c3:e5:c7", 0]);
 same(clicks(["c3-d4", "c3-b4", "e3-f4"], "c3", "e3", "f4"), ["e3-f4", 0]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "e5"), ["c3:e5", 1]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "a5"), ["c3:a5:c7:e5", 1]);
-// The arrow of a move begins at the edge of the piece and bends and ends in the middle of the squares, with the board both ways up.
+// The size of a piece comes from the style, so that the arrow and the piece cannot drift apart.
 const radius = .5 - /^\.p \{[^}]*inset:(\d+)%/m.exec(source("style.css"))[1] / 100;
 function arrow(move, below) {
   let html = "";
