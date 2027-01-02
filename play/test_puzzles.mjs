@@ -168,4 +168,18 @@ same(clicks(both, "b6", "a5"), [null, 1]); same(clicks(both, "b6", "a5", "a5"), 
 for (const way of both) { same(clicks(both, "b6", "a5", ...way.split(":").slice(1)), [way, 1]); same(clicks(both, ...way.split(":")), [way, 0]); }
 same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "g7"), ["c3:e5:g7", 0]); same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "e5", "c7"), ["c3:e5:c7", 0]);
 same(clicks(["c3-d4", "c3-b4", "e3-f4"], "c3", "e3", "f4"), ["e3-f4", 0]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "e5"), ["c3:e5", 1]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "a5"), ["c3:a5:c7:e5", 1]);
-console.log(`Passed 400 searches in ${all.length} puzzles, addresses, orders, what a browser remembers, and the way of a capture. A search in 20,000 takes ${each.toFixed(0)} ms, their index has ${(JSON.stringify(index).length / 1e6).toFixed(1)} MB.`);
+// The arrow of a move begins at the edge of the piece and bends and ends in the middle of the squares, with the board both ways up.
+const radius = .5 - /^\.p \{[^}]*inset:(\d+)%/m.exec(source("style.css"))[1] / 100;
+function arrow(move, below) {
+  let html = "";
+  const children = Array.from({length: 64}, (_, i) => "abcdefgh"[below === "W" ? i & 7 : 7 - (i & 7)] + (below === "W" ? 8 - (i >> 3) : 1 + (i >> 3)));
+  new Board({children, querySelector: what => children.find(name => what === `[data-sq=${name}]`), insertAdjacentHTML(_, text) { html = text; }}).point(move);
+  return /points="([^"]*)"/.exec(html)[1].split(" ").map(point => point.split(",").map(Number));
+}
+for (const [move, below, middle, ...rest] of [["c3-d4", "W", [2.5, 5.5], [3.5, 4.5]], ["c3-d4", "B", [5.5, 2.5], [4.5, 3.5]], ["g5-c1", "W", [6.5, 3.5], [2.5, 7.5]],
+  ["c3:e5:c7:a5:c3", "W", [2.5, 5.5], [4.5, 3.5], [2.5, 1.5], [.5, 3.5], [2.5, 5.5]]]) {
+  const [[x, y], ...others] = arrow(move, below), [[u, v]] = rest, far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  same(others, rest);
+  assert.ok(Math.abs(far([x, y], middle) - radius) < 1e-9 && Math.abs(far([x, y], middle) + far([x, y], [u, v]) - far(middle, [u, v])) < 1e-9, `the arrow of ${move} begins at ${x},${y}`);
+}
+console.log(`Passed 400 searches in ${all.length} puzzles, addresses, orders, what a browser remembers, the way of a capture, and the arrow of a move. A search in 20,000 takes ${each.toFixed(0)} ms, their index has ${(JSON.stringify(index).length / 1e6).toFixed(1)} MB.`);
