@@ -13,7 +13,10 @@ main { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px; justify-c
 .motion { position:absolute; inset:0; z-index:3; pointer-events:none; }
 .motion > span { position:absolute; width:12.5%; height:12.5%; will-change:transform; }
 .way { position:absolute; inset:0; width:100%; height:100%; z-index:4; pointer-events:none; fill:var(--mark); }
-.way polyline { fill:none; stroke:var(--mark); stroke-width:.1; stroke-linecap:round; stroke-linejoin:round; }
+.way line { stroke:var(--mark); stroke-width:1.25%; stroke-linecap:round; }
+/* From the middle of the piece it would cross the crown of a king, and its own tip when a capture ends where it began. So a gap comes first:
+   the radius of .p, which is 39% of a square, and from there to the middle of the ring of .sq.can. A round end would reach into the piece. */
+.way line:first-of-type { stroke-linecap:butt; stroke-dasharray:0 calc(4.875% + 2.5px) 200%; }
 .sq.can { cursor:pointer; }
 .sq.can .p { outline:3px solid var(--mark); outline-offset:1px; }
 .sq.sel .p { outline:5px solid var(--mark); outline-offset:1px; }

@@ -168,4 +168,17 @@ same(clicks(both, "b6", "a5"), [null, 1]); same(clicks(both, "b6", "a5", "a5"), 
 for (const way of both) { same(clicks(both, "b6", "a5", ...way.split(":").slice(1)), [way, 1]); same(clicks(both, ...way.split(":")), [way, 0]); }
 same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "g7"), ["c3:e5:g7", 0]); same(clicks(["c3:e5:g7", "c3:e5:c7"], "c3", "e5", "c7"), ["c3:e5:c7", 0]);
 same(clicks(["c3-d4", "c3-b4", "e3-f4"], "c3", "e3", "f4"), ["e3-f4", 0]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "e5"), ["c3:e5", 1]); same(clicks(["c3:e5", "c3:a5:c7:e5"], "c3", "e5", "a5"), ["c3:a5:c7:e5", 1]);
-console.log(`Passed 400 searches in ${all.length} puzzles, addresses, orders, what a browser remembers, and the way of a capture. A search in 20,000 takes ${each.toFixed(0)} ms, their index has ${(JSON.stringify(index).length / 1e6).toFixed(1)} MB.`);
+// The legs of an arrow go from middle to middle, with the board both ways up, and only the last one has the tip.
+function arrow(move, below) {
+  let html = "";
+  const children = Array.from({length: 64}, (_, i) => "abcdefgh"[below === "W" ? i & 7 : 7 - (i & 7)] + (below === "W" ? 8 - (i >> 3) : 1 + (i >> 3)));
+  new Board({children, querySelector: what => children.find(name => what === `[data-sq=${name}]`), insertAdjacentHTML(_, text) { html = text; }}).point(move);
+  return [...html.matchAll(/<line x1="(.*?)%" y1="(.*?)%" x2="(.*?)%" y2="(.*?)%"(.*?)\/>/g)].map(([, ...leg]) => [...leg.slice(0, 4).map(n => n / 12.5), leg[4].includes("#tip")]);
+}
+same(arrow("c3-d4", "W"), [[2.5, 5.5, 3.5, 4.5, true]], "the arrow of c3-d4"); same(arrow("c3-d4", "B"), [[5.5, 2.5, 4.5, 3.5, true]], "the arrow of c3-d4, Black below");
+same(arrow("c3:e5:c7:a5:c3", "W"), [[2.5, 5.5, 4.5, 3.5, false], [4.5, 3.5, 2.5, 1.5, false], [2.5, 1.5, .5, 3.5, false], [.5, 3.5, 2.5, 5.5, true]], "the arrow of c3:e5:c7:a5:c3");
+// Three rules of the style have to agree: the piece, the ring around it, and where the arrow begins.
+const style = source("style.css"), sizes = rule => rule.exec(style).slice(1).map(Number);
+const [inset] = sizes(/^\.p \{[^}]*inset:(\d+)%/m), [ring, gap] = sizes(/^\.sq\.can \.p \{ outline:(\d+)px [^}]*outline-offset:(\d+)px/m);
+same(sizes(/^\.way line:first-of-type \{ stroke-linecap:butt; stroke-dasharray:0 calc\(([.\d]+)% \+ ([.\d]+)px\)/m), [(50 - inset) / 8, gap + ring / 2], "the arrow begins in the middle of the ring");
+console.log(`Passed 400 searches in ${all.length} puzzles, addresses, orders, what a browser remembers, the way of a capture, and the arrow of a move. A search in 20,000 takes ${each.toFixed(0)} ms, their index has ${(JSON.stringify(index).length / 1e6).toFixed(1)} MB.`);
