@@ -125,7 +125,9 @@ class PlayTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, anthropic=package):
             for error, text in ((kinds['APITimeoutError'](), 'in time'), (connection(), 'cannot be reached'), (kinds['RateLimitError'](), 'busy'), (kinds['InternalServerError'](), 'busy'),
                                 (kinds['AuthenticationError'](), 'needs a sign-in'), (kinds['CredentialsError'](), 'needs a sign-in'), (TypeError('Could not resolve authentication method'), 'needs a sign-in'),
-                                (TypeError("unexpected keyword argument 'output_config'"), 'pip install -U'), (status('The credit balance is too low'), 'credit balance')):
+                                (TypeError("unexpected keyword argument 'output_config'"), 'pip install -U'), (status('The picture is too large'), 'too large'),
+                                (status('400 Your credit balance is too low to access the Anthropic API.'), 'used up'), (status('400 You have reached your specified API usage limits'), 'used up'),
+                                (status('402 Payment failed (type: billing_error)'), 'used up'), (kinds['RateLimitError']('429 You have reached your API usage limits'), 'used up')):
                 create.side_effect = error
                 with self.assertRaisesRegex(ValueError, text):
                     diagram.ask('', '')

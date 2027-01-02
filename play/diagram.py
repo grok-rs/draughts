@@ -3,6 +3,7 @@
 It needs `pip install anthropic`, and `ant auth login` or ANTHROPIC_API_KEY. Each picture is paid for and goes to Anthropic.
 """
 import json
+import re
 import select
 
 MODELS = ("claude-sonnet-5-6", "claude-opus-5-6")
@@ -14,6 +15,12 @@ SCHEMA = {"type": "object", "properties": {name: {"type": "array", "items": {"ty
 # Without the last half sentence Opus leaves a piece of unclear color off the board.
 PROMPT = ("Draughts diagram: list the pieces by square, kings as Kc3. a1 is the dark corner at the bottom left unless labels say otherwise. "
           "\"unsure\": squares that are hard to read; still place your best guess.")
+
+
+def check_credits(error):
+    # Most of these errors come as a bad request or as a rate limit, and only their text tells them apart.
+    if re.search("credit balance|API usage limits|billing_error", str(error)):
+        raise ValueError("Your Claude API credits or spending limit are used up. Check Billing in the Claude Console.") from None
 
 
 def ask(model, picture):
@@ -32,7 +39,8 @@ def ask(model, picture):
         raise ValueError("Claude did not answer in time. Please try again.") from None
     except anthropic.APIConnectionError:
         raise ValueError("Claude cannot be reached. Check the internet connection.") from None
-    except (anthropic.RateLimitError, anthropic.InternalServerError):
+    except (anthropic.RateLimitError, anthropic.InternalServerError) as error:
+        check_credits(error)
         raise ValueError("Claude is busy. Please try again in a minute.") from None
     except (anthropic.AuthenticationError, anthropic.CredentialsError, TypeError) as error:
         # Without any sign-in the package raises a TypeError. An old package raises one, too, for what it does not know yet.
@@ -40,6 +48,7 @@ def ask(model, picture):
             raise ValueError("To read pictures, run “pip install -U anthropic” and start play.py again.") from error
         raise ValueError("Claude needs a sign-in: run “ant auth login” in a terminal, or set ANTHROPIC_API_KEY.") from None
     except anthropic.AnthropicError as error:
+        check_credits(error)
         raise ValueError(str(error)) from error
     if answer.stop_reason != "end_turn":
         return None
