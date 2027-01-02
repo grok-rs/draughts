@@ -76,7 +76,7 @@ repos:
         name: The scripts of every page fit together
         language: node
         entry: node play/test_pages.mjs
-        files: ^(play/[^/]+\.(js|html)|play/test_(pages|words)\.mjs|play/play\.py|biome\.jsonc)$
+        files: ^(play/[^/]+\.(js|html)|play/style\.css|play/test_(pages|words)\.mjs|play/play\.py|biome\.jsonc)$
         pass_filenames: false
 
   # The workflows run with rights that a mistake can give away.
