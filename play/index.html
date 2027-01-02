@@ -466,12 +466,12 @@ function render(){
   if(exploring&&!over())evaluate(node);
   buttons(); replies(); tree(); range();
   const must=()=>moves[0]?.includes(":")?" "+T("A capture is required."):"", whose=()=>turn==="W"?T("White to move."):T("Black to move.");
-  say(()=>warning()+(over()?caption(fen,result):
+  say(()=>over()?caption(fen,result):
     exploring?whose()+must():
     auto&&forced(node)&&!computer(turn)?T("One capture is possible. Playing it…"):
     !computer(turn)?(players()==="pc"?T("Your move."):whose())+must():
     !auto?T("Computer to move. Press Continue, or make its move yourself."):
-    players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…")),heard);
+    players()==="cc"?turn==="W"?T("White is thinking…"):T("Black is thinking…"):T("The computer is thinking…"),heard);
 }
 // The moves on the board that nobody has chosen since the last decision of a player: the answer of the computer, and captures made by
 // themselves on the way to it. They are told when a player can decide again, not one after another while the game goes on.
@@ -841,29 +841,16 @@ $("file").onchange=()=>{
   $("file").value="";  // so that the same file can be opened again
 };
 $("games").onchange=()=>task(()=>take(+$("games").value));
-// Without a question a game would be lost to a slip of the hand. The second paste within this time, in ms, is the answer.
-const AGAIN=10_000;
-let warned=-AGAIN, held=false;
-const warning=()=>performance.now()-warned<AGAIN?T("Paste again to replace what is on the board.")+" ":"";
-// A picture replaces nothing in the position editor before it is read.
-const losing=file=>editing?!file&&mode()===4&&looks(root)!==looks(START):node.parent||node.children.length;
-// A key that is held down pastes again and again, which is no answer.
-for(const type of ["keydown","keyup"])document.addEventListener(type,e=>{held=e.repeat;});
 document.addEventListener("paste",async e=>{
-  const file=PICTURES&&pictureIn(e.clipboardData), text=e.clipboardData.getData("text");
-  // The field of the position takes pictures. In the others a text from an office program, which brings its picture, stays a text.
-  if(busy||(text.trim()?e.target.matches(file?"textarea":"textarea,input:not([type])"):!file))return;
+  const text=e.clipboardData.getData("text").trim(), file=PICTURES&&!text&&pictureIn(e.clipboardData), before=node;
+  if(busy||(text?e.target.matches("textarea,input:not([type])"):!file))return;
   e.preventDefault();
-  if(held)return;
-  $("status").scrollIntoView({block:"nearest"});  // the answer is given there, and the page may be scrolled down to the notes
-  const sure=warning(); warned=-AGAIN;
-  if(!sure&&losing(file)){warned=performance.now();return editing?say(warning):render();}
+  if(!editing&&(node.parent||node.children.length)&&!confirm(T("This replaces the game on the board.")))return;
   if(file)return attachPicture(file);
   await bring(()=>readText(text));
-  // `told` is far below the board, and may say that a part was left out.
-  if(editing)preview();else render();
-  const result=texts.get($("told")), next=texts.get($("status"));
-  say(()=>result().trim()+" "+next());
+  if(node!==before&&!library[current].problem)return;
+  // `told` is far below the board, and the page may be scrolled down to the notes.
+  say(texts.get($("told"))); $("status").scrollIntoView({block:"nearest"});
 });
 // Who plays can change at any time. The computer then takes over where it has to.
 $("players").onchange=$("side").onchange=e=>{

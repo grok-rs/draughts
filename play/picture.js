@@ -3,12 +3,7 @@
 // A bigger picture costs more. A smaller one costs mistakes: at 840 a piece was missed in a scan from a book.
 const LONG_SIDE = 1120;
 
-// A table or a text that is copied from an office program comes with a picture of itself. A game or a position in it is better than its picture.
-function pictureIn(data) {
-  const text = data.getData("text");
-  try { if (text.trim() && readText(text)[0].read()) return; } catch {}
-  return [...data.files].find(file => file.type.startsWith("image/"));
-}
+const pictureIn = data => [...data.files].find(file => file.type.startsWith("image/"));
 
 // The address of the picture as a JPEG, also of a small one, which Claude reads better enlarged.
 async function pictureUrl(file) {
