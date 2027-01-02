@@ -21,6 +21,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
+- **Explore:** with `play.py`, the estimates of a position that is left are stopped. Before, those of the next position waited for them: with
+  two engines for estimates, as on a computer with two cores, the list after twelve quick steps back at depth 16 came after about 2 s and now
+  comes after 1 s.
 
 ## 1 January 2027
 

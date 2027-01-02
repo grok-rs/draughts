@@ -6,12 +6,14 @@ import {runInNewContext} from "node:vm";
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8"), page = source("index.html");
 const part = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
 const asks = [], drawn = [], limits = [], sent = [], said = [], signals = [];
+// As fetch() does: a question that is stopped fails at once, and an answer after that is not heard.
+const hangsUp = (answer, signal) => new Promise((yes, no) => { signal?.addEventListener("abort", () => no(new Error("aborted"))); Promise.resolve(answer).then(yes, no); });
 const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
   + "\nlet node, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null, run = 0, baseline = 14, editing = false, auto = true;\nconst $ = () => ({value: baseline});\nconst render = () => { said.length = 0; replies(); }, say = text => said.push(text()), cause = err => err.message;\nconst path = n => n.moves, wait = () => Promise.resolve(), replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
-  + "const ask = async (where, about, signal) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); signals.push(signal); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return a; };\n"
+  + "const ask = async (where, about, signal) => { asks.push(where + ' ' + about.moves.at(-1)); sent.push(about); signals.push(signal); const a = answers[where + ' ' + about.moves.at(-1)]; if (!a) throw new Error('busy'); return hangsUp(a, signal); };\n"
   + page.match(/^const inWords=.*$/m)[0] + "\n" + part("const LATE=", "// Fixed, and apart from")
   + part("function left(){", "async function each(") + "\nconst show = n => { run++; " + page.match(/^ *if\(deep&&n!==deep\.at\).*$/m)[0] + "};"
-  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reachedDepth, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, signals, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
+  + "\n;({compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak: code => { lang = code; }, on: (n, a) => { node = n; answers = a; left(); }, off: () => { exploring = false; }, deepens, due, reachedDepth, deepen, show, running: () => deep, set: n => { baseline = n; }, resume: () => { exploring = true; }})", {asks, drawn, sent, said, signals, hangsUp, AbortController, setTimeout: (end, ms) => limits.push({end, ms})});
 const {compared, ended, searched, worth, reads, learn, proofAt, proofOf, evaluate, arrange, within, speak, on, off, deepens, due, reachedDepth, deepen, show, running, set, resume} = world;
 const plain = value => JSON.parse(JSON.stringify(value));
 
@@ -94,7 +96,9 @@ const old = {...every, "/go a": hung(), "/go b": hung(), "/go c": hung(), "/go d
 on(back, old);
 const stuck = evaluate(back); await turn();
 assert.equal(since(5), "/go a,/go b,/go c,/go d,/state a,/state b,/state c,/state d");
-on(here, {}); assert.equal(back.estimates, null);
+// The questions of the position that was left are stopped: play.py would search them to the end, and the next ones would wait for that.
+const stops = signals.slice(-8); assert.ok(stops.length === 8 && stops.every(s => !s.aborted));
+on(here, {}); assert.equal(back.estimates, null); assert.ok(stops.every(s => s.aborted));
 const again = {...every, "/go a": go(-10), "/go b": hung(), "/go c": go(-30), "/go d": go(-40), "/go e": hung(), "/go f": hung()};
 on(back, again);
 const fresh = evaluate(back); assert.notEqual(fresh, stuck); assert.equal(evaluate(back), fresh);
@@ -102,11 +106,10 @@ await turn();
 // a, c and d were answered and their workers went on to e and f: all four work. Nothing of this needed the old requests.
 assert.equal(since(13), "/go a,/go b,/go c,/go d,/go e,/go f,/state a,/state b,/state c,/state d,/state e,/state f");
 assert.deepEqual(plain(back.replies.map(r => r.estimate?.score)), [10, null, 30, 40, null, null]);
-// The old run ends without taking the new one with it, and its late answer and late failure change nothing.
+// The old run ends without taking the new one with it, and a stopped question is not "No answer".
 again["/go b"].answer(go(-20)); again["/go e"].answer(go(-50)); await turn();
 const seen = drawn.length;
-old["/go a"].answer(go(-999)); old["/go b"].fail(new Error("late")); old["/go c"].fail(new Error("late")); old["/go d"].answer(go(-999));
-await stuck;
+await stuck; assert.ok(signals.slice(-12).every(s => !s.aborted));
 assert.equal(back.estimates, fresh); assert.equal(asks.length, 25); assert.equal(drawn.length, seen);
 assert.deepEqual(plain(back.replies.map(r => [r.move, r.estimate?.score])), [["a", 10], ["b", 20], ["c", 30], ["d", 40], ["e", 50], ["f", null]]);
 const shown = drawn.length;
@@ -128,28 +131,29 @@ assert.deepEqual(arrange(two).map(r => r.move), ["c", "b", "a"]);
 const late = {moves: [], children: [], state: {moves: ["b", "a"]}, replies: [{move: "b"}, {move: "a", estimate: {kind: "failed"}}]};
 on(late, {"/state a": open, "/go a": go(-90), "/state b": open, "/go b": go(-10)}); await evaluate(late, true);
 assert.deepEqual(late.replies.map(r => r.move), ["a", "b"]);
-// A late failure of a run that was forgotten does not take the place of an answer, and a late answer takes the place of "No answer".
-const mixed = {moves: [], children: [], state: {moves: ["a", "b"]}}, first2 = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
-on(mixed, first2); const lost2 = evaluate(mixed); await turn();
-on(here, {}); on(mixed, {"/state a": open, "/go a": go(-1), "/state b": open}); await evaluate(mixed);
-assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.kind])), [["a", "cp"], ["b", "failed"]]);
-first2["/go a"].fail(new Error("late")); first2["/go b"].answer(go(-2)); await lost2;
-assert.deepEqual(plain(mixed.replies.map(r => [r.move, r.estimate.score])), [["a", 1], ["b", 2]]);
-// What the old run still gets while the position is off the board is written, and is not asked for again.
-const away = {moves: [], children: [], state: {moves: ["a", "b"]}}, slow = {"/state a": open, "/state b": open, "/go a": hung(), "/go b": hung()};
-on(away, slow); const gone = evaluate(away); await turn();
-on(here, {}); slow["/go a"].answer(go(-7)); slow["/go b"].fail(new Error("late")); await gone;
-assert.deepEqual(plain(away.replies.map(r => [r.move, r.estimate])), [["a", {kind: "cp", score: 7}], ["b", {kind: "failed"}]]);
+// What came before the position was left stays, and only the rest is asked for again. A question that was stopped is not "No answer".
+const away = {moves: [], children: [], state: {moves: ["a", "b"]}}, slow = {"/state a": open, "/state b": open, "/go a": go(-7), "/go b": hung()};
+on(away, slow); const gone = evaluate(away); await turn(); on(here, {}); await gone;
+assert.deepEqual(plain(away.replies), [{move: "a", state: open, line: "", estimate: {kind: "cp", score: 7}}, {move: "b", state: open}]);
+const left = asks.length; on(away, {...slow, "/go b": hung()}); const rest = evaluate(away); await turn(); assert.deepEqual(asks.slice(left), ["/state b", "/go b"]);
+// The limit of time holds beside the stop, and that is "No answer".
+assert.equal(limits.at(-1).ms, 15000); limits.at(-1).end(); await turn(); assert.equal(signals.at(-1).aborted, true); await rest;
+assert.deepEqual(plain(away.replies.map(r => [r.move, r.estimate.kind])), [["a", "cp"], ["b", "failed"]]);
+// It ends only its own question, also one about the state of a move.
+const limited = {moves: [], children: [], state: {moves: ["a", "b"]}}, beside = hung(); on(limited, {"/state a": hung(), "/state b": open, "/go b": beside});
+const half = evaluate(limited); await turn(); const [stateA, , goB] = signals.slice(-3);
+limits.at(-3).end(); await turn(); assert.deepEqual([stateA.aborted, goB.aborted], [true, false]); beside.answer(go(-3)); await half;
+assert.deepEqual(limited.replies.map(r => [r.move, r.estimate.kind]), [["b", "cp"], ["a", "failed"]]);
 const before = asks.length; on(away, {}); await evaluate(away); assert.equal(asks.length, before);
-// Switching Explore off forgets the run too.
+// Switching Explore off stops the run too.
 on(back, {}); const last = evaluate(back); off(); on(back, {}); assert.equal(back.estimates, null); await last;
 on(other, {}); await evaluate(other); assert.equal(asks.length, before);
 // The website, where one request brings the estimates of all moves.
 {
   const asked = [], drawn = [], one = {}, next = () => { const a = one.next; one.next = undefined; if (!a) throw new Error("busy"); return a; };
-  const {evaluate, on, off} = runInNewContext("let node, exploring = true, moving = null, evaluated = null;\nconst root = 'W:Wa1:Bh8', path = n => n.moves, wait = () => Promise.resolve(), within = ms => ms, replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
+  const {evaluate, on, off} = runInNewContext("let node, exploring = true, moving = null, evaluated = null;\nconst root = 'W:Wa1:Bh8', path = n => n.moves, wait = () => Promise.resolve(), within = (ms, given) => given ? 'stopped' : ms, replies = () => drawn.push(node.replies.map(r => r.move).join());\n"
     + part("const LATE=", "// Fixed, and apart from").replace("const TOGETHER=false", "const TOGETHER=true") + part("function left(){", "async function each(")
-    + "\n;({evaluate, on: n => { node = n; left(); }, off: () => { exploring = false; }})", {drawn, ask: async (...question) => { asked.push(plain(question)); return next(); }});
+    + "\n;({evaluate, on: n => { node = n; left(); }, off: () => { exploring = false; }})", {drawn, AbortController, ask: async (...question) => { asked.push(plain(question)); return next(); }});
   const a = {move: "a", state: open, ...go(-10)}, b = {move: "b", state: open, kind: "win", score: -2}, c = {move: "c", state: {result: "Draw"}}, all = [a, b, c];
   const position = () => ({moves: ["m"], children: [], state: {moves: ["a", "b", "c"]}}), read = n => plain(n.replies.map(r => [r.move, r.estimate]));
   const good = [["b", {kind: "win", score: 2, plies: 3}], ["a", {kind: "cp", score: 10}], ["c", {kind: "drawn"}]];
@@ -206,16 +210,16 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
     get firstChild() { return this.children[0]; }, get lastChild() { return this.children.at(-1); },
     append(...all) { this.touched++; for (const child of all) if (typeof child === "object") { child.remove = () => { this.touched++; this.children.splice(this.children.indexOf(child), 1); }; this.children.push(child); } },
   });
-  const asks = [], signals = [], elements = {replies: element()}, header = element(), list = elements.replies;
+  const asks = [], signals = [], stops = {}, elements = {replies: element()}, header = element(), list = elements.replies;
   header.append(element()); list.append(header);
   const world = runInNewContext(source("i18n.js").split("// From here on only for pages")[0] + source("words.js") + source("board.js").match(/^const within.*$/m)[0]
     + "\nlet node = null, exploring = true, root = 'W:Wa1:Bh8', answers = {}, moving = null, evaluated = null, run = 1, sending = 0, broken = false;\nconst wait = () => new Promise(done => setTimeout(done)), $ = id => elements[id] ??= document.createElement(), board = {point() {}};\n"
-    + "const ask = async (where, about, signal) => { const name = where + ' ' + about.moves.at(-1); asks.push(name); if (where === '/settle') signals.push(signal); const a = await answers[name]; if (!a) throw new Error('busy'); return a; };\n"
+    + "const ask = async (where, about, signal) => { const name = where + ' ' + about.moves.at(-1); asks.push(name); stops[name] = signal; if (where === '/settle') signals.push(signal); const a = await answers[name]; if (!a) throw new Error('busy'); return a; };\n"
     + "const render = () => { left(); if (exploring && !over()) evaluate(node); replies(); };\n"
     + ["texts", "cause", "inWords"].map(name => page.match(new RegExp(`^const ${name}=.*$`, "m"))[0]).join("\n") + "\n" + part("function path(n)", "// Shows a position, then plays on") + part("const LATE=", "function render(){")
     + part("let offered=false", "function tree(){") + part("const told=(at,proof)=>", '$("settle").onclick')
     + "\n;({learn, told, each, replies, enter: (n, id = run) => enter(n, id), here: () => node, on: n => { node = n; left(); }, say: a => { answers = a; }, moving: () => moving, line: () => $('settled').textContent})",
-    {asks, signals, elements, document: {createElement: element}, AbortController, setTimeout: (end, ms) => ms === 15000 || setTimeout(end)});
+    {asks, signals, stops, elements, document: {createElement: element}, AbortController, setTimeout: (end, ms) => ms === 15000 || setTimeout(end)});
   const {learn, told, each, replies, enter, here, on, say, moving, line} = world;
   let fens = 0;
   const state = (...moves) => ({fen: `W:WKa1:BKh8:${++fens}`, result: "*", moves}), place = (...moves) => ({parent: null, children: [], state: state(...moves)});
@@ -232,6 +236,9 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
   await enter(aside); await enter(at); await at.estimates;
   assert.equal(since(n), "/go b,/state b"); assert.equal(at.replies[1].estimate.score, 50); assert.equal(moves(at), "ab");
   await enter(at); assert.equal(moves(at), "ba"); assert.deepEqual(buttons().map(b => b.value), ["b", "a"]);
+  // Another position stops the questions of the one before, also where the next ones go out before it is drawn.
+  const gone = place("x"), x = hung(); say({"/state x": state("x"), "/go x": x}); await enter(gone); while (!stops["/go x"]) await turn();
+  assert.equal(stops["/go x"].aborted, false); await enter(aside); assert.equal(stops["/go x"].aborted, true); await aside.estimates;
   // While questions are out it waits for the last of them.
   const early = place("a", "b"), slow = hung(); say({"/state a": a, "/go a": slow, "/state b": b});
   await enter(early); const out = early.estimates; while (!early.replies?.[1].estimate) await turn();
@@ -283,6 +290,8 @@ on(other, {}); await evaluate(other); assert.equal(asks.length, before);
 // A request is given up at its limit.
 assert.ok(limits.length && limits.every(l => l.ms === 15000));
 const signal = within(20); assert.equal(signal.aborted, false); limits.at(-1).end(); assert.equal(signal.aborted, true);
+// Or before it, where somebody can stop it.
+const giver = new AbortController(), sooner = within(20, giver.signal); assert.equal(sooner.aborted, false); giver.abort(); assert.equal(sooner.aborted, true);
 
 // Deeper. Every estimate remembers the depth that was reached; the baseline is sent with the question.
 resume(); set(16);

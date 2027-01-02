@@ -257,7 +257,7 @@ async function think(){
   }
   return ask("/go",about,signal);
 }
-// Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has an engine of its own.
+// Longer than the longest "Engine thinks": on the website an estimate can wait behind a longer search. With play.py it has engines of its own.
 // A move that got "No answer" is asked about again only when its position is shown again.
 const LATE=15000;
 // Questions about moves on their way at the same time. A browser sends at most six to one host: two are left for the position and "Prove",
@@ -321,7 +321,8 @@ function reads(e,p){
 }
 // The estimates belong to the position and are asked for while it is explored on the board: one run at a time, whatever else the player does there meanwhile.
 // render() starts them, so that "evaluating…" is not shown without them.
-// left() forgets the run of a position that is left: a request of it may hang for all of LATE, and coming back must not wait for that.
+// `evaluated` is nothing, or {at, stop} of the last run. left() stops it and forgets it: the request of the website goes on, for all of LATE
+// if it hangs, and coming back must not wait for that.
 // With the proofs: a move that is proved to win would otherwise fall below the estimates at the next sort, while it is marked best.
 const arrange=at=>at.replies.sort((a,b)=>worth(b.estimate,proofOf(b))-worth(a.estimate,proofOf(a)));
 // A hint with the move alone would say nothing.
@@ -334,8 +335,9 @@ const TOGETHER=false;
 function evaluate(at,again){
   if(at.estimates)return at.estimates;
   // enter() asks before render() has called left().
-  if(evaluated)evaluated.estimates=null;
-  evaluated=at;
+  if(evaluated){evaluated.stop.abort();evaluated.at.estimates=null;}
+  const stop=new AbortController();
+  evaluated={at,stop};
   const own=at.estimates=(async()=>{
     // The root is kept: another game may be opened between two questions.
     const moves=path(at), from=root;
@@ -348,20 +350,21 @@ function evaluate(at,again){
     const work=async()=>{
       for(let r;node===at&&exploring&&at.estimates===own&&(r=open.shift());){
         const about={fen:from,moves:[...moves,r.move]};
-        if(unanswered(r))try{
-          r.state=await ask("/state",about,within(LATE));
-          // A run that was forgotten may answer after the run that came for it. The first estimate stays: a proof may already stand on it.
-          if(r.state.result!=="*"){if(unanswered(r))r.estimate=ended(r.state);}
+        try{
+          r.state=await ask("/state",about,within(LATE,stop.signal));
+          if(r.state.result!=="*")r.estimate=ended(r.state);
           else{
             // A depth means the same on every computer, and with champion 6 and few kings the baseline of 14 takes about as long as the 150 ms
-            // before it. The time is only a limit, for a slow computer: eight questions, four of the position just left and four of this
-            // one, each within it, stay under LATE. play.py also stops at a million nodes. To depth 14 hardly any position but one with
-            // several kings needs them, to 16 a move in many ordinary positions. 25000 is not a limit here: it makes play.py take an engine for estimates, so that the question does not wait for the
-            // thought about a move. The website never asks this, see TOGETHER.
-            const a=await ask("/go",{...about,ms:1500,depth:+$("depth").value,nodes:25000},within(LATE));
-            if(unanswered(r))answered(r,a);
+            // before it. The time is only a limit, for a slow computer: the four questions on their way, each within it, stay under LATE
+            // also one after another, and those of the position just left are stopped. play.py also stops at a million nodes. To depth 14
+            // hardly any position but one with several kings needs them, to 16 a move in many ordinary positions. 25000 is not a limit here:
+            // it makes play.py take an engine for estimates, so that the question does not wait for the thought about a move. The website never
+            // asks this, see TOGETHER.
+            const a=await ask("/go",{...about,ms:1500,depth:+$("depth").value,nodes:25000},within(LATE,stop.signal));
+            answered(r,a);
           }
-        }catch{r.estimate??={kind:"failed"};}
+        // A question that was stopped is not "No answer": whoever comes back asks again.
+        }catch{if(!stop.signal.aborted)r.estimate??={kind:"failed"};}
         // With the last estimate, before replies() shows the moves. Moves that are shown keep their places, also when "No answer"
         // gets its answer: somebody may be about to click one. A proof changes the mark of the best move, not the places.
         if(!shown&&at.estimates===own&&at.replies.every(r=>r.estimate)){arrange(at);shown=true;}
@@ -369,6 +372,7 @@ function evaluate(at,again){
       }
     };
     // The same in one request. Its answer is written also when the position was left meanwhile: coming back then asks nothing.
+    // So it is not stopped: wasm/game.mjs works on a request to its end, and counts the time for the address, whether the page waits or not.
     const together=async()=>{
       if(!open.length||node!==at||!exploring||at.estimates!==own)return;
       try{
@@ -476,7 +480,8 @@ function replies(){
   $("moves").classList.toggle("tall",exploring&&tall);
   // Nothing sends a pointer event when the list is hidden under a pointer that rests.
   if(box.hidden){board.point("");return;}
-  // The moves are shown when the last estimate is in, best first, and then keep their places: somebody may be about to click one.
+  // The moves are shown when the last estimate is in, best first. A new answer or a proof leaves them in their places: somebody may be about
+  // to click one. They are sorted again only when a deeper search ends and when the position is entered again.
   const all=over()?[]:at.replies||[], ready=all.every(r=>r.estimate);
   const marks=ready?compared(all,proofAt(at)?.verdict==="draw"):[], depths=ready&&!deep&&reachedDepth(at);
   if(depths){$("reached").textContent=depths;$("reached").hidden=false;}
@@ -851,13 +856,14 @@ const told=(at,proof)=>{
   const shown=node;
   if(shown===at||settles(proof)&&shown?.state&&key(shown.state)===key(at.state))write($("settled"),()=>stated(shown));
 };
-// Leaving a position hangs up on the questions about its moves, and play.py stops a proof whose page hung up.
+// Leaving a position hangs up on the questions about its moves, and play.py stops a proof or a search whose page hung up: the questions about
+// the next position would wait for it.
 // The question about the position itself goes on: its answer stays with it.
-// The estimates of its moves are forgotten, not stopped: what is on its way is still written, and coming back asks for the rest at once.
-// A deeper search of its moves is stopped: nobody looks at it, and it holds engines for estimates.
+// The estimates that are in stay with the moves, and coming back asks for the rest at once. The one request of the website for all moves is not
+// stopped either, see evaluate().
 function left(){
   if(moving&&!(node===moving.at&&exploring)){moving.stop.abort();moving=null;}
-  if(evaluated&&!(node===evaluated&&exploring)){evaluated.estimates=null;evaluated=null;}
+  if(evaluated&&!(node===evaluated.at&&exploring)){evaluated.stop.abort();evaluated.at.estimates=null;evaluated=null;}
   if(deep&&!(node===deep.at&&exploring)){deep.stop.abort();deep=null;}
 }
 async function each(at){
