@@ -344,20 +344,55 @@ mod neon {
         }
     }
 
+    /// At most 64 groups, as each is a bit of the result.
+    #[inline(always)]
+    fn nonzero(fours: &[[u8; 4]]) -> u64 {
+        let mut set = 0;
+        for (i, four) in fours.as_chunks::<4>().0.iter().enumerate() {
+            // SAFETY: NEON is statically enabled, and four groups are a vector.
+            let bits = unsafe {
+                let x = vld1q_u32(four.as_ptr().cast());
+                vaddvq_u32(vandq_u32(vtstq_u32(x, x), vld1q_u32([1, 2, 4, 8].as_ptr())))
+            };
+            set |= (bits as u64) << (4 * i);
+        }
+        set
+    }
+
+    /// Almost half of the groups are zero in the first layer with champion 6. The
+    /// portable `finish` calls this for the later layers too, and those are so
+    /// small that to look for zeros takes longer than to add them.
     #[inline(always)]
     pub fn layer(inputs: &[u8], weights: &[Group], sums: &mut Sums) {
         let fours = inputs.as_chunks::<4>().0;
-        assert!(fours.len() == weights.len());
+        assert!(fours.len() == weights.len() && fours.len().is_multiple_of(4));
         // SAFETY: NEON is statically enabled, the vectors are inside `sums` and
         // the groups, and any bytes are one.
         unsafe {
             let to = sums.0.as_mut_ptr();
             let mut all: [int32x4_t; VECTORS] = core::array::from_fn(|v| vld1q_s32(to.add(4 * v)));
-            for (four, group) in fours.iter().zip(weights) {
+            let mut add = |four: &[u8; 4], group: &Group| {
                 let x = vreinterpretq_s8_s32(vdupq_n_s32(i32::from_le_bytes(*four)));
                 let w = group.0.as_ptr().cast::<i8>();
                 for (v, sum) in all.iter_mut().enumerate() {
                     *sum = dot(*sum, x, vld1q_s8(w.add(16 * v)));
+                }
+            };
+            if inputs.len() == 2 * UNITS {
+                for (four, group) in fours.iter().zip(weights) {
+                    add(four, group);
+                }
+            } else {
+                // A loop over the bits of a number for each 64 groups: a list of
+                // the groups, as the one for AVX2 makes, needs more code and is
+                // not faster here.
+                for (fours, groups) in fours.chunks(64).zip(weights.chunks(64)) {
+                    let mut set = nonzero(fours);
+                    while set != 0 {
+                        let at = set.trailing_zeros() as usize;
+                        add(&fours[at], &groups[at]);
+                        set &= set - 1;
+                    }
                 }
             }
             for (v, sum) in all.into_iter().enumerate() {
