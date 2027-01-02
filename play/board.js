@@ -102,12 +102,11 @@ class Board {
     const way = squares(move).map(name => {
       // From the order of the squares: their places in pixels are rounded, which puts the arrow off centre.
       const i = [...this.element.children].indexOf(this.element.querySelector(`[data-sq=${name}]`));
-      return [(i & 7) + .5, (i >> 3) + .5];
+      return [12.5 * (i & 7) + 6.25, 12.5 * (i >> 3) + 6.25];
     });
-    // From the middle of the piece it would cross the crown of a king, and its own tip when a capture ends where it began.
-    const [[x, y], [u, v]] = way, edge = .39 * Math.SQRT1_2;  // the radius of `.p` in style.css, along a diagonal
-    way[0] = [x + edge * Math.sign(u - x), y + edge * Math.sign(v - y)];
-    this.element.insertAdjacentHTML("beforeend", `<svg class="way" viewBox="0 0 8 8"><marker id="tip" viewBox="0 0 4 4" refX="2.5" refY="2" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L4 2L0 4z"/></marker><polyline points="${way.join(" ")}" marker-end="url(#tip)"/></svg>`);
+    // A line for each leg and no viewBox, so that the style can begin the first one at the ring of the piece, which is in pixels.
+    const legs = way.slice(1).map(([x, y], i) => `<line x1="${way[i][0]}%" y1="${way[i][1]}%" x2="${x}%" y2="${y}%"${i === way.length - 2 ? ' marker-end="url(#tip)"' : ""}/>`);
+    this.element.insertAdjacentHTML("beforeend", `<svg class="way"><marker id="tip" viewBox="0 0 4 4" refX="2.5" refY="2" markerWidth="3.4" markerHeight="3.4" orient="auto"><path d="M0 0L4 2L0 4z"/></marker>${legs.join("")}</svg>`);
   }
 
   draw() {
