@@ -21,7 +21,9 @@ the engine is known by its champion and by the commit. What is on `main`, but no
 - **Explore:** with `play.py`, up to four moves of a position are searched at the same time, fewer where there are fewer cores. On a Mac with
   18 cores a deeper search comes about three times sooner, and the estimates come sooner too. The numbers are the same, unless a search
   runs out of its time.
-- **Board:** with `play.py`, a picture of a board can be pasted into the field *Position* of the position editor. *Load position* sends
+- **Board:** a game or a position can be pasted anywhere on the page. A game with moves, or a position that was set up, is
+  replaced only by a second paste.
+- **Board:** with `play.py`, a picture of a board can be pasted anywhere on the page and opens in the position editor. *Load position* sends
   it to Claude, which reads the pieces; squares that it is not sure about are marked. It uses the Claude API: some Claude plans
   include credits for it, and otherwise a picture costs about half a cent, or two to three cents when it is hard to read.
 

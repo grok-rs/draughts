@@ -7,8 +7,8 @@ import {DatabaseSync} from "node:sqlite";
 import {runInNewContext} from "node:vm";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
-const {START, looks, writeGame, readGame, readPosition, readFile, readText} = runInNewContext(
-  source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + source("rvb.js") + "\n;({START, looks, writeGame, readGame, readPosition, readFile, readText})", {TextDecoder});
+const {START, looks, writeGame, readGame, readPosition, readFile, readText, pictureIn} = runInNewContext(
+  source("i18n.js").split("// From here on only for pages")[0] + source("board.js") + source("rvb.js") + source("picture.js") + "\n;({START, looks, writeGame, readGame, readPosition, readFile, readText, pictureIn})", {TextDecoder});
 const shape = n => [n.move, n.comment, n.children.map(shape)];
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 
@@ -22,6 +22,10 @@ for (const head of ["", '[Event "x"]\n[GameType "25"]\n\n', `[FEN "${START.repla
   assert.equal(game.first.comment, "before");
 }
 assert.equal(readGame("1.c3-b4 f6-g5! 2.g3-f4?! 1-1 [Event \"next\"] 1. a3-b4").first.children[0].children[0].children[0].move, "g3-f4");
+// An office program puts a picture of the text beside it.
+const picture = {type: "image/png"}, clipboard = (text, ...files) => ({getData: () => text, files});
+for (const game of ["1. c3-d4 d6-c5", "W:Wa1:Bh8", "b: b1–12: w 21–32", '[White "x"]\n1. c3-d4 *']) assert.equal(pictureIn(clipboard(game, picture)), undefined);
+for (const other of ["", " ", "board 1.png", "Diagram 5"]) assert.equal(pictureIn(clipboard(other, {type: "text/plain"}, picture)), picture);
 const old = readGame("W:Wa1:Bc3 a1-b2 c3:a1");  // what the page copied before
 assert.equal(old.root, "W:Wa1:Bc3"); assert.equal(old.first.children[0].children[0].move, "c3:a1");
 assert.equal(readPosition(" b:bKC3, a7 : wA1:H0:F1. "), "B:Wa1:BKc3,a7");

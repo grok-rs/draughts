@@ -127,6 +127,20 @@ try {
     await text("#status", "Standard starting position"); await choose("#mode", "Position editor"); await press("#clear"); await run('document.querySelector("#input").value = "b: b1–12: w 21–32"');
     await press("#load"); await until("the position", 'looks(root) === looks(START) && root[0] === "B"');
   });
+  // A text can be pasted anywhere, but what somebody has made is replaced only by a second paste, and not by a key that is held down.
+  await page("/", async ({choose, press, run, text, until}) => {
+    const paste = (what, where = "body") => run(`{ const data = new DataTransfer(); data.setData("text", ${JSON.stringify(what)}); document.querySelector("${where}").dispatchEvent(new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true})); }`);
+    const key = (type, repeat) => run(`document.dispatchEvent(new KeyboardEvent("${type}", {key: "v", ctrlKey: true, repeat: ${repeat}}))`);
+    await text("#status", "Standard starting position"); await paste("1. c3-d4 d6-c5"); await text("#status", "Game imported.*Your move");
+    await paste("W:Wa1:Bh8", "#note"); await run("scrollTo(0, document.body.scrollHeight)"); await paste("W:Wa1:Bh8"); await text("#status", "Paste again.*Your move");
+    await until("the status on the screen", '(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector("#status").getBoundingClientRect())');
+    await run("render()"); await text("#status", "Paste again");
+    await key("keydown", true); await paste("W:Wa1:Bh8"); await key("keyup", false); await until("no import", "!busy"); assert.equal(await run("path(node).length"), 2);
+    await paste("W:Wa1:Bh8"); await text("#status", "Board imported"); await until("the position", 'root === "W:Wa1:Bh8"');
+    await paste("no game"); await text("#status", "is not a move"); assert.equal(await run("root"), "W:Wa1:Bh8");
+    await paste("1. a1-b2 h8-a1 2. b2-h8"); await text("#status", "not possible"); await press("#new"); await choose("#mode", "Position editor");
+    await press("#clear"); await paste("W:Wa1:Bh8"); await text("#status", "Paste again"); assert.equal(await run("editing"), true); await paste("W:Wa1:Bh8"); await text("#status", "Board imported");
+  });
   // Two captures end on a5: the page says that it needs the way, and takes the one that is shown.
   const ways = ["b6:d8:h4:e1:a5", "b6:d8:g5:d2:a5"], twoWays = 'board.show({fen: "W:WKb6:Bc7,e7,f4,g3,b4", legal: ' + JSON.stringify(ways) + "})";
   await page("/", async ({press, choose, move, text, until, run}) => {
