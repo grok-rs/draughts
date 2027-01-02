@@ -1,5 +1,5 @@
 """growth.py [publish]: the count of collected positions and its chart, for the README and the website; kept in the one commit of the branch `stats`."""
-import datetime,json,os,subprocess,sys,time
+import datetime,json,os,re,subprocess,sys,time
 import status
 from pathlib import Path
 D=Path(__file__).resolve().parent; OUT=Path(os.environ.get('STATE_DIR',D/'state'))  # a checkout of the branch `stats`
@@ -10,15 +10,20 @@ def data(state,now):
     points=json.loads((D/'history.json').read_text()); n=points[-1][1]
     for x in sorted([x for x in state.values() if x['state']=='done' and x.get('total')]+list(colab().values()),key=lambda x:x['end']): n+=x['total']['positions']; points.append([int(x['end']),n])
     few=sum(x['total'].get('small',0) for x in [*state.values(),*colab().values()] if x.get('total') and x.get('state','done')=='done')
-    return dict(**({'small':few} if few else {}),total=n,label=says(n),updated=int(now),running=sum(x['state']=='running' for x in state.values()),points=points)
+    return dict(**({'small':few} if few else {}),total=n,label=says(n),updated=int(now),running=sum(x['state']=='running' for x in state.values()),points=points,**({'paused':pause()} if pause() and not any(x['state']=='running' for x in state.values()) else {}))
+def pause():
+    """Since when no new job starts, in the words of the file `stop`; empty while the collection goes on."""
+    f=OUT/'stop'
+    if not f.exists() or status.colab().get('machines'): return ''  # Colab has a switch of its own
+    m=re.search(r'since (\d+ \w+ \d{4})',f.read_text(errors='replace')); return f'since {m[1]}' if m else 'for now'
 def nice(top):
     p=10**(len(str(int(top*1000)))-4); return next(s*p for s in(.1,.2,.25,.5,1,2,2.5,5,10) if 5*s*p>=top)
 def chart(d,theme):
-    c=COLORS[theme]; P=d['points']; a,b=P[0][0],max(P[-1][0],d['updated']); top=max(P[-1][1]*1.05/1e9,.5); s=nice(top); k=int(-(-top//s)); L,Rt,B,Tp=64,796,284,84
+    c=COLORS[theme]; P=d['points']; a,b=P[0][0],P[-1][0] if d.get('paused') else max(P[-1][0],d['updated']); top=max(P[-1][1]*1.05/1e9,.5); s=nice(top); k=int(-(-top//s)); L,Rt,B,Tp=64,796,284,84
     x=lambda t:L+(Rt-L-10)*(t-a)/(b-a); y=lambda n:B-(B-Tp)*n/1e9/(s*k); o=[]
     text=lambda X,Y,t,col='ink',size=12,anchor='start',w=400:o.append(f'<text x="{X:.1f}" y="{Y:.1f}" fill="{c[col]}" font-size="{size}" text-anchor="{anchor}" font-weight="{w}">{t}</text>')
     o.append(f'<rect width="820" height="330" rx="8" fill="{c["paper"]}"/>'); text(24,34,f'{d["label"]} positions from self-play',size=18,w=600)
-    day=lambda t:datetime.datetime.fromtimestamp(t,datetime.timezone.utc); text(24,56,f'All positions collected so far, in billions. Updated {day(d["updated"]):%-d %B %Y, %H:%M} UTC','soft',13)
+    day=lambda t:datetime.datetime.fromtimestamp(t,datetime.timezone.utc); text(24,56,'All positions collected so far, in billions. '+(f'Paused {d["paused"]}, last machine counted {day(P[-1][0]):%-d %B, %H:%M} UTC' if d.get('paused') else f'Updated {day(d["updated"]):%-d %B %Y, %H:%M} UTC'),'soft',13)
     for i in range(k+1): o.append(f'<line x1="{L}" x2="{Rt}" y1="{y(i*s*1e9):.1f}" y2="{y(i*s*1e9):.1f}" stroke="{c["grid" if i else "axis"]}"/>'); text(L-10,y(i*s*1e9)+4,f'{i*s:g}','soft',12,'end')
     for i in range(6): t=a+(b-a)*i/5; text(x(t),B+22,f'{day(t):%-d %b}','soft',12,'middle' if i<5 else 'end')
     line=' '.join(f'{x(t):.1f},{y(n):.1f}' for t,n in P+[[b,P[-1][1]]]); X,Y=x(b),y(P[-1][1])

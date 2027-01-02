@@ -3,6 +3,7 @@
 The numbers stand here, each with where it comes from, so that a chart can be checked and drawn again.
 """
 
+import datetime
 import json
 import math
 from pathlib import Path
@@ -181,8 +182,71 @@ def experiments(theme):
     c.save(ASSETS / f"experiments-{theme}.svg")
 
 
+def status(theme, out=ASSETS):
+    """The calendar of the README: what is done, what runs and what is planned. All of it stands in status.json."""
+    s = json.loads((LAB / "status.json").read_text())
+    day = datetime.date.fromisoformat
+    first, last, now = day(s["from"]), day(s["to"]), day(s["as_of"])
+    left, right, top, base, step = 24, 796, 84, 364, 92
+    wide = (right - left) / (last - first).days
+    x = lambda d: left + wide * (d - first).days
+    c = Chart(theme, "What is done, what runs now, what comes next", "", f"What is done, what runs now and what comes next, state of {now.day} {now:%B %Y}", 412)
+    bar, paper = c.c["bar"], c.c["paper"]
+    # The state is told by the shape, not by the colour: filled, outlined, dashed.
+    shape = {
+        "done": f'fill="{bar}"',
+        "running": f'fill="{bar}" fill-opacity=".25" stroke="{bar}" stroke-width="2"',
+        "planned": f'fill="{paper}" stroke="{bar}" stroke-width="2" stroke-dasharray="5 4"',
+    }
+
+    def text(x, y, says, color="ink", size=15, anchor="start", weight=400):
+        """With a rim in the colour of the paper, so that no line runs through a word."""
+        c.parts.append(
+            f'<text x="{x:.1f}" y="{y:.1f}" fill="{c.c[color]}" font-size="{size}" text-anchor="{anchor}" font-weight="{weight}" '
+            f'stroke="{paper}" stroke-width="5" stroke-linejoin="round" paint-order="stroke">{says}</text>'
+        )
+
+    def box(x0, x1, y, high, kind):
+        e = kind != "done"  # an outline lies half outside
+        c.parts.append(f'<rect x="{x0 + e:.1f}" y="{y + e}" width="{x1 - x0 - 2 * e:.1f}" height="{high - 2 * e}" rx="4" {shape[kind]}/>')
+
+    for week in range((last - first).days // 7 + 1):
+        d = first + datetime.timedelta(7 * week)
+        c.line(f"M{x(d):.1f} {top}V{base}", "grid")
+        if abs((d - now).days) > 2:
+            text(x(d), base + 24, f"{d.day} {d:%b}", "soft", anchor="middle" if week else "start")
+    c.line(f"M{left} {base}H{right}", "axis")
+    c.line(f"M{x(now):.1f} {top}V{base + 6}", "ink", 1.5)
+    text(x(now), base + 24, f"{now.day} {now:%b}", anchor="middle", weight=600)
+    text(right, 34, f"{now.day} {now:%B %Y}", "soft", anchor="end")
+    at = left
+    for kind, says in (("done", "done"), ("running", "running now"), ("planned", "planned, the dates are estimates")):
+        box(at, at + 24, 50, 14, kind)
+        text(at + 32, 62, says, "soft")
+        at += 56 + 7.4 * len(says)
+    for i, lane in enumerate(s["lanes"]):
+        y = top + 24 + step * i
+        text(left, y, f'{lane["name"]}<tspan dx="12" font-size="15" font-weight="400" fill="{c.c["soft"]}">{lane["says"]}</tspan>', size=17, weight=600)
+        y += 14
+        for begin, end, says, kind in lane.get("bars", []):
+            x0, x1 = x(day(begin)) + 1, x(day(end)) + wide - 1  # the last day counts
+            box(x0, x1, y, 16, kind)
+            if x1 - x0 > 40:
+                text(x0 + 6 * (kind == "running"), y + 35, says)
+            else:
+                text(x1 - 8, y + 35, says, anchor="end")
+        for begin, says, kind in lane.get("dots", []):
+            at = x(day(begin)) + wide / 2
+            c.parts.append(f'<circle cx="{at:.1f}" cy="{y + 8}" r="7" {shape[kind]}/>')
+            text(at if kind == "done" else at - 7, y + 35, says, anchor="middle" if kind == "done" else "start")
+        if "after" in lane:
+            text(x(now) + 12, y + 13, lane["after"], "soft")
+    c.save(out / f"status-{theme}.svg")
+
+
 if __name__ == "__main__":
     for theme in THEMES:
+        status(theme)
         tree(theme)
         experiments(theme)
         endings(theme)

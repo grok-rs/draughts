@@ -19,7 +19,7 @@
 
 *Composed by a program in this repository, which also proves that no other white move wins.*
 
-**[Play and analyse](https://shashki-champion-4.vercel.app) · [Puzzles](https://shashki-champion-4.vercel.app/puzzles) · [Play online](https://shashki-champion-4.vercel.app/online) · [Networks](https://huggingface.co/dromix/shashki) · [Positions](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions) · [Notebooks](#try-it) · [How to help](#how-to-help)**
+**[Status](#where-it-stands) · [Play and analyse](https://shashki-champion-4.vercel.app) · [Puzzles](https://shashki-champion-4.vercel.app/puzzles) · [Play online](https://shashki-champion-4.vercel.app/online) · [Networks](https://huggingface.co/dromix/shashki) · [Positions](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions) · [Notebooks](#try-it) · [How to help](#how-to-help)**
 
 </div>
 
@@ -36,8 +36,8 @@ nobody knows yet.
 | [**Is it fast?**](#the-engine-in-numbers) | 20 half-moves ahead in 0.9 seconds, on one thread of a laptop, in a program of 1.2 MB without dependencies |
 | [**Does predicting better mean playing better?**](#what-failed) | Not by itself. Eight settings cut the error on unseen positions by 5 to 7%, and **all eight scored below zero** in games |
 | [**Can it play endings?**](#endings-what-it-had-to-be-taught) | Not from its own games alone: champion 5 caught a lone king with three in 8 of 500 hard starts. Today the engine wins **all of 312** hard won endings of four and five pieces with 3.2 million positions a move, 92% of them by the shortest way. With 25,000 it still lets 22 of 3,120 go |
-| [**Is it the best?**](#against-other-engines) | Nobody knows. It beat two engines of 2007 and 2008 by about 100 Elo and has not met the strongest of today |
-| [**What comes next?**](#what-comes-next-more-positions-then-champion-7) | Champion 7. The engine plays itself around the clock, and the goal is 10 billion positions |
+| [**Is it the best?**](#against-other-engines) | No. EdeonAI, a strong engine of today, is about 10 Elo ahead. Two engines of 2007 and 2008 are about 100 behind |
+| [**What comes next?**](#where-it-stands) | Endgame tables for 13 pieces and more, and a match of a longer trained network against champion 6.1. Self-play is paused since 1 January 2027 |
 
 **Elo** turns points into a distance: 0 is an even match, +8 is 51 points of 100, +152 is 71. **±** is a 95% margin, here and everywhere
 on this page. A **half-move** is a move of one side. **Positions a move** says how long the engine may think: on a laptop the
@@ -56,6 +56,23 @@ website's engine needs 0.02 to 0.07 seconds for 25,000 and 0.2 to 1 second for 5
   Some endings have limits of their own.
 
 </details>
+
+## Where it stands
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/status-dark.svg">
+  <img src="assets/status-light.svg" alt="Calendar from 16 December 2026 to 20 January 2027, state of 2 January. Done: champions 1 to 6.1 between 16 and 30 December, 9.6 billion positions from self-play, paused since 1 January, and nine tenths of the endgame tables with men only for 10 to 12 pieces, 206 billion positions. Running: the rest of these, and tables for 13 pieces, until about 5 January. Planned, dates are estimates: a match of the next network against champion 6.1, not before 4 January, tables for 14 pieces from about 6 to 10 January and for 15 pieces from about 11 to 20 January, then 16 to 18" width="820">
+</picture>
+
+**As of 2 January 2027:**
+
+- **Running now, until about 5 January:** free Kaggle machines build endgame tables for 13 pieces, men only. Most of those for 10 to 12
+  pieces are built. Where a table is certain, it says win, draw or loss, worked out backwards from the end, not guessed. Self-play is
+  paused, as it needs the same machines.
+- **Next, not before 4 January:** a network with three times the training of champion 6.1 plays against it. If it does not win, 6.1 stays.
+- **Nobody knows yet** whether such tables make a network stronger. In a first try solved endgames made it slightly weaker.
+
+[What we tried, what we plan, and what we collected](#what-comes-next) · [How to help](#how-to-help)
 
 ## Try it
 
@@ -634,30 +651,86 @@ The combination at the top was found by [puzzles](puzzles), which starts from a 
 move it proves that Black can hold for ever, here and in all of the [puzzles to solve](https://shashki-champion-4.vercel.app/puzzles).
 
 <a id="still-playing"></a>
+<a id="what-comes-next-more-positions-then-champion-7"></a>
 
-## What comes next: more positions, then champion 7
+## What comes next
+
+State of 2 January 2027. Every date ahead is an estimate.
+
+### What we tried last
+
+A change stays only if it wins games. How many, and by how much, is written down before the first one.
+
+| Date | Question | Answer | Games |
+|---|---|---|---:|
+| not over | Does it help to correct our own positions with 7 to 10 pieces by solved endgames? | **Open.** The training was nearly done when the free graphics card hours of the week ran out | none yet |
+| 1&nbsp;Jan | Do [three times the training](lab/notes.md#solved-endgames-and-longer-training-1-january-2027) and twice the positions help? | **Yes**, +4.5&nbsp;±&nbsp;1.6 against the network that became champion 6.1 | 10,000 |
+| 1&nbsp;Jan | Do solved endgames help, as half of the training? | **No**, −1.8&nbsp;±&nbsp;1.5. It judged 7 to 9 pieces better and played worse | 10,000 |
+| 1&nbsp;Jan | Are solved endgames enough to learn from? | **No.** From 10 pieces on it was 3 to 6 times as far from the truth as one that also had self-play. No match was planned, as it never saw an opening | none |
+| 31&nbsp;Dec | Does a [second look](https://github.com/grok-rs/draughts/pull/164) for sacrifices help? | **Yes**, +2.1&nbsp;±&nbsp;1.2. The website has it | 6,000 |
+| 30&nbsp;Dec | Is a network from 3.6 billion positions better than champion 6? | **Yes, a little.** It is [champion 6.1](#how-strong-did-it-get) | 12,000 |
+| 29&nbsp;Dec | Do [more positions and longer training](lab/notes.md#more-positions-and-longer-training-in-games-28-and-29-december-2026) win games? | **Yes.** Against the base of champion 6 the first networks won by 9 Elo, and those trained longer still by 11. More positions brought about 3 of the 9, longer training more | 84,000 |
+| 29&nbsp;Dec | Does a [search](https://github.com/grok-rs/draughts/pull/66) that did better in an exam win games? | **Not shown**, +0.6&nbsp;±&nbsp;1.3. Dropped | 6,000 |
+
+The matches of 1 January, and most games of the 84,000, were quick ones: 25,000 positions a move, with endgame tables. With four times as many
+positions the 9 Elo became 3, and the 11 became 5. And ± covers the luck of the games, not that of a training: on 1 January there was one of each kind.
+
+### The next champion
+
+The network with three times the training first learns endings, as champion 6.1 did. Then it plays 6.1 under the conditions of the website, **not before 4 January**. In
+20,000 games with 100,000 positions a move the whole margin has to be above 0. In 18,000 with 500,000 it has to be ahead, and the margin must not reach
+below −0.7 Elo ([the rules](lab/tables/program.md#the-score-in-three-steps)).
+
+The number 7 is kept for a clear step. [Its rules](https://github.com/grok-rs/draughts/issues/48) ask for more, such as how often it loses, and it has
+no date.
+
+### Endgame tables for 10 pieces and more
+
+Victor and Vasily Naumik have [solved](https://arxiv.org/abs/2612.47009) the endgames up to 8 pieces and a small part of those with 9, and share
+[their tables](https://doi.org/10.5281/zenodo.25689544) (CC BY 4.0). On top of them we build [our own](lab/tables/men) for more pieces, as long as all
+are men, at most nine a side:
+
+| Pieces | Positions | Exact | State on 2 January |
+|---:|---:|---:|---|
+| 10 | 16 billion | 84% | 98% built, the rest is running |
+| 11 | 54 billion | 73% | 95% built, the rest is running |
+| 12 | 156 billion | 62% | 89% built, the rest is running |
+| 13 | 388 billion | not known | running, until about 5 January |
+| 14 | 813 billion | not known | planned, about 6 to 10 January |
+| 15 | 1,415 billion | not known | planned, about 11 to 20 January, uncertain |
+| 16 to 18 | 5,697 billion | not known | no date, about two months of machines |
+
+"Exact" is the share of positions without a capture where win, draw or loss is certain. It falls, because a man who becomes a king leaves these
+tables. All that is built took one day, 1 January, and 20 hours of free machines with four processors. We picked 135 million positions at random: each
+agrees with those one move later.
+
+The engine will go on without tables. They are meant as a teacher, and the next test asks whether they are a good one: the same training with and
+without exact values for our own positions with 7 to 10 pieces, then 10,000 games. If the whole margin is above 0, they are used, and if the result is 0
+or below, they are not. In between, both are trained once more and play 10,000 more. Tables for 11 pieces and more are not in this test yet.
+
+### Positions from self-play
 
 <a href="https://github.com/grok-rs/draughts/tree/stats"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-dark.svg">
-  <img src="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-light.svg" alt="How the number of positions collected from self-play grows" width="820">
+  <img src="https://raw.githubusercontent.com/grok-rs/draughts/stats/growth-light.svg" alt="How the number of positions collected from self-play grew from 16 December 2026 to 1 January 2027, when the collection was paused" width="820">
 </picture></a>
 
-**Figure 11.** Champion 5 plays itself on free Kaggle machines, and for a smaller part on Google Colab, for
-[champion 7](https://github.com/grok-rs/draughts/milestones). The count includes 1.18 billion positions from the days of champions 1 to 6. The chart renews
-itself after every finished job.
+**Figure 11.** Champion 5 played itself on free Kaggle machines, and for a smaller part on Google Colab. **Paused since 1 January 2027**: the
+Kaggle machines build tables, and the hours on Colab are kept for training. Boards that came up again are counted again: 13% of the first 48
+million, and [more later](https://github.com/grok-rs/draughts/issues/41), as the collection grew.
 
-More than 3 billion of these positions are [there to download](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions).
-Each has the score of a search. Those from games also have the result of the game, those from inside a search have none.
+| Played | Positions | Where they are |
+|---|---:|---|
+| 16 to 22 December | 1.18 billion | in the lab: champions 1 to 6 learned from parts of them |
+| 24 December to 1 January | 4.59 billion | [public](https://www.kaggle.com/datasets/dromix/russian-draughts-self-play-positions), in nine data sets |
+| 26 December to 1 January, more varied openings | 3.86 billion | not public yet, some files are still to be checked |
+| no date | 1.5 billion to go | the [goal](https://github.com/grok-rs/draughts/issues/41) is 10 billion without the first row |
 
-Will they make a stronger network? Eight networks were trained to see. With 1.75 billion positions instead of 300 million the loss fell by 7.2%, if the
-training was long enough. [Only games decide](#what-failed), so they played: 84,000 games, with endgame tables on both sides. The best of them won by 9 Elo
-against the base of champion 6, and four networks trained for twice as many steps by 11. More positions brought about 3 Elo of that, and longer
-training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-28-and-29-december-2026)). The
-[rules for champion 7](https://github.com/grok-rs/draughts/issues/48) are written down before it is trained.
+Each position has the score of a search. Those from games also have the result of the game, those from inside a search have none.
 
 ## Open questions
 
-- **How strong is it really?** Only matches against [newer engines](#against-other-engines) can tell.
+- **How strong is it really?** It has met one strong [engine of today](#against-other-engines), and that one was better. More such matches would tell.
 - **How often does it lose?** Elo hides that: a win makes up for a loss. It should be counted [from openings that are really
   level](https://github.com/grok-rs/draughts/issues/44).
 - **Pattern tables with a second layer**, as in [Rapfi](https://arxiv.org/abs/2503.13178) for Gomoku. In training they cut
@@ -675,6 +748,7 @@ training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-
 
 - **Pick something from the [roadmap](https://github.com/grok-rs/draughts/issues?q=is%3Aissue%20state%3Aopen%20label%3Aroadmap).** How fast is the engine [on ARM
   and on a phone](https://github.com/grok-rs/draughts/issues/49)? That needs neither a GPU nor knowledge of the game.
+- **Play it against a strong engine.** Every match against others so far was played by one reader, and the last one changed our answer to "is it the best?".
 - **Send a change.** A change of the engine is tested by itself in 1,600 endings against a perfect opponent, and a change of the search also in games of the
   old engine against the new one.
   [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
@@ -691,15 +765,16 @@ training more ([notes](lab/notes.md#more-positions-and-longer-training-in-games-
 | [shashki](shashki) | The engine: bitboards, parallel search, neural network or hand-written rules, optional endgame tables up to seven pieces |
 | [lab](lab) | Self-play, training, matches that decide which network is champion, automatic experiments |
 | [lab/endings](lab/endings) | The research on won endings, its exam and every try |
+| [lab/tables](lab/tables) | Training on solved endgames, and the program that builds the tables for 10 pieces and more |
 | [lab/notebooks](lab/notebooks) | The three notebooks on Kaggle |
 | [proofs](proofs) | The rules of the game, and the proofs in Lean 4 and Verus |
 | [puzzles](puzzles) | Composes combinations and quiet wins, each with one proved solution |
-| [collect](collect) | Keeps the machines playing for the next champion, and counts the positions |
+| [collect](collect) | Starts the machines that play for the next champion, counts the positions and publishes them |
 | [play](play) | The board in the browser, on your own computer or as a website |
 
 The [changelog](CHANGELOG.md) says what is new. [notes.md](lab/notes.md) is the diary of the lab, with most of the numbers behind this page.
-[counts.py](lab/counts.py) counts the board, the positions and figure 6 again, from the rules and without the engine. Figures 1 to 10 are drawn
-by [charts.py](lab/charts.py) and [films.py](lab/films.py), which say where their numbers come from, and figure 11 by [growth.py](collect/growth.py).
+[counts.py](lab/counts.py) counts the board, the positions and figure 6 again, from the rules and without the engine. Figures 1 to 10 are drawn by [charts.py](lab/charts.py) and [films.py](lab/films.py), which say where their numbers come from, figure 11 by
+[growth.py](collect/growth.py), and the calendar of the status by charts.py from [status.json](lab/status.json).
 
 ## Papers
 

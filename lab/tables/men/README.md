@@ -148,6 +148,8 @@ what a sample took with four threads of a laptop (`men time`). Sizes are estimat
 around it (`fenced` in `train.py`). It is what a table can teach through our own rows. With a man more the side is nearly always known to win
 already, so **6v4 and 6v5 teach next to nothing themselves; they are the way to 6v6.**
 
+Since 1 January 2027 we build on all the same, up to 18 pieces if the time allows. What follows is the advice from before:
+
 - **10 pieces: yes.** One session, and 15 to 18% of what the published tables correct in our labels (sum of the squared changes); nearly all of it is 5v5.
 - **11 and 12 pieces: only together, and only after a match has shown that exact values on our own rows win anything.** Two or three
   sessions for another 18 to 24%. All four classes make 13 to 16% more of all rows exact.
