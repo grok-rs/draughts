@@ -78,6 +78,7 @@ nav a { color:var(--soft); } nav a[aria-current] { color:var(--ink); font-weight
 }
 .match #setup,.match #library,.match #flying,.match #editor {min-width:0;grid-template-columns:minmax(0,1fr)}
 .match #setup label {min-width:0}
+.match #picture:not([hidden]) {display:block;width:100%;border:1px solid var(--line);border-radius:16px}
 .match #opening{max-width:100%}
 .match #vary,.match #capture{accent-color:var(--dark)}
 .match .sq.d:focus-visible{outline:3px solid #ffc668;outline-offset:-3px}
