@@ -93,6 +93,7 @@ const WORDS = {
   "Claude did not answer in time. Please try again.": ["Claude не відповів вчасно. Спробуйте ще раз.", "Claude не ответил вовремя. Попробуйте ещё раз."],
   "Claude cannot be reached. Check the internet connection.": ["Немає зв’язку з Claude. Перевірте з’єднання з інтернетом.", "Нет связи с Claude. Проверьте подключение к интернету."],
   "Claude is busy. Please try again in a minute.": ["Claude перевантажений. Спробуйте ще раз за хвилину.", "Claude перегружен. Попробуйте ещё раз через минуту."],
+  "Your Claude API credits or spending limit are used up. Check Billing in the Claude Console.": ["Кошти або ліміт витрат Claude API вичерпано. Перевірте розділ Billing у Claude Console.", "Средства или лимит расходов Claude API исчерпаны. Проверьте раздел Billing в Claude Console."],
   "To read pictures, run “pip install -U anthropic” and start play.py again.": ["Щоб розпізнавати зображення, виконайте «pip install -U anthropic» і перезапустіть play.py.", "Чтобы распознавать изображения, выполните «pip install -U anthropic» и перезапустите play.py."],
   "Claude needs a sign-in: run “ant auth login” in a terminal, or set ANTHROPIC_API_KEY.": ["Потрібен вхід до Claude: виконайте «ant auth login» у терміналі або задайте ANTHROPIC_API_KEY.", "Нужен вход в Claude: выполните «ant auth login» в терминале или задайте ANTHROPIC_API_KEY."],
   "Load position": ["Завантажити позицію", "Загрузить позицию"],
