@@ -10,8 +10,10 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
+import diagram
 from odds import WHITE, BLACK, start
 import play
 from play import Engine, HERE, Prover, SHASHKI, clip, replay, winning_move
@@ -65,6 +67,75 @@ class PlayTests(unittest.TestCase):
         answer = engine.go(['c1-d2'], 'W:Wa1,c1:Bh8', 0, 25000)
         # The tables count to the next capture or man move, so the line is shorter than the count.
         self.assertEqual((answer['kind'], answer['score'], answer['pv']), ('win', -2, ['h8-g7']))
+
+    def read(self, *replies, page=None):
+        """What diagram.py makes of these replies of Claude, one after the other, and how many it asked for. A text is an error."""
+        asked = []
+
+        def ask(model, _):
+            asked.append(model)
+            reply = replies[len(asked)-1]
+            if isinstance(reply, str):
+                raise ValueError(reply)
+            return reply and {name: reply.get(name, []) for name in diagram.LISTS}
+
+        with mock.patch.object(diagram, 'ask', ask):
+            try:
+                result = diagram.read('', page)
+            except ValueError as error:
+                result = str(error)
+        self.assertEqual(asked, list(diagram.MODELS[:len(asked)]))
+        return result, len(asked)
+
+    def test_picture(self):
+        sure = {'white': ['a3', 'Kh4'], 'black': ['c5', 'd8']}
+        doubt, position = sure | {'unsure': ['d8']}, {'fen': 'W:Wa3,Kh4:Bc5,d8', 'unsure': []}
+        self.assertEqual(self.read(sure), (position, 1))
+        # Opus is asked when Sonnet is not sure, and a square on which they differ is to be checked even if Opus is sure.
+        self.assertEqual(self.read(doubt, sure), (position, 2))
+        self.assertEqual(self.read({'white': ['a3', 'Kh4', 'c5'], 'black': ['d8'], 'unsure': ['d8']}, sure), (position | {'unsure': ['c5']}, 2))
+        self.assertEqual(self.read({'white': ['a3', 'h4'], 'black': ['c5', 'd8'], 'unsure': ['d8']}, sure), (position | {'unsure': ['h4']}, 2))
+        self.assertEqual(self.read(doubt, sure | {'unsure': ['a3', 'Kh4', 'a4', 'no board']}), (position | {'unsure': ['a3', 'h4']}, 2))
+        # It is asked, too, when Sonnet gives no position: nothing, a light square, one square twice, a man where it would be a king, no black piece.
+        for wrong in (None, sure | {'white': ['a4']}, sure | {'white': ['c5']}, sure | {'white': ['b8']}, sure | {'black': ['c1']}, {'white': ['a3']}, sure | {'white': ['']}):
+            self.assertEqual(self.read(wrong, sure), (position, 2), wrong)
+            self.assertEqual(self.read(wrong, wrong), ('No position was found in the picture.', 2), wrong)
+        # What Sonnet saw is better than nothing.
+        self.assertEqual(self.read(doubt, None), (position | {'unsure': ['d8']}, 2))
+        self.assertEqual(self.read(doubt, 'busy'), (position | {'unsure': ['d8']}, 2))
+        self.assertEqual(self.read('busy'), ('busy', 1))
+        self.assertEqual(self.read(None, 'busy'), ('busy', 2))
+
+    def test_a_page_that_hangs_up_does_not_pay_for_opus(self):
+        page, browser = socket.socketpair()
+        self.addCleanup(page.close)
+        doubt = {'white': ['a3'], 'black': ['d8'], 'unsure': ['d8']}
+        self.assertEqual(self.read(doubt, doubt, page=page)[1], 2)
+        browser.close()
+        self.assertEqual(self.read(doubt, doubt, page=page), (None, 1))
+
+    def test_picture_errors(self):
+        # The classes of the package, which is not needed for the tests, as they follow from each other there.
+        base = type('AnthropicError', (Exception,), {})
+        status, connection = type('APIStatusError', (base,), {}), type('APIConnectionError', (base,), {})
+        kinds = {'AnthropicError': base, 'APIConnectionError': connection, 'APITimeoutError': type('APITimeoutError', (connection,), {}), 'CredentialsError': type('CredentialsError', (base,), {})}
+        kinds |= {name: type(name, (status,), {}) for name in ('RateLimitError', 'InternalServerError', 'AuthenticationError')}
+        create = mock.Mock()
+        package = SimpleNamespace(**kinds, Anthropic=lambda **_: SimpleNamespace(messages=SimpleNamespace(create=create)))
+        with mock.patch.dict(sys.modules, anthropic=package):
+            for error, text in ((kinds['APITimeoutError'](), 'in time'), (connection(), 'cannot be reached'), (kinds['RateLimitError'](), 'busy'), (kinds['InternalServerError'](), 'busy'),
+                                (kinds['AuthenticationError'](), 'needs a sign-in'), (kinds['CredentialsError'](), 'needs a sign-in'), (TypeError('Could not resolve authentication method'), 'needs a sign-in'),
+                                (TypeError("unexpected keyword argument 'output_config'"), 'pip install -U'), (status('The credit balance is too low'), 'credit balance')):
+                create.side_effect = error
+                with self.assertRaisesRegex(ValueError, text):
+                    diagram.ask('', '')
+            create.side_effect = None
+            create.return_value = SimpleNamespace(stop_reason='end_turn', content=[SimpleNamespace(type='thinking'), SimpleNamespace(type='text', text='{"white": []}')])
+            self.assertEqual(diagram.ask('', ''), {'white': []})
+            create.return_value.stop_reason = 'refusal'
+            self.assertIsNone(diagram.ask('', ''))
+        with mock.patch.dict(sys.modules, anthropic=None), self.assertRaisesRegex(ValueError, 'pip install'):
+            diagram.ask('', '')
 
     def test_puzzles(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(play, 'RATINGS', Path(folder)/'ratings.json'):

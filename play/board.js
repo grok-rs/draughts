@@ -35,7 +35,7 @@ class Board {
   // Several captures end on this square. A page can say here that the board now asks for the way.
   unsure(square) {}
 
-  // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show.
+  // `legal` are the moves that can be clicked; `last` is the move to highlight; `hint` a square to show, or a list of them.
   show({fen, legal = [], last = "", below = "W", hint = ""}) {
     const before = this.now?.fen, same = before && looks(before) === looks(fen);
     if (!same) this.rest();
@@ -129,7 +129,7 @@ class Board {
       sq.innerHTML = `<i>${name}</i>` + (p ? `<span class="p ${p.color.toLowerCase()}${p.king ? " k" : ""}"></span>` : "");
       if (marked.includes(name)) sq.classList.add("last");
       if (can.has(name)) sq.classList.add("can");
-      if (here === name || hint === name || (picks && picks[0].path[0] === name)) sq.classList.add("sel");
+      if (here === name || hint?.includes(name) || (picks && picks[0].path[0] === name)) sq.classList.add("sel");
       if (to.has(name)) sq.classList.add("to");
       sq.onclick = () => this.click(name);
       return sq;
